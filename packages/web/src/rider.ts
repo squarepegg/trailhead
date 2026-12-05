@@ -1,55 +1,15 @@
 import * as THREE from 'three';
 import { CSS2DObject } from 'three/addons/renderers/CSS2DRenderer.js';
-import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
-import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { hash32, SEGMENTS, type ProjectView } from '@viz/core';
-import { groundTop, PUB_DOOR, type World } from './world.ts';
+import { clone as cloneSkinned } from 'three/addons/utils/SkeletonUtils.js';
+import { hash32, type ProjectView } from '@viz/core';
+import type { Assets } from './assets.ts';
+import { groundTop, RAMP, type Leg, type World } from './world.ts';
 
 const DAY = 86_400_000;
-
-/** A point in the bike's side-on plane: x forward, y up. */
-type V = readonly [number, number];
-
-// --- shared geometry and materials -------------------------------------
-const CYL = new THREE.CylinderGeometry(1, 1, 1, 16); // unit tube; scaled per use
-const BALL = new THREE.SphereGeometry(1, 14, 10);
-const TIRE = new THREE.TorusGeometry(0.45, 0.07, 10, 36);
-const RIM = new THREE.TorusGeometry(0.375, 0.016, 6, 36);
-const ROTOR = new THREE.CylinderGeometry(0.1, 0.1, 0.008, 18).rotateX(Math.PI / 2);
-const SPOKES = (() => {
-  const parts: THREE.BufferGeometry[] = [new THREE.CylinderGeometry(0.035, 0.035, 0.12, 12).rotateX(Math.PI / 2)];
-  for (let i = 0; i < 24; i++) {
-    const a = (i / 24) * Math.PI * 2;
-    const spoke = new THREE.CylinderGeometry(0.004, 0.004, 0.38, 4).translate(0, 0.19, 0);
-    spoke.rotateZ(a);
-    spoke.translate(0, 0, i % 2 ? 0.02 : -0.02);
-    parts.push(spoke);
-  }
-  return mergeGeometries(parts)!;
-})();
-const SADDLE = new RoundedBoxGeometry(0.36, 0.06, 0.15, 2, 0.025);
-const PEDAL = new RoundedBoxGeometry(0.14, 0.03, 0.1, 2, 0.01);
-const SHOE = new RoundedBoxGeometry(0.28, 0.1, 0.11, 3, 0.04);
-const PACK = new RoundedBoxGeometry(0.2, 0.36, 0.3, 3, 0.07);
-const VISOR = new RoundedBoxGeometry(0.2, 0.025, 0.22, 2, 0.01);
-const GOGGLES = new RoundedBoxGeometry(0.06, 0.09, 0.27, 2, 0.025);
-const HELMET = new THREE.SphereGeometry(1, 16, 10, 0, Math.PI * 2, 0, Math.PI * 0.62);
-
-const std = (color: number, roughness = 0.6, metalness = 0) => new THREE.MeshStandardMaterial({ color, roughness, metalness });
-const RUBBER = std(0x161616, 0.95);
-const STEEL = std(0xc9ccd2, 0.3, 0.9);
-const BLACK = std(0x1b1b1f, 0.5, 0.3);
-const GOLD = std(0xd4a72c, 0.3, 0.8);
-const SKIN = std(0xe9b98a, 0.7);
-const PANTS = std(0x272b36, 0.8);
-const GLOVE = std(0x1d1d20, 0.8);
-const PACKMAT = std(0x2f4358, 0.8);
-const LENS = new THREE.MeshStandardMaterial({ color: 0x223344, roughness: 0.1, metalness: 0.6, emissive: 0x1a2a3a });
-const BEER = std(0xf2b632, 0.3);
-const FOAM = std(0xffffff, 0.9);
+const { PI } = Math;
 
 const unit = (s: string): number => hash32(s) / 0xffffffff;
-const shortest = (from: number, to: number): number => ((to - from + Math.PI * 3) % (Math.PI * 2)) - Math.PI;
+const shortest = (from: number, to: number): number => ((to - from + PI * 3) % (PI * 2)) - PI;
 const smooth = (a: number, b: number, x: number): number => {
   const t = Math.min(1, Math.max(0, (x - a) / (b - a)));
   return t * t * (3 - 2 * t);
@@ -60,235 +20,208 @@ function ago(ms: number): string {
   return d <= 0 ? 'today' : d < 14 ? `${d}d` : d < 90 ? `${Math.round(d / 7)}w` : `${Math.round(d / 30)}mo`;
 }
 
-/** Slot in the pub yard: a 5x8 grid in front of the door, filled in path order. */
+/** Slot in the pub yard where a rider parks to rest: a 5x8 grid beside the end of the descent. */
 function yardSlot(i: number): THREE.Vector3 {
   const col = i % 5;
   const row = Math.floor(i / 5) % 8;
-  return new THREE.Vector3(PUB_DOOR.x - 1 - col * 2.5, 0, 1.5 + row * 2.1);
+  return new THREE.Vector3(27 - col * 2.4, 0, 2 + row * 2.2);
 }
 
-/** A straight tube stretched between two side-view points. Used for frame, limbs and torso. */
-class Tube {
-  readonly mesh: THREE.Mesh;
-  constructor(parent: THREE.Object3D, material: THREE.Material, radius: number, z = 0) {
-    this.mesh = new THREE.Mesh(CYL, material);
-    this.mesh.scale.set(radius, 1, radius);
-    this.mesh.position.z = z;
-    parent.add(this.mesh);
-  }
-  set(a: V, b: V): void {
-    const dx = b[0] - a[0];
-    const dy = b[1] - a[1];
-    const m = this.mesh;
-    m.position.x = (a[0] + b[0]) / 2;
-    m.position.y = (a[1] + b[1]) / 2;
-    m.scale.y = Math.hypot(dx, dy);
-    m.rotation.z = Math.atan2(dy, dx) - Math.PI / 2;
-  }
+// --- tuning ------------------------------------------------------------
+/** World units per second along the loop. */
+const SPEED = { climb: 2.7, summit: 2, descent: 6.5, return: 4.2 } as const;
+/** Busy repos hustle, dormant ones plod. */
+const PACE = { summit: 1.15, climb: 1.0, descent: 0.9, pub: 0.75 } as const;
+const MODEL_SCALE = 1.7; // metres to world units: big enough to read from the overview
+const PERSON_SCALE = 1.06; // the cyclist is a touch short for this bike
+const SIDE = -0.95; // where the rider stands beside the parked bike (model space, -x faces the camera)
+const PARK_LEAN = 0.32;
+const DISMOUNT_SECONDS = 0.9;
+const AIR_SECONDS = 1.0;
+
+type Mode = 'ride' | 'dismount' | 'stand' | 'mount';
+type Spot = 'summit' | 'pub';
+type Rest = 'view' | 'beer' | 'breather';
+type Trick = 'hop' | 'spin' | 'tabletop' | 'backflip' | 'whip';
+
+const TRICKS: Trick[] = ['spin', 'tabletop', 'backflip', 'whip'];
+
+/** Where the rider's hips and shoulders sit on the bike, in model space (x lateral, y up, z forward). */
+const POSES = {
+  seated: { hip: new THREE.Vector3(0, 0.9, -0.2), lean: 0.8 },
+  standing: { hip: new THREE.Vector3(0, 1.0, -0.34), lean: 1.05 },
+} as const;
+
+// --- two-bone IK, in world space ---------------------------------------
+const q1 = new THREE.Quaternion();
+const q2 = new THREE.Quaternion();
+const q3 = new THREE.Quaternion();
+
+/** Rotate `bone` so that world direction `from` becomes `to`. */
+function swing(bone: THREE.Object3D, from: THREE.Vector3, to: THREE.Vector3): void {
+  q1.setFromUnitVectors(from, to);
+  bone.getWorldQuaternion(q2).premultiply(q1);
+  bone.parent!.getWorldQuaternion(q3);
+  bone.quaternion.copy(q3.invert().multiply(q2));
+  bone.updateWorldMatrix(false, true);
 }
 
-class Ball {
-  readonly mesh: THREE.Mesh;
-  constructor(parent: THREE.Object3D, material: THREE.Material, radius: number, z = 0) {
-    this.mesh = new THREE.Mesh(BALL, material);
-    this.mesh.scale.setScalar(radius);
-    this.mesh.position.z = z;
-    parent.add(this.mesh);
-  }
-  set(p: V): void {
-    this.mesh.position.x = p[0];
-    this.mesh.position.y = p[1];
-  }
-}
+const wa = new THREE.Vector3();
+const wb = new THREE.Vector3();
+const wc = new THREE.Vector3();
+const u = new THREE.Vector3();
+const p = new THREE.Vector3();
+const tb = new THREE.Vector3();
+const dirOld = new THREE.Vector3();
+const dirNew = new THREE.Vector3();
 
-/** Two-link IK. `sign` +1 bends the middle joint forward/up (knees), -1 backward/down (elbows). */
-function joint(a: V, b: V, l1: number, l2: number, sign: 1 | -1): V {
-  const dx = b[0] - a[0];
-  const dy = b[1] - a[1];
-  const dist = Math.hypot(dx, dy) || 0.001;
-  const d = Math.min(dist, l1 + l2 - 0.001);
+/** Bend a root/mid/end chain so the end reaches `target`, with the middle joint pushed towards `pole`. */
+function twoBone(a: THREE.Object3D, b: THREE.Object3D, c: THREE.Object3D, target: THREE.Vector3, pole: THREE.Vector3, l1: number, l2: number): void {
+  a.updateWorldMatrix(true, true);
+  a.getWorldPosition(wa);
+  const dist = Math.max(1e-4, wa.distanceTo(target));
+  const d = Math.min(dist, l1 + l2 - 1e-3);
+  u.copy(target).sub(wa).divideScalar(dist);
   const along = (l1 * l1 - l2 * l2 + d * d) / (2 * d);
   const off = Math.sqrt(Math.max(0, l1 * l1 - along * along));
-  const ux = dx / dist;
-  const uy = dy / dist;
-  return [a[0] + ux * along - uy * off * sign, a[1] + uy * along + ux * off * sign];
+  p.copy(pole).addScaledVector(u, -pole.dot(u));
+  if (p.lengthSq() < 1e-6) p.set(0, 1, 0).addScaledVector(u, -u.y);
+  p.normalize();
+  tb.copy(wa).addScaledVector(u, along).addScaledVector(p, off); // desired middle joint
+
+  b.getWorldPosition(wb);
+  swing(a, dirOld.copy(wb).sub(wa).normalize(), dirNew.copy(tb).sub(wa).normalize());
+  b.getWorldPosition(wb);
+  c.getWorldPosition(wc);
+  const end = wa.clone().addScaledVector(u, d);
+  swing(b, dirOld.copy(wc).sub(wb).normalize(), dirNew.copy(end).sub(wb).normalize());
 }
 
-// Bike geometry (side view).
-const R_HUB: V = [-0.82, 0.52];
-const F_HUB: V = [0.82, 0.52];
-const BB: V = [-0.02, 0.56];
-const SEAT: V = [-0.3, 1.22];
-const HEAD_TOP: V = [0.56, 1.18];
-const HEAD_LOW: V = [0.5, 0.98];
-const BARS: V = [0.58, 1.34];
-const CRANK_LEN = 0.17;
-const LEG = 0.62;
-const ARM = 0.46;
-
-interface Pose {
-  hip: V;
-  shoulder: V;
-  footA: V;
-  footB: V;
-  handA: V;
-  handB: V;
+interface Chain {
+  a: THREE.Object3D;
+  b: THREE.Object3D;
+  c: THREE.Object3D;
+  l1: number;
+  l2: number;
 }
 
-/** Lap behaviour: how far down (or up) its own stretch of trail a rider rolls before looping, and how fast, in progress units. */
-const LAPS = {
-  climb: { span: 0.07, speed: 0.0125 },
-  descent: { span: 0.17, speed: 0.05 },
-} as const;
-const FADE = 0.1; // fraction of a lap spent fading in and out
-
-/** One project, drawn as a mountain biker whose behaviour reflects its stage. */
+/** One project, drawn as a mountain biker who laps the whole loop, stopping to look at the view and, at the pub, for a beer. */
 export class Rider {
   readonly root = new THREE.Group();
   readonly element = document.createElement('div');
   view: ProjectView;
-  /** Index in the pub yard when parked there. */
+  /** Index in the pub yard when parking there. */
   yardIndex = 0;
 
-  readonly #bike = new THREE.Group();
-  readonly #person = new THREE.Group();
-  readonly #wheels: THREE.Group[] = [];
-  readonly #crank = new THREE.Group();
+  readonly #air = new THREE.Group();
+  readonly #model = new THREE.Group();
+  readonly #bike: THREE.Object3D;
+  readonly #person: THREE.Object3D;
+  readonly #bones = new Map<string, THREE.Object3D>();
+  readonly #rest = new Map<THREE.Object3D, THREE.Quaternion>();
+  readonly #hipsRest = new THREE.Vector3();
+  readonly #fingers: THREE.Object3D[] = [];
+  readonly #legs: [Chain, Chain];
+  readonly #arms: [Chain, Chain];
+  readonly #wheelNodes: { rear: THREE.Object3D; front: THREE.Object3D[] };
+  readonly #cranks: THREE.Object3D;
+  readonly #pedals: [THREE.Object3D, THREE.Object3D];
+  readonly #grips: [THREE.Vector3, THREE.Vector3];
+  readonly #mixer: THREE.AnimationMixer;
+  readonly #actions = new Map<string, THREE.AnimationAction>();
   readonly #mug = new THREE.Group();
-  readonly #head = new THREE.Group();
-  readonly #torso: Tube;
-  readonly #hipBall: Ball;
-  readonly #shoulderBall: Ball;
-  readonly #pack: THREE.Mesh;
-  readonly #limbs: { thigh: Tube; shin: Tube; knee: Ball; shoe: THREE.Mesh; upper: Tube; fore: Tube; elbow: Ball; glove: Ball }[] = [];
   readonly #seed: number;
-  #shown: number;
-  #lap: number;
+  readonly #pace: number;
+  readonly #lane: number;
+  readonly #summitSpot: number;
+
+  #current: THREE.AnimationAction | null = null;
+  #mode: Mode = 'ride';
+  #phase = 1;
+  #timer = 0;
+  #spot: Spot = 'summit';
+  #rest_: Rest = 'view';
+  #s = 0;
   #yaw = 0;
-  #y = 0;
+  #pitch = 0;
   #placed = false;
   #spin = 0;
   #pedal = 0;
   #dustClock = 0;
-  #fade = 1;
+  #air_: { lip: number; len: number; trick: Trick } | null = null;
+  #laps = 0;
+  #leg: Leg = 'climb';
 
-  constructor(view: ProjectView) {
+  /** `startProgress` overrides where on the loop the rider begins (default: where its data puts it). */
+  constructor(view: ProjectView, assets: Assets, world: World, startProgress = view.progress) {
     this.view = view;
-    this.#shown = view.progress;
-    this.#seed = unit(view.path) * Math.PI * 2;
-    this.#lap = unit(view.path + 'lap');
-    this.root.add(this.#bike, this.#person);
+    this.#seed = unit(view.path) * PI * 2;
+    this.#pace = 0.92 + unit(view.path + 'pace') * 0.16;
+    this.#lane = (unit(view.path + 'lane') - 0.5) * 0.8;
+    this.#summitSpot = (unit(view.path + 'spot') - 0.5) * 6;
 
-    const h = view.hue / 360;
-    const hsl = (hh: number, s: number, l: number) => new THREE.Color().setHSL(((hh % 1) + 1) % 1, s, l).getHex();
-    const frame = std(hsl(h, 0.8, 0.48), 0.35, 0.35);
-    const jersey = std(hsl(h + 0.08, 0.65, 0.58), 0.75);
-    const helmet = std(hsl(h, 0.85, 0.36), 0.4, 0.1);
+    // glTF faces +Z; the world's forward is +x.
+    this.#model.rotation.y = PI / 2;
+    this.#air.add(this.#model);
+    this.root.add(this.#air);
+    this.root.scale.setScalar(MODEL_SCALE * view.size);
+    this.root.rotation.order = 'YZX';
 
-    // Wheels: rubber tyre, metal rim, 24 spokes, hub and disc rotor.
-    for (const hub of [R_HUB, F_HUB]) {
-      const pivot = new THREE.Group();
-      pivot.position.set(hub[0], hub[1], 0);
-      pivot.add(new THREE.Mesh(TIRE, RUBBER), new THREE.Mesh(RIM, STEEL), new THREE.Mesh(SPOKES, STEEL));
-      const rotor = new THREE.Mesh(ROTOR, STEEL);
-      rotor.position.z = 0.045;
-      pivot.add(rotor);
-      this.#bike.add(pivot);
-      this.#wheels.push(pivot);
-    }
-
-    // Frame: diamond, with chain/seat stays, a shock and a suspension fork.
-    const tube = (a: V, b: V, r: number, m: THREE.Material = frame, z = 0) => new Tube(this.#bike, m, r, z).set(a, b);
-    const node = (p: V, r: number, m: THREE.Material = frame, z = 0) => new Ball(this.#bike, m, r, z).set(p);
-    tube(BB, SEAT, 0.026);
-    tube(SEAT, HEAD_TOP, 0.028);
-    tube(BB, HEAD_LOW, 0.04);
-    tube(HEAD_LOW, HEAD_TOP, 0.042);
-    for (const p of [BB, SEAT, HEAD_TOP, HEAD_LOW]) node(p, 0.04);
-    for (const z of [-0.075, 0.075]) {
-      tube(BB, R_HUB, 0.016, frame, z);
-      tube([-0.31, 1.18], R_HUB, 0.014, frame, z);
-      const crownTop: V = [HEAD_LOW[0] + 0.015, HEAD_LOW[1] + 0.03];
-      tube(crownTop, [F_HUB[0] - 0.02, F_HUB[1] + 0.3], 0.02, BLACK, z); // stanchion
-      tube([F_HUB[0] - 0.02, F_HUB[1] + 0.3], F_HUB, 0.026, GOLD, z); // lower leg
-    }
-    tube([-0.18, 0.82], [-0.5, 0.58], 0.03, GOLD, 0); // rear shock
-    tube(HEAD_TOP, BARS, 0.03, BLACK); // stem
-    const bar = new THREE.Mesh(CYL, BLACK);
-    bar.scale.set(0.016, 0.72, 0.016);
-    bar.rotation.x = Math.PI / 2;
-    bar.position.set(BARS[0], BARS[1], 0);
-    this.#bike.add(bar);
-    for (const z of [-0.3, 0.3]) {
-      const grip = new THREE.Mesh(CYL, RUBBER);
-      grip.scale.set(0.024, 0.1, 0.024);
-      grip.rotation.x = Math.PI / 2;
-      grip.position.set(BARS[0], BARS[1], z);
-      this.#bike.add(grip);
-    }
-    const saddle = new THREE.Mesh(SADDLE, BLACK);
-    saddle.position.set(-0.42, 1.33, 0);
-    this.#bike.add(saddle);
-    tube([-0.33, 1.2], [-0.38, 1.31], 0.02, STEEL);
-    const ring = new THREE.Mesh(new THREE.CylinderGeometry(0.1, 0.1, 0.012, 20).rotateX(Math.PI / 2), STEEL);
-    ring.position.set(BB[0], BB[1], 0.06);
-    this.#bike.add(ring);
-
-    // Cranks: arm and pedal on each side, rotating together.
-    this.#crank.position.set(BB[0], BB[1], 0);
-    for (const side of [1, -1]) {
-      new Tube(this.#crank, STEEL, 0.016, side * 0.1).set([0, 0], [CRANK_LEN * side, 0]);
-      const pedal = new THREE.Mesh(PEDAL, BLACK);
-      pedal.position.set(CRANK_LEN * side, 0, side * 0.15);
-      this.#crank.add(pedal);
-    }
-    this.#bike.add(this.#crank);
+    // Bike: own materials so each project gets its own paint.
+    this.#bike = cloneSkinned(assets.bike);
+    const paint = new THREE.MeshStandardMaterial({ color: new THREE.Color().setHSL(view.hue / 360, 0.75, 0.5), roughness: 0.4, metalness: 0.3 });
+    this.#bike.traverse((o) => {
+      if (o instanceof THREE.Mesh && !Array.isArray(o.material) && o.material.name === 'mountain-bicycle_body1') o.material = paint;
+    });
+    this.#model.add(this.#bike);
+    const bike = (n: string) => this.#bike.getObjectByName(n)!;
+    this.#wheelNodes = { rear: bike('wheel_R'), front: [bike('wheel_F_fittings'), bike('wheel_F_mesh')] };
+    this.#cranks = bike('cranks');
+    this.#pedals = [bike('pedal_L'), bike('pedal_R')];
+    this.#model.updateMatrixWorld(true);
+    const bar = new THREE.Box3().setFromObject(bike('handlebar_mesh'));
+    const barY = bar.min.y + (bar.max.y - bar.min.y) * 0.55;
+    const barZ = (bar.min.z + bar.max.z) / 2;
+    this.#grips = [new THREE.Vector3(0.34, barY, barZ), new THREE.Vector3(-0.34, barY, barZ)];
 
     // Rider.
-    this.#torso = new Tube(this.#person, jersey, 0.16);
-    this.#hipBall = new Ball(this.#person, PANTS, 0.162);
-    this.#shoulderBall = new Ball(this.#person, jersey, 0.17);
-    this.#pack = new THREE.Mesh(PACK, PACKMAT);
-    this.#person.add(this.#pack);
-    const shoe = (z: number): THREE.Mesh => {
-      const m = new THREE.Mesh(SHOE, BLACK);
-      m.position.z = z;
-      return m;
-    };
-    for (const side of [-1, 1]) {
-      this.#limbs.push({
-        thigh: new Tube(this.#person, PANTS, 0.085, side * 0.1),
-        shin: new Tube(this.#person, PANTS, 0.065, side * 0.1),
-        knee: new Ball(this.#person, PANTS, 0.075, side * 0.1),
-        shoe: shoe(side * 0.1),
-        upper: new Tube(this.#person, jersey, 0.055, side * 0.23),
-        fore: new Tube(this.#person, SKIN, 0.048, side * 0.25),
-        elbow: new Ball(this.#person, jersey, 0.058, side * 0.24),
-        glove: new Ball(this.#person, GLOVE, 0.06, side * 0.27),
-      });
+    this.#person = cloneSkinned(assets.cyclist);
+    this.#person.scale.setScalar(PERSON_SCALE);
+    this.#model.add(this.#person);
+    this.#person.traverse((o) => {
+      if (o instanceof THREE.Bone) this.#bones.set(o.name, o);
+      if (o instanceof THREE.SkinnedMesh) o.frustumCulled = false;
+    });
+    for (const bone of this.#bones.values()) {
+      this.#rest.set(bone, bone.quaternion.clone());
+      if (/_(01|02|03)_[LR]$/.test(bone.name) && !bone.name.startsWith('thumb')) this.#fingers.push(bone);
     }
-    for (const l of this.#limbs) this.#person.add(l.shoe);
+    this.#hipsRest.copy(this.#b('hips').position);
+    this.#mixer = new THREE.AnimationMixer(this.#person);
+    for (const name of ['idle', 'look_around', 'walk']) {
+      const clip = assets.clips.get(name);
+      if (clip) this.#actions.set(name, this.#mixer.clipAction(clip));
+    }
 
-    const skull = new THREE.Mesh(BALL, SKIN);
-    skull.scale.setScalar(0.13);
-    const shell = new THREE.Mesh(HELMET, helmet);
-    shell.scale.set(0.17, 0.165, 0.16);
-    shell.position.set(-0.01, 0.025, 0);
-    const visor = new THREE.Mesh(VISOR, helmet);
-    visor.position.set(0.16, 0.07, 0);
-    visor.rotation.z = -0.25;
-    const goggles = new THREE.Mesh(GOGGLES, LENS);
-    goggles.position.set(0.12, 0.03, 0);
-    this.#head.add(skull, shell, visor, goggles);
-    this.#person.add(this.#head);
+    this.root.updateMatrixWorld(true);
+    const chain = (a: string, b: string, c: string): Chain => {
+      const A = this.#b(a);
+      const B = this.#b(b);
+      const C = this.#b(c);
+      return { a: A, b: B, c: C, l1: A.getWorldPosition(wa).distanceTo(B.getWorldPosition(wb)), l2: B.getWorldPosition(wb).distanceTo(C.getWorldPosition(wc)) };
+    };
+    this.#legs = [chain('thigh_L', 'calf_L', 'foot_L'), chain('thigh_R', 'calf_R', 'foot_R')];
+    this.#arms = [chain('upperarm_L', 'forearm_L', 'hand_L'), chain('upperarm_R', 'forearm_R', 'hand_R')];
 
-    const cup = new THREE.Mesh(CYL, BEER);
-    cup.scale.set(0.055, 0.14, 0.055);
-    const foam = new THREE.Mesh(BALL, FOAM);
-    foam.scale.set(0.06, 0.04, 0.06);
-    foam.position.y = 0.075;
-    this.#mug.add(cup, foam);
-    this.#person.add(this.#mug);
+    // Beer.
+    const glass = new THREE.MeshStandardMaterial({ color: 0xf2b632, roughness: 0.25, transparent: true, opacity: 0.92 });
+    const foam = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.9 });
+    const cup = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.036, 0.13, 14), glass);
+    const head = new THREE.Mesh(new THREE.CylinderGeometry(0.046, 0.046, 0.03, 14), foam);
+    head.position.y = 0.075;
+    this.#mug.add(cup, head);
+    this.#mug.visible = false;
+    this.root.add(this.#mug);
 
     this.root.traverse((o) => {
       if (o instanceof THREE.Mesh) {
@@ -298,7 +231,7 @@ export class Rider {
     });
 
     const anchor = new THREE.Object3D();
-    anchor.position.y = 2.7;
+    anchor.position.y = 2.1;
     this.root.add(anchor);
     anchor.add(new CSS2DObject(this.element));
     this.element.className = 'rider';
@@ -308,6 +241,8 @@ export class Rider {
       if (this.view.url) window.open(this.view.url, '_blank', 'noopener');
     });
     this.#applyText();
+
+    this.#startAt(world, startProgress);
   }
 
   setView(view: ProjectView): void {
@@ -315,127 +250,306 @@ export class Rider {
     this.#applyText();
   }
 
+  #b(name: string): THREE.Object3D {
+    const bone = this.#bones.get(name);
+    if (!bone) throw new Error(`cyclist model has no bone ${name}`);
+    return bone;
+  }
+
+  /** The newest repos do tricks. */
+  get #showOff(): boolean {
+    return this.view.stage === 'climb';
+  }
+
+  /** Where the rider begins: at the point on the loop its data puts it, so the opening picture matches the data. */
+  #startAt(world: World, progress: number): void {
+    const c = world.circuit;
+    // Where the data puts it, nudged so riders sharing a stage don't all arrive at the same stop together.
+    const jitter = progress >= 1 ? 0 : (unit(this.view.path + 'j') - 0.5) * 0.14;
+    this.#s = c.fromProgress(Math.min(0.999, Math.max(0, progress + jitter)));
+    this.#laps = Math.floor(unit(this.view.path + 'laps') * 4);
+    if (this.#s >= c.marks.descentEnd - 0.01) {
+      // Already at the pub: linger a random while so the yard doesn't all leave together.
+      this.#spot = 'pub';
+      this.#beginStand(unit(this.view.path + 'linger') * 14);
+      this.#mode = 'stand';
+      this.#phase = 1;
+      this.#play('idle');
+    }
+  }
+
+  #beginStand(extra = 0): void {
+    this.#rest_ = this.#spot === 'summit' ? 'view' : this.view.stage === 'summit' ? 'beer' : 'breather';
+    const base = { view: 2.5, beer: 10, breather: 1.5 }[this.#rest_];
+    this.#timer = base + extra + unit(this.view.path + this.#laps) * (this.#rest_ === 'beer' ? 3 : 1);
+  }
+
+  #play(name: string): void {
+    const next = this.#actions.get(name) ?? null;
+    if (next === this.#current) return;
+    next?.reset().fadeIn(0.25).play();
+    this.#current?.fadeOut(0.25);
+    this.#current = next;
+  }
+
   /** Dust is requested by returning a world position to puff at, or null. */
   update(dt: number, time: number, world: World): THREE.Vector3 | null {
+    const c = world.circuit;
     const stage = this.view.stage;
-    const diff = this.view.progress - this.#shown;
-    const moving = Math.abs(diff) > 0.0015;
-    if (moving) {
-      const step = (diff > 0 ? 0.09 : 0.22) * dt;
-      this.#shown += Math.sign(diff) * Math.min(Math.abs(diff), step);
+    const trailLeg = c.legAt(this.#s);
+    this.#leg = trailLeg;
+    let speed = 0;
+    let lift = 0;
+
+    if (this.#mode === 'ride') {
+      speed = SPEED[trailLeg] * PACE[stage] * this.#pace * (this.#showOff && trailLeg === 'descent' ? 1.08 : 1);
+      const prev = this.#s;
+      this.#s += speed * dt;
+      let crossedPrev = prev;
+      if (this.#s >= c.length) {
+        this.#s -= c.length;
+        crossedPrev -= c.length;
+        this.#laps++;
+      }
+      if (crossedPrev < c.marks.summitMid && this.#s >= c.marks.summitMid) this.#startRest('summit', c.marks.summitMid);
+      else if (crossedPrev < c.marks.descentEnd && this.#s >= c.marks.descentEnd) this.#startRest('pub', c.marks.descentEnd);
+      else this.#updateAir(prev, c, speed);
+      lift = this.#airHeight(c);
+    } else {
+      this.#advanceRest(dt);
     }
 
-    // Ambient laps: climbers and descenders keep rolling along their own stretch of trail, fading out at the end of each lap.
-    const lapCfg = !moving && (stage === 'climb' || stage === 'descent') ? LAPS[stage] : null;
-    let progress = this.#shown;
-    let speedUnits = 0;
-    let fade = 1;
-    if (lapCfg) {
-      this.#lap = (this.#lap + (dt * lapCfg.speed) / lapCfg.span) % 1;
-      const start = stage === 'climb' ? Math.min(this.#shown, SEGMENTS.climbEnd - lapCfg.span) : Math.min(this.#shown, 1 - lapCfg.span);
-      progress = Math.max(0, start) + lapCfg.span * this.#lap;
-      fade = smooth(0, FADE, this.#lap) * (1 - smooth(1 - FADE, 1, this.#lap));
-      speedUnits = stage === 'climb' ? 2.5 : 6.5;
-    } else if (moving) {
-      speedUnits = diff > 0 ? 4 : 9;
-    }
-    this.#fade += (fade - this.#fade) * Math.min(1, dt * 12);
-    this.root.scale.setScalar(Math.max(0.001, this.#fade) * this.view.size * 1.5);
-    this.element.style.opacity = String(Math.min(1, this.#fade * 1.4));
+    this.#place(c, dt, lift);
+    this.#animateBike(dt, speed, trailLeg);
+    this.root.updateMatrixWorld(true);
+    this.#animatePerson(dt, time);
+    return this.#dust(dt, speed, trailLeg);
+  }
 
-    const { pos, yaw, dir } = this.#target(Math.sign(diff) < 0 && moving ? Math.PI : 0, world, progress);
+  #startRest(spot: Spot, at: number): void {
+    this.#s = at;
+    this.#spot = spot;
+    this.#air_ = null;
+    this.#mode = 'dismount';
+    this.#phase = 0;
+    this.#beginStand();
+    this.#play('walk');
+  }
+
+  #advanceRest(dt: number): void {
+    if (this.#mode === 'dismount' || this.#mode === 'mount') {
+      this.#phase = Math.min(1, this.#phase + dt / DISMOUNT_SECONDS);
+      if (this.#phase >= 1) {
+        if (this.#mode === 'dismount') {
+          this.#mode = 'stand';
+          this.#play(this.#rest_ === 'view' ? 'look_around' : 'idle');
+        } else {
+          this.#mode = 'ride';
+          this.#mixer.stopAllAction();
+          this.#current = null;
+        }
+      }
+    } else if (this.#mode === 'stand') {
+      if (this.#timer === 0) this.#play(this.#rest_ === 'view' ? 'look_around' : 'idle');
+      this.#timer -= dt;
+      if (this.#timer <= 0) {
+        this.#mode = 'mount';
+        this.#phase = 0;
+        this.#play('walk');
+      }
+    }
+  }
+
+  /** Start an air time when passing a kicker's lip. Everyone gets a hop; the newest repos get tricks. */
+  #updateAir(prev: number, c: World['circuit'], speed: number): void {
+    if (this.#air_) {
+      if (this.#s >= this.#air_.lip + this.#air_.len) this.#air_ = null;
+      return;
+    }
+    for (const [k, lip] of c.marks.kickers.entries()) {
+      if (prev < lip && this.#s >= lip) {
+        const trick: Trick = this.#showOff ? TRICKS[(this.#laps + k + Math.floor(this.#seed * 3)) % TRICKS.length]! : 'hop';
+        this.#air_ = { lip, len: speed * AIR_SECONDS, trick };
+      }
+    }
+  }
+
+  #airProgress(): number {
+    return this.#air_ ? Math.min(1, Math.max(0, (this.#s - this.#air_.lip) / this.#air_.len)) : 0;
+  }
+
+  /** Height above the ground from the kicker ramp and the arc of a jump. */
+  #airHeight(c: World['circuit']): number {
+    if (!this.#air_) return c.rampLift(this.#s);
+    const t = this.#airProgress();
+    const peak = this.#air_.trick === 'hop' ? 0.45 : 2.4;
+    return RAMP.height * (1 - t) + 4 * peak * t * (1 - t);
+  }
+
+  #place(c: World['circuit'], dt: number, lift: number): void {
+    const { pos, dir } = c.at(this.#s);
+    const normalX = -dir.z;
+    const normalZ = dir.x;
+    const resting = this.#mode !== 'ride';
+    let yaw = -Math.atan2(dir.z, dir.x);
+    let lane = this.#lane;
+
+    if (resting && this.#spot === 'summit') lane = this.#summitSpot;
+    pos.x += normalX * lane;
+    pos.z += normalZ * lane;
+
+    if (resting && this.#spot === 'pub') {
+      yaw = 0; // facing the pub
+      const slot = yardSlot(this.yardIndex);
+      // Ride into the yard on the way in, roll back to the door on the way out.
+      const f = this.#mode === 'dismount' ? smooth(0, 1, this.#phase) : this.#mode === 'mount' ? 1 - smooth(0, 1, this.#phase) : 1;
+      pos.x += (slot.x - pos.x) * f;
+      pos.z += (slot.z - pos.z) * f;
+    }
+
+    const ground = groundTop(pos.x, pos.z);
+    this.root.position.set(pos.x, ground + lift, pos.z);
+
     if (!this.#placed) {
       this.#placed = true;
-      this.#y = pos.y;
       this.#yaw = yaw;
     }
-    this.root.position.x = pos.x;
-    this.root.position.z = pos.z;
-    this.#y += (pos.y - this.#y) * Math.min(1, dt * 10);
-    this.root.position.y = this.#y;
-    this.#yaw += shortest(this.#yaw, yaw) * Math.min(1, dt * 7);
+    this.#yaw += shortest(this.#yaw, yaw) * Math.min(1, dt * 6);
     this.root.rotation.y = this.#yaw;
 
-    const t = time + this.#seed;
-    this.#spin += (dt * speedUnits) / 0.52;
-    for (const w of this.#wheels) w.rotation.z = -this.#spin;
-    if (stage === 'climb') this.#pedal += dt * (lapCfg ? 6 : 8);
-    this.#crank.rotation.z = stage === 'climb' ? this.#pedal : 0;
+    // Pitch with the slope; in the air keep the last attitude.
+    if (!this.#air_) {
+      const ahead = c.at(this.#s + 1).pos;
+      const behind = c.at(this.#s - 1).pos;
+      const slope = Math.atan2(groundTop(ahead.x, ahead.z) - groundTop(behind.x, behind.z), 2);
+      this.#pitch += (slope - this.#pitch) * Math.min(1, dt * 8);
+    }
+    this.root.rotation.z = resting ? 0 : this.#pitch;
 
-    this.#applyPose(this.#poseFor(stage, t));
-    return this.#dust(dt, stage, speedUnits > 4, pos, dir);
+    // Jump attitude: pivot about the rider's middle.
+    const t = this.#airProgress();
+    const trick = this.#air_?.trick;
+    const ease = t * t * (3 - 2 * t);
+    this.#air.position.y = 0.9;
+    this.#model.position.y = -0.9;
+    this.#air.rotation.set(0, 0, 0);
+    this.#bike.rotation.set(0, 0, 0);
+    if (trick === 'spin') this.#air.rotation.y = PI * 2 * ease;
+    else if (trick === 'backflip') this.#air.rotation.z = PI * 2 * ease;
+    else if (trick === 'whip') {
+      this.#air.rotation.y = 0.5 * Math.sin(PI * t);
+      this.#bike.rotation.z = 1.0 * Math.sin(PI * t);
+    } else if (trick === 'tabletop') this.#bike.rotation.z = 1.35 * Math.sin(PI * Math.min(1, t * 1.05)) ** 0.7;
+
+    // Parked: the bike leans over and the rider stands beside it.
+    const park = this.#mode === 'stand' ? 1 : this.#mode === 'dismount' ? smooth(0, 1, this.#phase) : this.#mode === 'mount' ? 1 - smooth(0, 1, this.#phase) : 0;
+    this.#bike.rotation.z += PARK_LEAN * park;
+    this.#person.position.set(SIDE * park, 0, 0);
+    // Walk out facing the side they are heading to, then turn back to face the way the bike points.
+    const walking = this.#mode === 'dismount' || this.#mode === 'mount';
+    this.#person.rotation.y = walking ? (-PI / 2) * smooth(0, 0.15, this.#phase) * (1 - smooth(0.85, 1, this.#phase)) : 0;
   }
 
-  #poseFor(stage: ProjectView['stage'], t: number): Pose {
-    const grip: V = [BARS[0], BARS[1]];
-    const pedalAt = (a: number): V => [BB[0] + Math.cos(a) * CRANK_LEN, BB[1] + Math.sin(a) * CRANK_LEN];
-    switch (stage) {
-      case 'climb': {
-        const a = this.#pedal;
-        return { hip: [-0.36, 1.34 + Math.abs(Math.sin(t * 5)) * 0.02], shoulder: [0.06, 2.0], footA: pedalAt(a), footB: pedalAt(a + Math.PI), handA: grip, handB: grip };
-      }
-      case 'descent':
-        // Out of the saddle, weight back, pedals level, riding the bumps.
-        return { hip: [-0.42, 1.52 + Math.sin(t * 6) * 0.05], shoulder: [0.14, 2.06 + Math.sin(t * 6 + 1) * 0.03], footA: pedalAt(0), footB: pedalAt(Math.PI), handA: grip, handB: grip };
-      case 'summit':
-        // Feet down, one hand shading the eyes.
-        return { hip: [-0.25, 1.28], shoulder: [-0.22, 2.06 + Math.sin(t * 1.2) * 0.015], footA: [0.14, 0.06], footB: [-0.5, 0.06], handA: [0.12, 2.5], handB: [-0.45, 1.4] };
-      case 'pub':
-        return {
-          hip: [-0.1, 1.24],
-          shoulder: [-0.08, 2.03 + Math.sin(t * 1.8) * 0.015],
-          footA: [0.16, 0.06],
-          footB: [-0.3, 0.06],
-          handA: [0.3, 1.5 + Math.max(0, Math.sin(t * 0.9)) * 0.55], // sip
-          handB: [-0.2, 1.3],
-        };
+  #animateBike(dt: number, speed: number, leg: Leg): void {
+    const radius = 0.37 * MODEL_SCALE * this.view.size;
+    this.#spin += (speed * dt) / radius;
+    this.#wheelNodes.rear.rotation.x = this.#spin;
+    for (const w of this.#wheelNodes.front) w.rotation.x = this.#spin;
+    const climbing = this.#mode === 'ride' && leg === 'climb';
+    if (climbing) this.#pedal += dt * 6;
+    this.#cranks.rotation.x = climbing || this.#mode !== 'ride' ? this.#pedal : 0;
+    this.#pedals[0].rotation.x = -this.#cranks.rotation.x;
+    this.#pedals[1].rotation.x = -this.#cranks.rotation.x;
+  }
+
+  #animatePerson(dt: number, time: number): void {
+    if (this.#mode === 'ride') {
+      this.#mixer.stopAllAction();
+      this.#poseOnBike(time);
+    } else {
+      this.#mixer.update(dt);
+      this.#person.updateWorldMatrix(true, true);
+      this.#mug.visible = this.#rest_ === 'beer' && this.#mode === 'stand';
+      if (this.#mug.visible) this.#holdBeer(time);
     }
   }
 
-  #applyPose(p: Pose): void {
-    const pub = this.view.stage === 'pub';
-    const summit = this.view.stage === 'summit';
-    this.#person.position.z = pub ? 1.3 : 0;
-    this.#bike.rotation.x = pub ? -0.3 : 0;
+  /** Put the rider on the bike: hips and lean from the stage's pose, hands and feet inverse-kinematically on grips and pedals. */
+  #poseOnBike(time: number): void {
+    this.#mug.visible = false;
+    for (const [bone, q] of this.#rest) bone.quaternion.copy(q);
+    const standing = this.#leg === 'descent';
+    const pose = standing ? POSES.standing : POSES.seated;
+    const bob = standing ? Math.sin(time * 6 + this.#seed) * 0.025 : 0;
+    const hips = this.#b('hips');
+    hips.position.set(pose.hip.x / PERSON_SCALE, (pose.hip.y + bob) / PERSON_SCALE, pose.hip.z / PERSON_SCALE);
+    this.#leanSpine(pose.lean);
+    this.root.updateMatrixWorld(true);
 
-    this.#torso.set(p.hip, p.shoulder);
-    this.#hipBall.set(p.hip);
-    this.#shoulderBall.set(p.shoulder);
-    const ux = p.shoulder[0] - p.hip[0];
-    const uy = p.shoulder[1] - p.hip[1];
-    const len = Math.hypot(ux, uy);
-    this.#pack.position.set((p.hip[0] + p.shoulder[0]) / 2 - 0.2, (p.hip[1] + p.shoulder[1]) / 2 + 0.06, 0);
-    this.#pack.rotation.z = Math.atan2(uy, ux) - Math.PI / 2;
-    this.#head.position.set(p.shoulder[0] + (ux / len) * 0.27 + 0.04, p.shoulder[1] + (uy / len) * 0.27, 0);
-    this.#head.rotation.y = summit ? Math.sin(this.#seed + performance.now() / 1400) * 0.9 : 0;
+    const fwd = this.#model.getWorldDirection(new THREE.Vector3());
+    const left = new THREE.Vector3().setFromMatrixColumn(this.#model.matrixWorld, 0).normalize();
+    const up = new THREE.Vector3(0, 1, 0);
+    const scale = MODEL_SCALE * this.view.size;
 
-    const feet = [p.footA, p.footB];
-    const hands = [p.handA, p.handB];
-    this.#limbs.forEach((l, i) => {
-      const foot = feet[i]!;
-      const k = joint(p.hip, foot, LEG, LEG, 1);
-      l.thigh.set(p.hip, k);
-      l.shin.set(k, foot);
-      l.knee.set(k);
-      l.shoe.position.set(foot[0] + 0.07, foot[1] + 0.02, l.shoe.position.z);
-
-      const hand = hands[i]!;
-      const e = joint(p.shoulder, hand, ARM, ARM, hand[1] > p.shoulder[1] ? 1 : -1);
-      l.upper.set(p.shoulder, e);
-      l.fore.set(e, hand);
-      l.elbow.set(e);
-      l.glove.set(hand);
+    this.#legs.forEach((leg, i) => {
+      const side = i === 0 ? 1 : -1;
+      const pedal = this.#pedals[i]!.getWorldPosition(new THREE.Vector3());
+      const target = pedal.addScaledVector(up, 0.095 * PERSON_SCALE * scale);
+      const pole = fwd.clone().multiplyScalar(1).addScaledVector(left, side * 0.25).addScaledVector(up, 0.2);
+      twoBone(leg.a, leg.b, leg.c, target, pole, leg.l1, leg.l2);
+      // Foot flat on the pedal.
+      const toe = this.#b(i === 0 ? 'toe_L' : 'toe_R');
+      const foot = leg.c;
+      swing(foot, toe.getWorldPosition(wb).sub(foot.getWorldPosition(wa)).normalize(), fwd.clone().addScaledVector(up, -0.12).normalize());
     });
-
-    this.#mug.visible = pub;
-    this.#mug.position.set(p.handA[0] + 0.04, p.handA[1] + 0.1, -0.27); // handA is the left-side limb
+    this.#arms.forEach((arm, i) => {
+      const side = i === 0 ? 1 : -1;
+      const grip = this.#bike.localToWorld(this.#grips[i]!.clone());
+      const pole = left.clone().multiplyScalar(side * 0.9).addScaledVector(up, -0.4).addScaledVector(fwd, -0.3);
+      twoBone(arm.a, arm.b, arm.c, grip, pole, arm.l1, arm.l2);
+    });
+    for (const f of this.#fingers) f.quaternion.multiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), -0.9));
   }
 
-  #dust(dt: number, stage: ProjectView['stage'], fast: boolean, pos: THREE.Vector3, dir: THREE.Vector3): THREE.Vector3 | null {
+  /** Tip the spine forward by `lean` radians, and keep the head looking ahead. */
+  #leanSpine(lean: number): void {
+    const x = new THREE.Vector3(1, 0, 0);
+    const turn = (name: string, angle: number) => {
+      const b = this.#b(name);
+      b.quaternion.copy(this.#rest.get(b)!).multiply(new THREE.Quaternion().setFromAxisAngle(x, angle));
+    };
+    turn('spine', lean * 0.34);
+    turn('spine1', lean * 0.33);
+    turn('chest', lean * 0.33);
+    turn('neck', -lean * 0.4);
+    turn('head', -lean * 0.4);
+  }
+
+  /** Beer in the right hand at chest height, raised to the mouth now and then. */
+  #holdBeer(time: number): void {
+    const arm = this.#arms[1];
+    const fwd = this.#person.getWorldDirection(new THREE.Vector3());
+    const right = new THREE.Vector3().setFromMatrixColumn(this.#person.matrixWorld, 0).normalize().multiplyScalar(-1);
+    const scale = MODEL_SCALE * this.view.size * PERSON_SCALE;
+    const chest = this.#b('chest').getWorldPosition(new THREE.Vector3());
+    const mouth = this.#b('head').getWorldPosition(new THREE.Vector3()).addScaledVector(fwd, 0.1 * scale).addScaledVector(new THREE.Vector3(0, 1, 0), -0.03 * scale);
+    const hold = chest.clone().addScaledVector(fwd, 0.26 * scale).addScaledVector(new THREE.Vector3(0, 1, 0), -0.14 * scale).addScaledVector(right, 0.1 * scale);
+    const sip = Math.max(0, Math.sin(time * 0.7 + this.#seed)) ** 3;
+    const target = hold.lerp(mouth, sip);
+    const pole = new THREE.Vector3(0, -1, 0).addScaledVector(right, 0.7).addScaledVector(fwd, -0.3);
+    twoBone(arm.a, arm.b, arm.c, target, pole, arm.l1, arm.l2);
+    const hand = arm.c.getWorldPosition(new THREE.Vector3()).addScaledVector(new THREE.Vector3(0, 1, 0), 0.06 * scale);
+    this.#mug.position.copy(this.root.worldToLocal(hand));
+    this.#mug.rotation.set(0, 0, -0.5 * sip);
+    this.#mug.scale.setScalar(1);
+  }
+
+  #dust(dt: number, speed: number, leg: Leg): THREE.Vector3 | null {
     this.#dustClock -= dt;
-    if (this.#dustClock > 0 || !fast || stage === 'pub' || stage === 'summit') return null;
+    if (this.#dustClock > 0 || this.#mode !== 'ride' || speed < 4 || this.#air_ || leg === 'return') return null;
     this.#dustClock = 0.07;
-    return pos.clone().addScaledVector(dir, -1.0).setY(this.#y + 0.15);
+    const fwd = this.#model.getWorldDirection(new THREE.Vector3());
+    return this.root.position.clone().addScaledVector(fwd, -1.6).setY(this.root.position.y + 0.15);
   }
 
   #applyText(): void {
@@ -445,27 +559,5 @@ export class Rider {
     small.textContent = v.stage === 'summit' ? `${v.heat.toFixed(0)}` : ago(Date.now() - v.lastTouched);
     this.element.className = `rider stage-${v.stage}${v.url ? ' has-url' : ''}`;
     this.element.title = `${v.url || v.path}\nheat ${v.heat.toFixed(1)} · ${v.events} events · last touched ${ago(Date.now() - v.lastTouched)} ago`;
-  }
-
-  /** Where the rider belongs at trail progress `progress`. `extraYaw` flips them when pushing back uphill. */
-  #target(extraYaw: number, world: World, progress: number): { pos: THREE.Vector3; yaw: number; dir: THREE.Vector3 } {
-    const { pos, dir } = world.trailAt(progress);
-    const stage = this.view.stage;
-
-    const lateral = (unit(this.view.path + 'l') - 0.5) * (stage === 'summit' ? 1.8 : 1.0);
-    pos.x += -dir.z * lateral;
-    pos.z += dir.x * lateral;
-
-    let yaw = -Math.atan2(dir.z, dir.x) + extraYaw;
-    if (stage === 'summit') yaw = -Math.atan2(0.4, 1); // side-on, gazing down the valley
-    if (stage === 'pub') {
-      const f = smooth(0.96, 1, this.#shown);
-      const slot = yardSlot(this.yardIndex);
-      pos.x += (slot.x - pos.x) * f;
-      pos.z += (slot.z - pos.z) * f;
-      yaw = 0; // facing the pub
-    }
-    pos.y = groundTop(pos.x, pos.z);
-    return { pos, yaw, dir };
   }
 }

@@ -6,12 +6,14 @@
 
 **[Live demo](https://squarepegg.github.io/trailhead/)**: the real public GitHub repos of `squarepegg`, refreshed every 5 minutes. Add `?user=<github-name>` to see someone else's. Click a rider to open its repo; drag to orbit, scroll to zoom.
 
-Your projects as mountain bikers on a low-poly hill. Instead of a Kanban board:
+Your projects as mountain bikers on a low-poly hill. Instead of a Kanban board, every repo is a rider who laps the same loop:
+fire road up, a stop at the summit viewpoint, singletrack down over three kickers, the pub, and the valley road back.
+What a rider *does* on the loop tells you its state:
 
-- **Climbing** the fire road (left): new projects.
-- **Summit**: the few busy ones, admiring the view (capacity 5).
-- **Descending** the singletrack: idle time moves a project down the trail.
-- **At the pub** (right): untouched for 45+ days. Touch one and it pushes its bike back up the hill.
+- **Newest repos** (under 10 days old) do tricks off the kickers: spins, tabletops, backflips, whips. Everyone else just pops over them.
+- **Busy repos** (the summit) have earned it: at the pub they park the bike and stand there with a beer before starting the next lap. Everyone else only stops for a breather.
+- **Dormant repos** ride slower, and busy ones faster.
+- A rider starts the page where its data puts it on the loop (new at the bottom of the climb, idle ones at the pub), then keeps going.
 
 ## Run
 
@@ -23,7 +25,7 @@ pnpm dev    # starts SpacetimeDB (if not running), publishes the module, then th
 Ctrl-C stops everything `pnpm dev` started. `pnpm stdb:start` / `pnpm stdb:publish` run those steps on their own.
 
 Open the web URL. (`?demo` is also the fallback when the database isn't running),
-`?hour=21` forces the time of day. Click a rider to open its repo on GitHub (riders for repos without a remote don't click); hover a dot for its name. `?demo` shows simulated projects, `?cam=summit|descent|climb|pub` jumps to a close-up.
+`?hour=21` forces the time of day. Click a rider to open its repo on GitHub (riders for repos without a remote don't click); hover a dot for its name. `?demo` shows simulated projects, `?cam=summit|descent|climb|pub` jumps to a close-up, and `?follow=<repo>` tracks one rider (add `&start=0.6` to drop it mid-loop).
 
 Needs the `spacetime` CLI (`curl -sSf https://install.spacetimedb.com | sh`).
 The server must listen on `127.0.0.1` only (`pnpm dev` and `stdb:start` do); the CLI default listens on every interface.
@@ -59,6 +61,10 @@ flowchart LR
 - `packages/server`: the SpacetimeDB TypeScript module (`project`, `activity_bucket`, reducers, a one-minute scheduler) and tests.
 - `packages/bindings`: generated client bindings. After changing the module, run `pnpm stdb:publish && pnpm stdb:generate`.
 - `packages/collector`: Node (native TS) scanner and uplink.
-- `packages/web`: Vite + three.js: smooth terrain, procedural bikes and riders, shadows, bloom and a tilt-shift pass. Climbers and descenders keep lapping their stretch of trail.
+- `packages/web`: Vite + three.js: smooth terrain, the lap circuit, glTF bike and rider posed with inverse kinematics, shadows, bloom and a tilt-shift pass.
 
 `pnpm typecheck`, `pnpm test`, `pnpm build`.
+
+## Credits
+
+The bike and rider are CC0 models from [tevy.dev](https://tevy.dev): [Mountain Bicycle](https://tevy.dev/models/mountain-bicycle) and [Cyclist](https://tevy.dev/models/cyclist). See `packages/web/public/models/CREDITS.md`.

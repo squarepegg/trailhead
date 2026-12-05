@@ -3,6 +3,7 @@ import { buildViews, type ProjectInput, type ProjectView, type Stage as StageNam
 import { Demo } from './demo.ts';
 import { fetchGithubProjects } from './github.ts';
 import { connectLive } from './live.ts';
+import { loadAssets } from './assets.ts';
 import { Rider } from './rider.ts';
 import { createStage } from './stage.ts';
 import { World } from './world.ts';
@@ -11,11 +12,13 @@ import { World } from './world.ts';
 const HOSTED = import.meta.env.VITE_DEMO === '1';
 
 const params = new URLSearchParams(location.search);
+const followName = params.get('follow');
 const app = document.getElementById('app')!;
 const hud = document.getElementById('hud')!;
 
 const world = new World();
 const stage = createStage(app, world, params);
+const assets = await loadAssets(stage.renderer);
 
 // --- dust ---------------------------------------------------------------
 const DUST = 320;
@@ -73,7 +76,9 @@ function apply(views: ProjectView[]): void {
     const existing = riders.get(v.path);
     if (existing) existing.setView(v);
     else {
-      const r = new Rider(v);
+      // ?follow=name&start=0.5 starts just that rider mid-loop (for inspecting tricks).
+      const start = params.get('start');
+      const r = new Rider(v, assets, world, start !== null && v.name === followName ? Number(start) : v.progress);
       riders.set(v.path, r);
       world.scene.add(r.root);
     }
@@ -155,6 +160,7 @@ else {
 
 // --- loop ---------------------------------------------------------------
 const clock = new THREE.Clock();
+let snapped = false;
 let lastHourSet = -Infinity;
 const fixedHour = params.has('hour') ? Number(params.get('hour')) : null;
 frame();
@@ -173,5 +179,12 @@ function frame(): void {
     if (at) puff(at);
   }
   stepDust(dt);
+  if (followName) {
+    const target = [...riders.values()].find((r) => r.view.name === followName);
+    if (target) {
+      stage.follow(target.root.position.clone().setY(target.root.position.y + 1.4), snapped ? undefined : new THREE.Vector3(5.5, 2.5, 6.5));
+      snapped = true;
+    }
+  }
   stage.render(dt);
 }

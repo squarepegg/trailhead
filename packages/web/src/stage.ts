@@ -47,9 +47,12 @@ function smoothDistance(d: number): number {
 }
 
 export interface Stage {
+  readonly renderer: THREE.WebGLRenderer;
   readonly camera: THREE.PerspectiveCamera;
   readonly labels: CSS2DRenderer;
   render(dt: number): void;
+  /** Keep the camera's offset but centre on `p` (for `?follow=`). With `snap`, put the camera at `offset` from it first. */
+  follow(p: THREE.Vector3, snap?: THREE.Vector3): void;
 }
 
 export function createStage(app: HTMLElement, world: World, params: URLSearchParams): Stage {
@@ -107,8 +110,15 @@ export function createStage(app: HTMLElement, world: World, params: URLSearchPar
   world.scene.fog = fog;
 
   return {
+    renderer,
     camera,
     labels,
+    follow(p, snap) {
+      if (snap) camera.position.copy(p).add(snap);
+      const delta = p.clone().sub(controls.target);
+      controls.target.add(delta);
+      camera.position.add(delta);
+    },
     render() {
       controls.update();
       fog.color.copy(world.horizon);
