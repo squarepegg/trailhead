@@ -38,8 +38,14 @@ flowchart LR
   DB -- subscription: project table --> W[three.js scene]
 ```
 
-- The collector scans repos under `~/projects` (`VIZ_ROOTS=a:b`) and Claude prompts in `~/.claude/projects` (`VIZ_CLAUDE_DIR`),
-  folds activity into hourly buckets, and sends only projects that changed. Env: `VIZ_STDB_URI`, `VIZ_STDB_DB`.
+- **What it can see is decided by GitHub, not your disk.** The projects are exactly the public repos github.com lists for your
+  account (unauthenticated API, so private repos can't appear; archived repos and forks you never pushed to are skipped).
+  Set `VIZ_GITHUB_USER`, or it uses whoever `gh` is logged in as. If GitHub can't be reached it shows nothing rather than guessing.
+- Local clones (found under `~/projects`, `VIZ_ROOTS=a:b`, matched by their `origin`) and Claude prompts in `~/.claude/projects`
+  (`VIZ_CLAUDE_DIR`) only add activity to those repos. Everything else on the laptop is ignored and never sent to the database.
+  Repos not cloned here still appear, positioned by their last push.
+- Activity is folded into hourly buckets and only changed projects are sent. Env: `VIZ_STDB_URI`, `VIZ_STDB_DB`.
+- A project's identity (`path` column) is its GitHub URL, so it's the same on every machine.
 - The module stores buckets, computes placement with `@viz/core` (so all clients agree), and re-places every project each minute
   so heat keeps decaying while the collector is quiet.
 - Only the first identity to write may write again. The collector keeps its token in `~/.config/trailhead/token`;

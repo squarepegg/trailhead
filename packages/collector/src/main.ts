@@ -1,5 +1,7 @@
+import { execFile } from 'node:child_process';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
+import { promisify } from 'node:util';
 import { DEFAULT_DATABASE, DEFAULT_URI } from '@viz/bindings';
 import { buildViews } from '@viz/core';
 import { connect } from './sync.ts';
@@ -10,10 +12,29 @@ const claudeDir = process.env.VIZ_CLAUDE_DIR ?? join(homedir(), '.claude', 'proj
 const uri = process.env.VIZ_STDB_URI ?? DEFAULT_URI;
 const database = process.env.VIZ_STDB_DB ?? DEFAULT_DATABASE;
 
+/** Whose public repos to show: VIZ_GITHUB_USER, else whoever `gh` is logged in as. */
+async function githubUser(): Promise<string> {
+  if (process.env.VIZ_GITHUB_USER) return process.env.VIZ_GITHUB_USER;
+  try {
+    const { stdout } = await promisify(execFile)('gh', ['api', 'user', '--jq', '.login']);
+    if (stdout.trim()) return stdout.trim();
+  } catch {
+    // fall through
+  }
+  console.error('Set VIZ_GITHUB_USER (or log in with `gh auth login`): Trailhead only shows your public GitHub repos.');
+  process.exit(1);
+}
+
+const user = await githubUser();
 const tracker = new Tracker({ roots, claudeDir });
 const t0 = Date.now();
-await Promise.all([tracker.refreshGit(), tracker.refreshClaude(t0)]);
-console.error(`initial scan ${Date.now() - t0}ms`);
+try {
+  await Promise.all([tracker.refreshPublic(user, fetch), tracker.refreshGit(), tracker.refreshClaude(t0)]);
+} catch (error) {
+  console.error(`could not list ${user}'s public repos, showing nothing rather than guessing:`, error);
+  process.exit(1);
+}
+console.error(`${user}: initial scan ${Date.now() - t0}ms, ${tracker.hiddenLocalRepos()} local repos not on their public list are hidden`);
 
 if (process.argv.includes('--once')) {
   const now = Date.now();
@@ -39,6 +60,11 @@ await sync();
 // Prompts are cheap to tail; git history is not.
 setInterval(() => void tracker.refreshClaude(Date.now()).then(sync), 10_000);
 setInterval(() => void tracker.refreshGit().then(sync), 120_000);
+// A failed refresh keeps the last good list; it never falls back to showing more.
+setInterval(
+  () => void tracker.refreshPublic(user, fetch).then(sync, (error) => console.error('public repo refresh failed:', error)),
+  10 * 60_000,
+);
 process.on('SIGINT', () => {
   uplink.close();
   process.exit(0);
