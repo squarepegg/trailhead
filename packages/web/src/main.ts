@@ -113,7 +113,8 @@ function startDemo(): void {
   setInterval(() => demo.poke(), 12_000);
 }
 
-if (params.has('demo')) startDemo();
+// The hosted build (VITE_DEMO=1) has no database to talk to.
+if (params.has('demo') || import.meta.env.VITE_DEMO === '1') startDemo();
 else {
   connectLive({
     onViews: apply,

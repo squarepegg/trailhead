@@ -1,5 +1,9 @@
 # Trailhead
 
+![Trailhead: projects as mountain bikers on a voxel hill](docs/screenshot.png)
+
+**[Live demo](https://squarepegg.github.io/trailhead/)** (simulated projects; the real thing reads your repos and Claude sessions).
+
 Your projects as mountain bikers on a voxel hill. Instead of a Kanban board:
 
 - **Climbing** the fire road (left): new projects.
