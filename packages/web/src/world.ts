@@ -3,6 +3,8 @@ import { CSS2DObject } from 'three/addons/renderers/CSS2DRenderer.js';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { instance, prepareFoliage, type Spot } from './scenery.ts';
 import { atmosphere } from './atmosphere.ts';
+import { ContactShadows, type Contact } from './contact.ts';
+import { withGroundDetail } from './terrain-material.ts';
 import { buildCourse, LIFT_COLORS, type Course, type Route, type RouteName } from './course.ts';
 import { buildDirt } from './dirt.ts';
 import { Lift } from './lift.ts';
@@ -79,6 +81,9 @@ export class World {
   readonly #keepClear: { x: number; z: number; r: number }[] = [];
   /** Every ride-able trail's points, for colouring the dirt and keeping scenery off it. */
   readonly #trail: THREE.Vector3[] = [];
+  /** Where things meet the ground, for soft contact shadows. */
+  readonly #contacts: Contact[] = [];
+  readonly contact = new ContactShadows(256);
 
   constructor() {
     this.course = buildCourse();
@@ -92,6 +97,8 @@ export class World {
     for (const route of [this.routes.gondola, this.routes.express]) {
       for (const end of [route.at(0).pos, route.at(route.length).pos]) this.#keepClear.push({ x: end.x, z: end.z, r: 9 });
       for (const t of route.towers) this.#keepClear.push({ x: t.top.x, z: t.top.z, r: 3.5 });
+      for (const end of [route.at(0).pos, route.at(route.length).pos]) this.#contacts.push({ x: end.x, z: end.z, rx: 5.6, rz: 4.6, yaw: -Math.atan2(route.at(0).dir.z, route.at(0).dir.x) });
+      for (const t of route.towers) this.#contacts.push({ x: t.top.x, z: t.top.z, rx: 1.8, rz: 1.8 });
     }
     this.#trail.push(...this.routes.pedal.points(), ...this.routes.flow.points(), ...this.routes.jump.points());
     this.#envScene.add(new THREE.Mesh(this.#sky.geometry, this.#sky.material));
@@ -122,6 +129,7 @@ export class World {
       this.lifts.push(lift);
       this.scene.add(lift.group);
     }
+    this.scene.add(this.contact.group);
     this.#addLandmarks();
     this.#addClouds();
   }
@@ -214,6 +222,7 @@ export class World {
     geo.rotateX(-Math.PI / 2);
     const pos = geo.attributes.position!;
     const colors = new Float32Array(pos.count * 3);
+    const splat = new Float32Array(pos.count * 3);
     const c = new THREE.Color();
     const tmp = new THREE.Color();
     const e = 0.4;
@@ -236,10 +245,13 @@ export class World {
       const dirt = smooth(2.9, 1.3, d);
       c.lerp(tmp.copy(PALETTE.dirt).lerp(PALETTE.dirtDark, smooth(0.4, 0.9, vnoise(x * 2.2, z * 2.2)) * 0.6), dirt);
       colors.set([c.r, c.g, c.b], i * 3);
+      const rockness = Math.min(1, Math.max(smooth(0.42, 0.8, slope), smooth(PEAK * 0.71, PEAK * 0.88, h) * 0.8));
+      splat.set([(1 - dirt) * (1 - rockness), dirt, (1 - dirt) * rockness], i * 3);
     }
     geo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+    geo.setAttribute('splat', new THREE.BufferAttribute(splat, 3));
     geo.computeVertexNormals();
-    const mesh = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.95, metalness: 0 }));
+    const mesh = new THREE.Mesh(geo, withGroundDetail(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.95, metalness: 0 })));
     mesh.receiveShadow = true;
     this.scene.add(mesh);
   }
@@ -273,6 +285,7 @@ export class World {
     this.#addGroundCover(prop, trail);
     this.#addRocks(prop, trail);
     this.#addPub(prop);
+    this.contact.setStill(this.#contacts);
   }
 
   #addForest(prop: Prop, trail: readonly THREE.Vector3[]): void {
@@ -292,6 +305,7 @@ export class World {
       if (z > 17 * COURSE && rand() < 0.75) continue; // keep the foreground open so the trail reads
       const spot: Spot = { p: new THREE.Vector3(x, h, z), yaw: rand() * Math.PI * 2, scale: 0.8 + rand() * 0.7, tint: rand() };
       n++;
+      this.#contacts.push({ x, z, rx: spot.scale * 1.3, rz: spot.scale * 1.3 });
       if (rand() < (h < 3 ? 0.55 : 0.2)) broadleaf[n % 2]!.push(spot);
       else pines[n % 3]!.push(spot);
     }
@@ -329,6 +343,7 @@ export class World {
       n++;
     }
     for (const k of Object.values(kinds)) this.scene.add(instance(prop(k.name), k.height, k.spots, { castShadow: k.shadow, brightness: 1.2 }));
+    for (const s of kinds.bushFlowers.spots) this.#contacts.push({ x: s.p.x, z: s.p.z, rx: s.scale * 0.8, rz: s.scale * 0.8 });
 
     const pebbles = { round: [] as Spot[], square: [] as Spot[] };
     for (let attempt = 0; attempt < 14000 && pebbles.round.length + pebbles.square.length < 260; attempt++) {
@@ -352,6 +367,7 @@ export class World {
       if (h < 1.5 || !this.#clear(x, z, trail, 1.9)) continue;
       const scale = 0.6 + rand() * 1;
       variants[n++ % 3]!.push({ p: new THREE.Vector3(x, h - 0.06 * scale, z), yaw: rand() * Math.PI * 2, scale, tint: rand() });
+      this.#contacts.push({ x, z, rx: scale * 1.2, rz: scale * 1.2 });
     }
     ['Rock_Medium_1', 'Rock_Medium_2', 'Rock_Medium_3'].forEach((name, i) => this.scene.add(instance(prop(name), 1, variants[i]!, { brightness: 1.7 })));
     // The summit cairn: three stacked rocks under the flag.
@@ -388,6 +404,8 @@ export class World {
     };
     // The windows share one material so they can glow at night.
     this.scene.add(instance(prop('Inn'), 5.4, [at(34, 9, -Math.PI / 2)], { material: (m) => (m.name === 'Windows' ? this.#windows : m), tint: false }));
+    const inn = atPub(34, 9);
+    this.#contacts.push({ x: inn.x, z: inn.z, rx: 4.2, rz: 5.4 });
     this.scene.add(instance(prop('Barrel'), 0.95, [at(31.6, 5.2), at(32.5, 4.8, 1), at(31.3, 4.3, 2)]));
     this.scene.add(instance(prop('Bench_1'), 0.55, [at(29.8, 6.4, Math.PI / 2), at(29.8, 11.8, Math.PI / 2)], { tint: false }));
     this.scene.add(instance(prop('Crate'), 0.7, [at(31.8, 13.6, 0.3), at(32.8, 13.2, 1.2)]));

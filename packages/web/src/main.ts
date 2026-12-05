@@ -296,6 +296,12 @@ function frame(): void {
     if (at) puff(at);
   }
   stepDust(dt);
+  // Soft contact shadow under every rider on the ground (not those hanging in a cabin).
+  world.contact.setRiders(
+    [...riders.values()]
+      .filter((r) => !(r.leg === 'lift' && r.riding))
+      .map((r) => ({ position: r.root.position, yaw: r.root.rotation.y, rx: r.root.scale.x * 1.05, rz: r.root.scale.x * (r.resting ? 0.9 : 0.5) })),
+  );
   if (rideParam !== null && !rideStarted && riders.size > 0) {
     rideStarted = true;
     const order = rideOrder();

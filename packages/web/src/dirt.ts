@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { JUMP, JUMP_REACH, jumpLift, type Route } from './course.ts';
 import { groundTop, smooth, vnoise } from './terrain.ts';
+import { withGroundDetail } from './terrain-material.ts';
 
 /** A banked wall on the outside of a tight turn, in distances along the route. `side` is the wall's side of travel: +1 left (normal (-dir.z, dir.x)), -1 right. */
 export interface Berm {
@@ -12,15 +13,18 @@ export interface Berm {
 const BERM = { edge: 1.4, crest: 2.4, end: 3.6, height: 1.1, ease: 4 } as const;
 const TURN = { angle: (25 * Math.PI) / 180, span: 8, minLength: 4 } as const;
 
-const dirtMaterial = new THREE.MeshStandardMaterial({
-  vertexColors: true,
-  transparent: true,
-  roughness: 0.96,
-  metalness: 0,
-  polygonOffset: true,
-  polygonOffsetFactor: -2,
-  polygonOffsetUnits: -2,
-});
+const dirtMaterial = withGroundDetail(
+  new THREE.MeshStandardMaterial({
+    vertexColors: true,
+    transparent: true,
+    roughness: 0.96,
+    metalness: 0,
+    polygonOffset: true,
+    polygonOffsetFactor: -2,
+    polygonOffsetUnits: -2,
+  }),
+  [0, 1, 0],
+);
 
 const BASE = new THREE.Color(0x7c5638);
 const WORN = new THREE.Color(0xb9946a);
