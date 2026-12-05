@@ -1,0 +1,78 @@
+# Trailhead roadmap: from low-poly diorama to a polished living dashboard
+
+Target: **stylised-realistic** (soft PBR, rich light, painterly detail), not photoreal. It stays a **living dashboard** of repos (no player-steered game). Read `docs/HANDOFF.md` first for architecture; this file is what is left.
+
+## State at hand-off (last commit `0e8d55a543` on `main`, not pushed)
+
+Done and visually checked in headless WebKit (never on a real GPU):
+- Whistler-style park: routes `pedal | gondola | express` up, `flow | jump` down (`course.ts`, pure), dirt jumps and berms (`dirt.ts`), gondola stations/towers/cabins (`lift.ts`), parking grids, per-route gaps, six bike kinds, six characters, ride cam.
+- Lighting pass: sky dome PMREM-filtered into `scene.environment` (re-baked when sun moves, `World.updateEnvironment`), custom aerial-perspective fog patched into every material (`atmosphere.ts`, `FogExp2` + `Material.prototype.onBeforeCompile`; custom `onBeforeCompile` materials must call `patchFog`), colour grade + vignette pass, softer tilt-shift, 4096 shadow map.
+- Terrain/dirt detail: procedural grass/dirt/rock + bump in the shader (`terrain-material.ts`, `withGroundDetail`), per-vertex `splat` weights.
+- Contact shadows: instanced blobs under trees/rocks/buildings/stations and every rider (`contact.ts`, `World.contact`, fed in `main.ts`).
+
+Known gaps / caveats:
+- **Frame rate never measured on a real GPU.** ~700 trees, 2.6k grass tufts, 87k-vertex terrain, 4096 shadow map, per-pixel noise in the terrain shader, PMREM bakes. Do this first.
+- Riders on a lift are hidden (only the bike hangs on the cabin rack); not drawn seated.
+- Lift towers cross the east end of the jump line; riders spawning at the same progress overlap until gap logic separates them.
+- Recording (`● rec`) unverified. Pedalling legs checked only visually from two frames.
+- Far ground disc past the hill is flat and untextured. Foliage is still low-poly Quaternius cards.
+- Village is just the Inn + yard; summit has only flag, cairn, FLOW/A-LINE signs.
+- Early-morning forest (`?hour=7.2&cam=descent`) is dark and green-cast; overview horizon is milky; night ground is very dark.
+- The built-in GTAO/SSAO passes were rejected: their normal pass renders cut-out foliage as solid cards.
+
+## Rules of the repo (keep)
+- `pnpm typecheck && pnpm test && pnpm build` after changes; verify visually with the dev server (`cd packages/web && pnpm exec vite --port 5199 --strictPort --host 127.0.0.1`) and the headless browser. Useful URLs: `?demo&hour=14`, `?cam=overview|summit|descent|lift|climb|pub`, `?follow=<repo>&start=0.5` (+ `tab.wheel` to zoom), `?ride=<repo>&start=0.6&shot=pov|chase`. Demo repos include `brain`, `otel-kotlin` (newest, does tricks), `trailhead`.
+- Licences: repo is public. Prefer CC0; vinish bikes are CC BY 4.0 (credited in `public/models/CREDITS.md` and the footer). Add credits for anything new.
+- Style: terse, no TODOs/stubs, clean cutover (migrate callers, delete old code), docs only for user-visible changes. Commit with the eval `commit` helper, never `git add`.
+- Gate everything expensive behind a quality tier (see step 0).
+
+## Work, in order
+
+### 0. Measure and set quality tiers (blocker for everything else)
+- Add an FPS/frame-time overlay (`?perf`) using `renderer.info` + rolling average. Test on a real GPU (laptop and a weak one) at 1080p and DPR 2.
+- Add `?q=low|med|high` (auto-pick from a short startup benchmark). Tiers control: DPR cap, shadow map size (1024/2048/4096), grass/tree counts, bloom/tilt-shift/grade on/off, terrain detail octaves, env re-bake rate.
+- Budget: 60 fps at 1080p on integrated GPU in `med`. Profile before adding anything below.
+
+### 1. Lighting follow-ups
+- Tune: milky overview horizon, dark/green early-morning forest, night ground, sunrise/sunset colours across `?hour=5..21`. Fog density and ambient are judgement-tuned from few screenshots.
+- Light shafts through the pines (cheap: a few additive billboard/cone quads near the sun direction, or a radial-blur pass from the sun's screen position, faded by `day` and occlusion).
+- Cascaded or at least two-level shadows (CSM addon needs `csm.setupMaterial` on all materials incl. rider clones; evaluate cost) or keep one map but tighten `World.focus`.
+- Stars + moon disc at night; a few volumetric-looking mist layers in the valley (height fog already thins with height; add a low-lying noise band).
+- Soft sun glow/lens flare restraint; bloom threshold tune for lit windows.
+
+### 2. Terrain and ground
+- Textured far ground (reuse `withGroundDetail` with `fixed` weights) and distance-blended macro variation to kill tiling feel.
+- Wet/dry dirt variation, tyre tracks/ruts on the trail (decal strips along routes, intensity from rider traffic), berm lips.
+- Real macro height detail (ridges, drainage) in `groundTop` (`terrain.ts`, pure, shared by course/dirt/contact/riders: change carefully, re-plot routes with `/tmp/gt/plot.mjs` equivalent).
+- Wind-swaying grass (vertex shader on instanced tufts via `patchFog`-style `onBeforeCompile`), denser undergrowth with an LOD ring.
+- Stream/lake with reflections in the valley (optional).
+
+### 3. Vegetation and props
+- Replace low-poly trees with higher-detail pines/aspens (alpha-cut leaf cards + LODs + impostors). Source must be CC0/permissive; check poly.pizza, Quaternius, Kenney first; otherwise author. Keep `prepareFoliage` outward-normal behaviour.
+- Trailside detail: logs, stumps, mossy boulders, fences, signs, lanterns.
+- Contact blobs auto-follow if added through `World.#contacts`.
+
+### 4. Whistler village and park buildings
+- Timber lodges (Fantasy House x3 BH2XHWUNmF/dcPho4SUA3/he3p42mUTH, Bell Tower ux44tbeQvj, Stable qhNQSOGGbi, Market Stand hts7l0NZxW/DGIM5HGISb, Well QlqncKYxXb from poly.pizza Medieval Village Pack, CC0). Rebuild `scenery.glb` with a gltf-transform script (`/tmp/gt/build.mjs` is gone in a new session: recreate from `packages/web/public/models/scenery.glb` + sources) and add to `World.#addPub`-style layout around `VILLAGE`/`YARD` (`terrain.ts`), keep `#keepClear` circles in sync.
+- Better lift stations (proper architecture, banners), summit lodge, trail signage per route (difficulty colours), village lights at night (windows share `#windows` material).
+- Move lift towers off the jump line's east end (adjust `JUMP_LINE`/lift control points in `course.ts`).
+
+### 5. Characters, bikes and motion
+- Show riders inside gondola cabins (currently hidden), seated/standing pose.
+- Suspension travel, wheel/chain/disc detail, dust and dirt spray particles, landing compression, cornering lean polish, trick variety and blending.
+- Cloth/hair secondary motion if the rig allows. Fix riders spawning on the same progress (spread pass in `main.ts apply`).
+- Real DH bike model still unavailable under a usable licence (downhill = enduro + `triple-crown.ts`).
+
+### 6. Sound and UI polish (dashboard-appropriate)
+- Ambient audio (wind, birds, cable hum, gondola clunk, pub murmur) with a mute toggle; tyre/dirt loops for the ride cam only.
+- Designed HUD instead of debug-like panel; state badges in rider labels (position no longer encodes state after riders loop); proper loading screen.
+- Verify `● rec` recording.
+
+### 7. Camera
+- Speed FOV, landing shake, smoother director transitions in `ride-cam.ts`; depth of field (Bokeh) only when `driven`; keep tilt-shift as optional overview mode.
+
+## Verification checklist per step
+1. `pnpm typecheck && pnpm test && pnpm build`.
+2. Screenshots at `?hour=7`, `12`, `16.9`, `21` and `?cam=` views; check no new console errors (the console buffer keeps old entries: compare timestamps).
+3. FPS delta recorded in the commit body.
+4. Update `README.md`, `docs/HANDOFF.md`, `CREDITS.md` for user-visible changes; commit.
