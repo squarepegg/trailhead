@@ -15,7 +15,7 @@ Known gaps / caveats:
 - Riders on a lift are hidden (only the bike hangs on the cabin rack); not drawn seated.
 - Lift towers cross the east end of the jump line; riders spawning at the same progress overlap until gap logic separates them.
 - Recording (`● rec`) unverified. Pedalling legs checked only visually from two frames.
-- Far ground disc past the hill is flat and untextured. Foliage is still low-poly Quaternius cards.
+- Foliage is still low-poly Quaternius cards.
 - Village is just the Inn + yard; summit has only flag, cairn, FLOW/A-LINE signs.
 - Early-morning forest (`?hour=7.2&cam=descent`) is still dark under the pines; the overview horizon is less milky but still hazy.
 - The built-in GTAO/SSAO passes were rejected: their normal pass renders cut-out foliage as solid cards.
@@ -38,12 +38,10 @@ Known gaps / caveats:
 - Not done: the early-morning forest (`?hour=7.2&cam=descent`) is only slightly brighter and still dark under the pines; light shafts; cascaded shadows (kept one map with `World.focus`); sun glow/bloom threshold tuning. The moon disc has not been seen in any view (the overview and ride cams never look at it).
 - The overview camera never sees the sky (the horizon is above the frame), so sky changes only show from the ride cam or low orbits.
 
-### 2. Terrain and ground
-- Textured far ground (reuse `withGroundDetail` with `fixed` weights) and distance-blended macro variation to kill tiling feel.
-- Wet/dry dirt variation, tyre tracks/ruts on the trail (decal strips along routes, intensity from rider traffic), berm lips.
-- Real macro height detail (ridges, drainage) in `groundTop` (`terrain.ts`, pure, shared by course/dirt/contact/riders: change carefully, re-plot routes with `/tmp/gt/plot.mjs` equivalent).
-- Wind-swaying grass (vertex shader on instanced tufts via `patchFog`-style `onBeforeCompile`), denser undergrowth with an LOD ring.
-- Stream/lake with reflections in the valley (optional).
+### 2. Terrain and ground: partly done
+- Done: far ground uses `withGroundDetail` with grass weights, plus large-scale (`macro`, ~160 m) dry/lush patches on all ground; wet/dry patches (~15 m) in the dirt shader; wind sway on grass, flowers and ferns (`swayInWind` in `scenery.ts`, bends from the feet, `World.update` advances `wind`). Checked by screenshot diff that the tufts move, and 0 console errors.
+- Not done: tyre ruts/decals from rider traffic and berm lips; macro height detail in `groundTop` (skipped: it is shared by course, dirt, contact and riders, so it needs a route re-plot); denser undergrowth with an LOD ring; stream/lake.
+- Trees do not sway.
 
 ### 3. Vegetation and props
 - Replace low-poly trees with higher-detail pines/aspens (alpha-cut leaf cards + LODs + impostors). Source must be CC0/permissive; check poly.pizza, Quaternius, Kenney first; otherwise author. Keep `prepareFoliage` outward-normal behaviour.

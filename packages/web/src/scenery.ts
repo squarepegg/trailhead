@@ -129,3 +129,42 @@ export class Scatter {
     }
   }
 }
+
+/** Seconds of wind; `World.update` advances it. */
+export const wind = { value: 0 };
+
+const swaying = new WeakSet<THREE.Material>();
+const SWAY: Record<string, true> = { Grass: true, Flowers: true, Leaves: true };
+
+/**
+ * Sway the grass, flowers and ferns in the wind: each instance bends from its feet, more the higher the vertex.
+ * Wraps the material's existing shader patch (fog, outward normals), so call it after `prepareFoliage`.
+ */
+export function swayInWind(root: THREE.Object3D): void {
+  root.traverse((node) => {
+    if (!(node instanceof THREE.Mesh)) return;
+    const m = node.material as THREE.MeshStandardMaterial;
+    if (!SWAY[m.name] || swaying.has(m)) return;
+    swaying.add(m);
+    const patch = m.onBeforeCompile;
+    const key = m.customProgramCacheKey();
+    m.onBeforeCompile = (shader, renderer) => {
+      patch.call(m, shader, renderer);
+      shader.uniforms.windTime = wind;
+      shader.vertexShader = shader.vertexShader.replace('#include <common>', '#include <common>\nuniform float windTime;').replace(
+        '#include <project_vertex>',
+        `vec4 mvPosition = vec4(transformed, 1.0);
+        #ifdef USE_INSTANCING
+          mvPosition = instanceMatrix * mvPosition;
+          float bend = clamp(mvPosition.y - instanceMatrix[3].y, 0.0, 1.5);
+          float phase = windTime * 1.7 + mvPosition.x * 0.45 + mvPosition.z * 0.3;
+          mvPosition.xz += vec2(sin(phase), cos(phase * 0.8)) * 0.22 * bend * bend;
+        #endif
+        mvPosition = modelViewMatrix * mvPosition;
+        gl_Position = projectionMatrix * mvPosition;`,
+      );
+    };
+    m.customProgramCacheKey = () => `${key}-wind`;
+    m.needsUpdate = true;
+  });
+}

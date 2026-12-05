@@ -45,6 +45,8 @@ const NOISE = /* glsl */ `
     float grain = vn(p.xz * 27.0);
     vec3 dirt = vec3((0.7 + 0.26 * (1.0 - pebble) * near + 0.5 * g1 * 0.5) * (0.9 + 0.2 * grain * near));
     dirt *= vec3(1.04, 1.0, 0.94);
+    // Wet and dry patches, metres across: damp dirt is darker and cooler.
+    dirt *= mix(vec3(0.74, 0.76, 0.8), vec3(1.1, 1.06, 1.0), smoothstep(0.3, 0.7, vn(p.xz * 0.07 + 5.0)));
     float dirtH = (1.0 - pebble) * 0.8 + grain * 0.2;
 
     vec3 w = pow(abs(n), vec3(4.0)); w /= w.x + w.y + w.z;
@@ -58,6 +60,9 @@ const NOISE = /* glsl */ `
     float height = (grassH * splat.x + dirtH * splat.y + rockH * splat.z) / s;
     // Past the near range only the coarse mottling is left.
     tint = mix(vec3(0.72 + 0.6 * g1), tint, mid);
+    // Far past the hill, patches of drier and lusher grass, so the ground never tiles.
+    float macro = fbm(p.xz * 0.006 + 3.0);
+    tint *= mix(vec3(1.1, 1.04, 0.84), vec3(0.86, 0.98, 0.98), smoothstep(0.3, 0.7, macro));
     return vec4(tint, height * near);
   }
 `;

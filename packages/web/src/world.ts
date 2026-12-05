@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { CSS2DObject } from 'three/addons/renderers/CSS2DRenderer.js';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
-import { instance, prepareFoliage, Scatter, type InstanceOptions, type Spot } from './scenery.ts';
+import { instance, prepareFoliage, Scatter, swayInWind, wind, type InstanceOptions, type Spot } from './scenery.ts';
 import { atmosphere } from './atmosphere.ts';
 import { ContactShadows, type Contact } from './contact.ts';
 import { withGroundDetail } from './terrain-material.ts';
@@ -237,6 +237,7 @@ export class World {
 
   update(dt: number): void {
     this.#mist.time.value += dt;
+    wind.value += dt;
     for (const c of this.#clouds) {
       c.position.x += dt * 0.9;
       if (c.position.x > HALF_X + 25) c.position.x = -HALF_X - 25;
@@ -297,7 +298,7 @@ export class World {
   /** Flat grass out to the horizon, under the terrain, so the edge of the hill never shows; fog does the rest. */
   #addFarGround(): void {
     const geo = new THREE.CircleGeometry(1400, 48).rotateX(-Math.PI / 2);
-    const ground = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ color: PALETTE.grassLow, roughness: 0.95, metalness: 0 }));
+    const ground = new THREE.Mesh(geo, withGroundDetail(new THREE.MeshStandardMaterial({ color: PALETTE.grassLow, roughness: 0.95, metalness: 0 }), [1, 0, 0]));
     ground.position.y = GROUND * 0.5 - 0.02;
     this.scene.add(ground);
   }
@@ -318,6 +319,7 @@ export class World {
       return found;
     };
     for (const root of scenery.values()) prepareFoliage(root);
+    for (const root of scenery.values()) swayInWind(root);
     const trail = this.#trail;
     this.#addForest(prop, trail);
     this.#addGroundCover(prop, trail);
