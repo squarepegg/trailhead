@@ -59,8 +59,9 @@ Known gaps / caveats:
 - Done: synthesised ambient sound with a mute toggle (`audio.ts`; wind, birds/crickets, cable hum and clunks, pub murmur, ride-cam tyres, distance-faded) and `M` key plus HUD button; designed HUD (stage rows with colour dots and counts, status chip, sound button); state glyphs in rider labels; loading screen that fades when the first frame renders; `● rec` verified in Chromium.
 - Not verified: nobody has listened to the sound (it measured non-silent in each layer and silent when muted, through an analyser tap); levels and the clunk are guesses. No tyre/dirt variation by ground type. Loading screen has no real progress, only an animated bar.
 
-### 7. Camera
-- Speed FOV, landing shake, smoother director transitions in `ride-cam.ts`; depth of field (Bokeh) only when `driven`; keep tilt-shift as optional overview mode.
+### 7. Camera: done
+- Done: speed FOV and landing shake already existed (FOV widens with speed, a landing thump shakes chase and helmet cams); added a FOV punch on landing, and shots now fly into each other over 0.8 s instead of cutting (`RideCam`, covered by `ride-cam.test.ts`: biggest per-frame jump 8.3 units without the blend, under 0.5 with it). Depth of field (`BokehPass`, tier setting `dof`, `high` only) is on only while the ride cam drives, focused on what the cam looks at; tilt-shift stays the overview look and is off in the ride cam. Verified in the ride cam on the M3 Max: background blurs, riders stay sharp, 0 console errors.
+- Cost: the Bokeh depth pass draws the scene again (1174 to 2332 calls, 3.6M to 7.2M triangles in the ride cam); GPU time 8.7 to 10.0 ms on the M3 Max (within the noise). The depth pass ignores alpha cut-outs, so foliage cards blur as solid cards; not examined in a forest shot. Not verified: transitions by eye in motion (only by the unit test and per-frame distance).
 
 ## Verification checklist per step
 1. `pnpm typecheck && pnpm test && pnpm build`.

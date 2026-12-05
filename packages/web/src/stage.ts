@@ -6,6 +6,7 @@ import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
+import { BokehPass } from 'three/addons/postprocessing/BokehPass.js';
 import { COURSE } from './terrain.ts';
 import type { World } from './world.ts';
 import { Perf } from './perf.ts';
@@ -118,6 +119,10 @@ export function createStage(app: HTMLElement, world: World, params: URLSearchPar
   const target = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, samples: quality.samples });
   const composer = new EffectComposer(renderer, target);
   composer.addPass(new RenderPass(world.scene, camera));
+  // Depth of field for the ride cam only: the focus follows what the director is looking at.
+  const dof = new BokehPass(world.scene, camera, { focus: 10, aperture: 0.0004, maxblur: 0.012 });
+  dof.enabled = false;
+  composer.addPass(dof);
   const bloom = new UnrealBloomPass(new THREE.Vector2(1, 1), 0.35, 0.6, 0.92);
   bloom.enabled = quality.bloom;
   composer.addPass(bloom);
@@ -200,6 +205,8 @@ export function createStage(app: HTMLElement, world: World, params: URLSearchPar
       controls.update();
     },
     render() {
+      dof.enabled = driven && quality.dof;
+      if (dof.enabled) (dof.uniforms as { focus: { value: number } }).focus.value = camera.position.distanceTo(lookAt);
       // Orbit controls would clamp the close, low ride-cam positions, so they sit out while driven.
       if (!driven) controls.update();
       fog.color.copy(world.horizon);

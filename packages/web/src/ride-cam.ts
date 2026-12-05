@@ -24,7 +24,7 @@ const shortest = (from: number, to: number): number => ((to - from + Math.PI * 3
 /**
  * A director for one rider: a helmet cam down the descent, a chase cam behind them elsewhere,
  * a wide shot from beside the kicker when they throw a trick, and a slow orbit when they park.
- * It cuts rather than blends; within a shot the camera is damped so speed reads as lag.
+ * Shots fly into each other over 0.8 s (a cut when the rider changes or the shots are far apart); within a shot the camera is damped so speed reads as lag.
  */
 export class RideCam {
   readonly pose: CamPose = { position: new THREE.Vector3(), target: new THREE.Vector3(), fov: 50, near: 0.5, roll: 0 };
@@ -49,11 +49,17 @@ export class RideCam {
   #impact = 0;
   #wasAir = false;
   #fresh = true;
+  /** The pose a transition starts from, and how far through it we are (1 = done). A cut skips it. */
+  readonly #from: CamPose = { position: new THREE.Vector3(), target: new THREE.Vector3(), fov: 50, near: 0.5, roll: 0 };
+  #mix = 1;
+  #hard = true;
 
 
   /** Forget the smoothed state, so the next frame starts cleanly on the (possibly new) rider. */
   cut(): void {
     this.#fresh = true;
+    this.#hard = true;
+    this.#mix = 1;
     this.#t = 0;
     this.#kickerUntil = -1;
     this.shot = 'chase';
@@ -90,6 +96,14 @@ export class RideCam {
     this.shot = next;
     this.#t = 0;
     this.#fresh = true;
+    // A new shot flies over from the old one rather than cutting, unless the rider changed or the two are far apart.
+    if (!this.#hard) {
+      this.#from.position.copy(this.pose.position);
+      this.#from.target.copy(this.pose.target);
+      this.#from.fov = this.pose.fov;
+      this.#from.roll = this.pose.roll;
+      this.#mix = 0;
+    }
     const fwd = r.forward;
     if (next === 'kicker') {
       const lips = r.route.jumps;
@@ -205,8 +219,23 @@ export class RideCam {
     pose.position.y = Math.max(pose.position.y, groundTop(pose.position.x, pose.position.z) + JUMP.ramp.height + 0.5);
     pose.target.copy(this.#look);
     pose.target.y += sy * amp * 0.5;
-    pose.fov = this.#fov;
+    pose.fov = this.#fov + this.#impact * 2.5;
     pose.near = near;
     pose.roll = this.#roll;
+    if (this.#mix < 1) {
+      const from = this.#from;
+      if (this.#mix === 0 && from.position.distanceTo(pose.position) > 45) this.#mix = 1;
+      else {
+        this.#mix = Math.min(1, this.#mix + dt / 0.8);
+        const k = this.#mix * this.#mix * (3 - 2 * this.#mix);
+        pose.position.lerpVectors(from.position, pose.position, k);
+        pose.target.lerpVectors(from.target, pose.target, k);
+        pose.fov = from.fov + (pose.fov - from.fov) * k;
+        pose.roll = from.roll + (pose.roll - from.roll) * k;
+        // Never dip into the ground on the way.
+        pose.position.y = Math.max(pose.position.y, groundTop(pose.position.x, pose.position.z) + JUMP.ramp.height + 0.5);
+      }
+    }
+    this.#hard = false;
   }
 }
