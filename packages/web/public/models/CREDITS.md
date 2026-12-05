@@ -1,6 +1,6 @@
 # Model credits
 
-All models are released under CC0 1.0 (public domain); no attribution is required, but here it is anyway.
+All models are CC0 1.0 (public domain) except the enduro bike, which is CC BY 4.0 and credited below. CC0 needs no attribution, but here it is anyway.
 
 ## Riders
 
@@ -15,6 +15,12 @@ From [tevy.dev](https://tevy.dev):
 - `astronaut-lod1.glb`: [Astronaut in Spacesuit](https://tevy.dev/models/astronaut), v1
 
 The meshes use EXT_meshopt_compression and KHR_texture_basisu, so the app loads them with the meshopt decoder and the Basis transcoder in `../basis/`.
+
+## Enduro bike (CC BY 4.0)
+
+- `enduro-bike-lod1.glb`: "Enduro Bike" by [vinish.dev](https://vinish.dev/free-3d-models/), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/), from the [Bicycles pack](https://vinish.dev/free-3d-models/bicycles).
+
+Changes: simplified to about 42k triangles and meshopt-compressed with [glTF-Transform](https://gltf-transform.dev); frame and accent colours are repainted per project at runtime; the downhill variant adds a triple-crown fork (crowns, long stanchions, number plate) built in `src/triple-crown.ts`. The same credit is shown in the page footer.
 
 ## Scenery
 

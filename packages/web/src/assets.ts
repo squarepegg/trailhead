@@ -3,14 +3,33 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { KTX2Loader } from 'three/addons/loaders/KTX2Loader.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 
-/** The CC0 models from tevy.dev and Quaternius (see public/models/CREDITS.md). */
+/** The CC0 models from tevy.dev and Quaternius, and the CC BY enduro from vinish.dev (see public/models/CREDITS.md). */
 export interface Assets {
-  /** Full-suspension mountain bike. glTF space: +Z forward, +Y up, origin on the ground between the wheels. */
-  bike: THREE.Object3D;
+  /** The bikes riders are cast on; see `BikeKind`. */
+  bikes: Record<BikeKind, Bike>;
   /** Riders: rigged characters that share one skeleton and one set of clips, so the bike poses fit all. The cyclist comes first. */
   people: Person[];
   /** CC0 Quaternius trees, rocks, plants and pub props, by mesh name (see CREDITS.md). Units are the pack's own; `instance` rescales. */
   scenery: Map<string, THREE.Object3D>;
+}
+
+/** Trail: the tevy full-suspension. Enduro: the vinish full-suspension with the gold fork. Downhill: the enduro with a triple-crown fork and a number plate, for riders sending the big stuff. */
+export type BikeKind = 'trail' | 'enduro' | 'downhill';
+
+/** A bike model and the names the rig needs from it. glTF space: +Z forward, +Y up, origin on the ground between the wheels. */
+export interface Bike {
+  scene: THREE.Object3D;
+  wheelsFront: string[];
+  wheelsRear: string[];
+  cranks: string;
+  pedals: [string, string];
+  /** Materials that take the project's colour: the frame, and optionally the accent (shock, pedals). */
+  paint: string;
+  accent?: string;
+  /** The part whose meshes bound the handlebar, and the material that narrows it to the grips. */
+  grips: { part: string; material?: string };
+  /** The fork node, when it gets a triple crown. */
+  tripleCrown?: string;
 }
 
 export interface Person {
@@ -37,8 +56,9 @@ const base = import.meta.env.BASE_URL;
 export async function loadAssets(renderer: THREE.WebGLRenderer): Promise<Assets> {
   const ktx2 = new KTX2Loader().setTranscoderPath(`${base}basis/`).detectSupport(renderer);
   const loader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder).setKTX2Loader(ktx2);
-  const [bike, people, scenery] = await Promise.all([
+  const [trail, enduro, people, scenery] = await Promise.all([
     loader.loadAsync(`${base}models/mountain-bicycle-lod1.glb`),
+    loader.loadAsync(`${base}models/enduro-bike-lod1.glb`),
     Promise.all(PEOPLE.map((name) => loader.loadAsync(`${base}models/${name}-lod1.glb`))),
     loader.loadAsync(`${base}models/scenery.glb`),
   ]);
@@ -50,8 +70,30 @@ export async function loadAssets(renderer: THREE.WebGLRenderer): Promise<Assets>
     props.set(prop.name, root);
   }
   const reference = legLength(people[0]!.scene);
+  const enduroBike: Bike = {
+    scene: enduro.scene,
+    wheelsFront: ['Front_Wheel'],
+    wheelsRear: ['Rear_Wheel'],
+    cranks: 'Crank',
+    pedals: ['Pedal_L', 'Pedal_R'],
+    paint: 'Paint_Sand',
+    accent: 'Anod_Red',
+    grips: { part: 'Fork', material: 'Grip' },
+  };
   return {
-    bike: bike.scene,
+    bikes: {
+      trail: {
+        scene: trail.scene,
+        wheelsFront: ['wheel_F_fittings', 'wheel_F_mesh'],
+        wheelsRear: ['wheel_R'],
+        cranks: 'cranks',
+        pedals: ['pedal_L', 'pedal_R'],
+        paint: 'mountain-bicycle_body1',
+        grips: { part: 'handlebar_mesh' },
+      },
+      enduro: enduroBike,
+      downhill: { ...enduroBike, tripleCrown: 'Fork' },
+    },
     people: people.map((p) => ({ scene: p.scene, clips: new Map(p.animations.map((c) => [c.name, c])), fit: reference / legLength(p.scene) })),
     scenery: props,
   };

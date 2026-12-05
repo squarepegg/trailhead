@@ -31,3 +31,8 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: #87ceeb; }
 #ride button { font: inherit; color: #fff; background: #c0392b; border: 0; border-radius: 4px; padding: 3px 8px; cursor: pointer; }
 .riding .rider, .riding .place, .riding #hud { display: none; }
 .riding::after { content: ''; position: fixed; inset: 0; pointer-events: none; background: radial-gradient(ellipse at center, transparent 55%, #0007 100%); }
+
+#credits { position: fixed; right: 10px; bottom: 6px; max-width: 46ch; font-size: 10px; line-height: 1.4; text-align: right; color: #fff; opacity: 0.55; text-shadow: 0 1px 2px #000a; }
+#credits a { color: inherit; }
+#credits:hover { opacity: 0.95; }
+.riding #credits { display: none; }

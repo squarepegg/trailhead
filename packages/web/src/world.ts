@@ -5,15 +5,30 @@ import { instance, prepareFoliage, type Spot } from './scenery.ts';
 
 type Prop = (name: string) => THREE.Object3D;
 
+/** How much bigger the course is than the first layout: terrain, trail, rider speeds and camera views all scale with it. */
+export const COURSE = 1.8;
 /** World extent: x in [-HALF_X, HALF_X], z in [-HALF_Z, HALF_Z]. Far beyond the trails, fog and distance hide the edge. */
-const HALF_X = 60;
-const HALF_Z = 40;
+const HALF_X = 60 * COURSE;
+const HALF_Z = 40 * COURSE;
 const GROUND = 0.3;
+/** Summit height above the valley floor: a big face, steeper than it is wide. */
+const PEAK = 10.5 * 1.45;
 
-/** Where pub riders gather, and the door they ride up to. */
-export const PUB_DOOR = new THREE.Vector3(28, 0, 9);
-const YARD = { x: 22.5, z: 9 };
-const TRAILHEAD = { x: -29, z: 11.5 };
+const v3 = (x: number, z: number) => new THREE.Vector3(x * COURSE, 0, z * COURSE);
+/** The pub door and the end of the descent, where riders gather; the yard, the inn and its props are placed relative to it. */
+const DESCENT_END = v3(24.5, 9);
+const YARD = { x: DESCENT_END.x - 2, z: DESCENT_END.z };
+const TRAILHEAD = { x: -29 * COURSE, z: 11.5 * COURSE };
+
+/** Slot in the pub yard where a rider parks to rest: a 5x8 grid beside the end of the descent. */
+export function yardSlot(i: number): THREE.Vector3 {
+  const col = i % 5;
+  const row = Math.floor(i / 5) % 8;
+  return new THREE.Vector3(DESCENT_END.x + 2.5 - col * 2.4, 0, DESCENT_END.z - 7 + row * 2.2);
+}
+
+/** A point in the pub's own layout (the original coordinates, with the descent's end at 24.5, 9) moved to where the pub now stands. */
+const atPub = (x: number, z: number) => ({ x: DESCENT_END.x + x - 24.5, z: DESCENT_END.z + z - 9 });
 
 const cellNoise = (ix: number, iz: number): number => {
   const s = Math.sin(ix * 127.1 + iz * 311.7) * 43758.5453;
@@ -52,18 +67,20 @@ function rng(seed: number): () => number {
 
 /** Smooth terrain height at world (x, z): a plateaued mountain with rolling ground, flattened at the trailhead and the pub yard. */
 export function groundTop(x: number, z: number): number {
-  const body = Math.exp(-((x / 15) ** 2)) * Math.exp(-(((z + 1) / 13) ** 2));
+  // The hill's shape is the original one, stretched.
+  const u = x / COURSE;
+  const w = z / COURSE;
+  const body = Math.exp(-((u / 15) ** 2)) * Math.exp(-(((w + 1) / 13) ** 2));
   const shape = Math.tanh(1.7 * body);
-  const rough = vnoise(x * 0.18, z * 0.18) * 0.6 + vnoise(x * 0.4, z * 0.4) * 0.3 + vnoise(x * 0.9, z * 0.9) * 0.1 - 0.5;
+  const rough = vnoise(u * 0.18, w * 0.18) * 0.6 + vnoise(u * 0.4, w * 0.4) * 0.3 + vnoise(u * 0.9, w * 0.9) * 0.1 - 0.5;
   const amp = 0.35 + 2.2 * smooth(0.05, 0.35, body) * (1 - smooth(0.75, 1, body));
-  let h = GROUND + 10.5 * shape + rough * amp;
+  let h = GROUND + PEAK * shape + rough * amp * 1.4;
   h = Math.max(GROUND * 0.5, h);
   const yard = 1 - smooth(5, 9.5, Math.hypot(x - YARD.x, z - YARD.z));
   const head = 1 - smooth(2.5, 6, Math.hypot(x - TRAILHEAD.x, z - TRAILHEAD.z));
   return h + (GROUND - h) * Math.max(yard, head);
 }
 
-const v3 = (x: number, z: number) => new THREE.Vector3(x, 0, z);
 const CLIMB = [v3(-29, 11.5), v3(-22, 10.8), v3(-16, 6.5), v3(-22, 3.6), v3(-16, -0.7), v3(-9.4, 2.2), v3(-6.5, -2.2), v3(-4.3, 0)];
 const SUMMIT = [v3(-4.3, 0), v3(-0.7, -2.9), v3(3.6, -0.7), v3(5, 1.4)];
 const DESCENT = [v3(5, 1.4), v3(8.6, 5.8), v3(12.2, 1.4), v3(15.8, -2.9), v3(18.7, 2.2), v3(21.6, 5.8), v3(24.5, 9)];
@@ -72,7 +89,9 @@ const DESCENT = [v3(5, 1.4), v3(8.6, 5.8), v3(12.2, 1.4), v3(15.8, -2.9), v3(18.
 const RETURN = [v3(24.5, 9), v3(26, 14), v3(19, 18.5), v3(5, 20), v3(-11, 19), v3(-23, 16.5), v3(-29, 11.5)];
 
 /** A dirt kicker on the descent, in world units. */
-export const RAMP = { len: 3.6, height: 0.7, width: 2.2 } as const;
+export const RAMP = { len: 6, height: 1.2, width: 3.4 } as const;
+/** How sharply the ramp kicks up towards the lip: 1 is a straight wedge. */
+const RAMP_CURVE = 1.8;
 
 export interface TrailPoint {
   pos: THREE.Vector3;
@@ -166,7 +185,7 @@ export class Circuit {
   /** Height a rider is lifted by the kickers at `s`: climbing the ramp up to the lip. */
   rampLift(s: number): number {
     for (const lip of this.marks.kickers) {
-      if (s <= lip && s >= lip - RAMP.len) return (RAMP.height * (s - (lip - RAMP.len))) / RAMP.len;
+      if (s <= lip && s >= lip - RAMP.len) return RAMP.height * ((s - (lip - RAMP.len)) / RAMP.len) ** RAMP_CURVE;
     }
     return 0;
   }
@@ -230,14 +249,20 @@ export class World {
   readonly #windows = new THREE.MeshStandardMaterial({ color: 0x3a3022, emissive: 0xffb347, emissiveIntensity: 0.1, roughness: 0.4 });
   readonly #lantern = new THREE.PointLight(0xffb86b, 0, 22, 1.6);
   readonly #clouds: THREE.Group[] = [];
+  readonly #focus = new THREE.Vector3();
+  /** Where the summit flag and cairn stand: beside the trail at the viewpoint, on the ground. */
+  readonly #summitMark = new THREE.Vector3();
 
   constructor() {
     this.circuit = new Circuit([
-      { kind: 'climb', pts: sampleCurve(CLIMB, 140) },
-      { kind: 'summit', pts: sampleCurve(SUMMIT, 50) },
-      { kind: 'descent', pts: sampleCurve(DESCENT, 180) },
-      { kind: 'return', pts: sampleCurve(RETURN, 200) },
+      { kind: 'climb', pts: sampleCurve(CLIMB, Math.round(140 * COURSE)) },
+      { kind: 'summit', pts: sampleCurve(SUMMIT, Math.round(50 * COURSE)) },
+      { kind: 'descent', pts: sampleCurve(DESCENT, Math.round(180 * COURSE)) },
+      { kind: 'return', pts: sampleCurve(RETURN, Math.round(200 * COURSE)) },
     ]);
+    const { pos: mid, dir: midDir } = this.circuit.at(this.circuit.marks.summitMid);
+    this.#summitMark.copy(mid).addScaledVector(new THREE.Vector3(-midDir.z, 0, midDir.x), 4.5);
+    this.#summitMark.y = groundTop(this.#summitMark.x, this.#summitMark.z);
 
     this.#sun.castShadow = true;
     this.#sun.shadow.mapSize.set(2048, 2048);
@@ -247,7 +272,7 @@ export class World {
     cam.top = 34;
     cam.bottom = -34;
     cam.near = 1;
-    cam.far = 220;
+    cam.far = 400;
     this.#sun.shadow.bias = -0.0006;
     this.#sun.shadow.normalBias = 0.04;
     this.#moon.position.set(-30, 50, 30);
@@ -258,6 +283,7 @@ export class World {
 
     const trail = this.circuit.points();
     this.#addTerrain(trail);
+    this.#addFarGround();
     this.#addLandmarks();
     this.#addKickers();
     this.#addClouds();
@@ -270,7 +296,7 @@ export class World {
     const elevation = this.sunDir.y;
     this.day = smooth(-0.08, 0.3, elevation);
 
-    this.#sun.position.copy(this.sunDir).multiplyScalar(90);
+    this.#sun.position.copy(this.#focus).addScaledVector(this.sunDir, 90);
     this.#sun.intensity = 3.2 * this.day;
     // Warm and low near the horizon, white at noon.
     this.#sun.color.set(0xff9b5e).lerp(new THREE.Color(0xfff4e0), smooth(0.05, 0.5, elevation));
@@ -291,6 +317,22 @@ export class World {
     this.#lantern.intensity = 14 * night;
   }
 
+  /** Aim the sun's shadow box at what the camera looks at; `span` is how much ground matters (the camera's distance from it). */
+  focus(p: THREE.Vector3, span: number): void {
+    const half = Math.min(100, Math.max(32, span * 0.55));
+    const cam = this.#sun.shadow.camera;
+    if (Math.abs(cam.top - half) > 2) {
+      cam.left = -half * 1.4;
+      cam.right = half * 1.4;
+      cam.top = half;
+      cam.bottom = -half;
+      cam.updateProjectionMatrix();
+    }
+    this.#focus.copy(p);
+    this.#sun.target.position.copy(p);
+    this.#sun.position.copy(p).addScaledVector(this.sunDir, 90);
+  }
+
   update(dt: number): void {
     for (const c of this.#clouds) {
       c.position.x += dt * 0.9;
@@ -308,8 +350,8 @@ export class World {
   }
 
   #addTerrain(trail: readonly THREE.Vector3[]): void {
-    const sx = 200;
-    const sz = 134;
+    const sx = Math.round(200 * COURSE);
+    const sz = Math.round(134 * COURSE);
     const geo = new THREE.PlaneGeometry(HALF_X * 2, HALF_Z * 2, sx, sz);
     geo.rotateX(-Math.PI / 2);
     const pos = geo.attributes.position!;
@@ -328,11 +370,12 @@ export class World {
       const slope = Math.hypot(gx, gz);
       const n = vnoise(x * 0.7, z * 0.7);
 
+      // The slopes are gentler per unit than before the course grew, so the thresholds are too.
       c.copy(PALETTE.grassLow).lerp(PALETTE.grassMid, smooth(0.8, 5, h)).lerp(PALETTE.grassDark, smooth(0.35, 0.8, n) * 0.55);
-      c.lerp(PALETTE.rock, Math.max(smooth(0.55, 1.0, slope), smooth(7.5, 9.2, h) * 0.8));
-      c.lerp(tmp.copy(PALETTE.rockLight), smooth(9.3, 10.2, h) * (1 - smooth(0.5, 0.9, slope)));
+      c.lerp(PALETTE.rock, Math.max(smooth(0.42, 0.8, slope), smooth(PEAK * 0.71, PEAK * 0.88, h) * 0.8));
+      c.lerp(tmp.copy(PALETTE.rockLight), smooth(PEAK * 0.89, PEAK * 0.97, h) * (1 - smooth(0.4, 0.72, slope)));
       const d = this.#distToTrail(x, z, trail);
-      const dirt = smooth(2.1, 0.95, d);
+      const dirt = smooth(2.9, 1.3, d);
       c.lerp(tmp.copy(PALETTE.dirt).lerp(PALETTE.dirtDark, smooth(0.4, 0.9, vnoise(x * 2.2, z * 2.2)) * 0.6), dirt);
       colors.set([c.r, c.g, c.b], i * 3);
     }
@@ -343,9 +386,18 @@ export class World {
     this.scene.add(mesh);
   }
 
+  /** Flat grass out to the horizon, under the terrain, so the edge of the hill never shows; fog does the rest. */
+  #addFarGround(): void {
+    const geo = new THREE.CircleGeometry(1400, 48).rotateX(-Math.PI / 2);
+    const ground = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ color: PALETTE.grassLow, roughness: 0.95, metalness: 0 }));
+    ground.position.y = GROUND * 0.5 - 0.02;
+    this.scene.add(ground);
+  }
+
   #clear(x: number, z: number, trail: readonly THREE.Vector3[], margin: number): boolean {
     if (Math.hypot(x - YARD.x, z - YARD.z) < 11 || Math.hypot(x - TRAILHEAD.x, z - TRAILHEAD.z) < 6) return false;
-    if (x > 27 && x < 41 && z > 3 && z < 15) return false; // the pub itself
+    const pub = atPub(0, 0);
+    if (x > pub.x + 2.5 && x < pub.x + 16.5 && z > pub.z - 6 && z < pub.z + 6) return false; // the pub itself
     return this.#distToTrail(x, z, trail) > margin;
   }
 
@@ -369,14 +421,16 @@ export class World {
     const pines: Spot[][] = [[], [], []];
     const broadleaf: Spot[][] = [[], []];
     let n = 0;
-    for (let attempt = 0; attempt < 4000 && n < 280; attempt++) {
+    for (let attempt = 0; attempt < 16000 && n < 620; attempt++) {
       const x = (rand() - 0.5) * 2 * (HALF_X - 6);
       const z = (rand() - 0.5) * 2 * (HALF_Z - 4);
       const h = groundTop(x, z);
-      if (h > 7.2 || !this.#clear(x, z, trail, 3)) continue;
+      if (h > PEAK * 0.69 || !this.#clear(x, z, trail, 3)) continue;
+      // The forest crowds the course; far from it the slopes are thin.
+      if (this.#distToTrail(x, z, trail) > 34 && rand() < 0.8) continue;
       // Thicker forest on the slopes than on the valley floor.
       if (h < 1.2 && rand() < 0.5) continue;
-      if (z > 17 && rand() < 0.75) continue; // keep the foreground open so the trail reads
+      if (z > 17 * COURSE && rand() < 0.75) continue; // keep the foreground open so the trail reads
       const spot: Spot = { p: new THREE.Vector3(x, h, z), yaw: rand() * Math.PI * 2, scale: 0.8 + rand() * 0.7, tint: rand() };
       n++;
       if (rand() < (h < 3 ? 0.55 : 0.2)) broadleaf[n % 2]!.push(spot);
@@ -398,11 +452,12 @@ export class World {
       fern: { name: 'Fern_1', height: 0.45, spots: [] as Spot[], shadow: false },
     };
     let n = 0;
-    for (let attempt = 0; attempt < 9000 && n < 1500; attempt++) {
+    for (let attempt = 0; attempt < 22000 && n < 2600; attempt++) {
       const x = (rand() - 0.5) * 2 * (HALF_X - 4);
       const z = (rand() - 0.5) * 2 * (HALF_Z - 3);
       const h = groundTop(x, z);
-      if (h > 7.5 || !this.#clear(x, z, trail, 1.5)) continue;
+      if (h > PEAK * 0.72 || !this.#clear(x, z, trail, 1.5)) continue;
+      if (this.#distToTrail(x, z, trail) > 30 && rand() < 0.75) continue;
       const r = rand();
       const kind =
         r < 0.42 ? kinds.grassShort
@@ -417,7 +472,7 @@ export class World {
     for (const k of Object.values(kinds)) this.scene.add(instance(prop(k.name), k.height, k.spots, { castShadow: k.shadow, brightness: 1.2 }));
 
     const pebbles = { round: [] as Spot[], square: [] as Spot[] };
-    for (let attempt = 0; attempt < 6000 && pebbles.round.length + pebbles.square.length < 160; attempt++) {
+    for (let attempt = 0; attempt < 14000 && pebbles.round.length + pebbles.square.length < 260; attempt++) {
       const x = (rand() - 0.5) * 2 * (HALF_X - 4);
       const z = (rand() - 0.5) * 2 * (HALF_Z - 3);
       if (!this.#clear(x, z, trail, 1) || this.#distToTrail(x, z, trail) > 2.6) continue;
@@ -431,9 +486,9 @@ export class World {
   #addRocks(prop: Prop, trail: readonly THREE.Vector3[]): void {
     const rand = rng(23);
     const variants: Spot[][] = [[], [], []];
-    for (let attempt = 0, n = 0; attempt < 1500 && n < 60; attempt++) {
-      const x = (rand() - 0.5) * 80;
-      const z = (rand() - 0.5) * 50;
+    for (let attempt = 0, n = 0; attempt < 4000 && n < 110; attempt++) {
+      const x = (rand() - 0.5) * 80 * COURSE;
+      const z = (rand() - 0.5) * 50 * COURSE;
       const h = groundTop(x, z);
       if (h < 1.5 || !this.#clear(x, z, trail, 1.9)) continue;
       const scale = 0.6 + rand() * 1;
@@ -441,9 +496,9 @@ export class World {
     }
     ['Rock_Medium_1', 'Rock_Medium_2', 'Rock_Medium_3'].forEach((name, i) => this.scene.add(instance(prop(name), 1, variants[i]!, { brightness: 1.7 })));
     // The summit cairn: three stacked rocks under the flag.
-    const top = groundTop(0, 0);
+    const mark = this.#summitMark;
     for (const [name, height, y, yaw] of [['Rock_Medium_1', 1.1, -0.1, 0.4], ['Rock_Medium_2', 0.8, 0.8, 2], ['Rock_Medium_3', 0.55, 1.4, 4]] as const) {
-      this.scene.add(instance(prop(name), height, [{ p: new THREE.Vector3(0, top + y, 1.4), yaw, scale: 1, tint: 0.6 }], { brightness: 1.7 }));
+      this.scene.add(instance(prop(name), height, [{ p: new THREE.Vector3(mark.x, mark.y + y, mark.z), yaw, scale: 1, tint: 0.6 }], { brightness: 1.7 }));
     }
   }
 
@@ -468,7 +523,10 @@ export class World {
 
   /** The Quaternius Fantasy Inn with its yard props. The door faces the trail (-x), where riders park. */
   #addPub(prop: Prop): void {
-    const at = (x: number, z: number, yaw = 0, scale = 1, tint = 0.5): Spot => ({ p: new THREE.Vector3(x, groundTop(x, z), z), yaw, scale, tint });
+    const at = (x: number, z: number, yaw = 0, scale = 1, tint = 0.5): Spot => {
+      const p = atPub(x, z);
+      return { p: new THREE.Vector3(p.x, groundTop(p.x, p.z), p.z), yaw, scale, tint };
+    };
     // The windows share one material so they can glow at night.
     this.scene.add(instance(prop('Inn'), 5.4, [at(34, 9, -Math.PI / 2)], { material: (m) => (m.name === 'Windows' ? this.#windows : m), tint: false }));
     this.scene.add(instance(prop('Barrel'), 0.95, [at(31.6, 5.2), at(32.5, 4.8, 1), at(31.3, 4.3, 2)]));
@@ -476,15 +534,21 @@ export class World {
     this.scene.add(instance(prop('Crate'), 0.7, [at(31.8, 13.6, 0.3), at(32.8, 13.2, 1.2)]));
     this.scene.add(instance(prop('Hay'), 0.8, [at(33.6, 14.6, 0.5)]));
     this.scene.add(instance(prop('Bonfire'), 0.8, [at(26, 15.4)], { tint: false }));
-    this.#lantern.position.set(30.2, 3.2, 10.6);
+    const lantern = atPub(30.2, 10.6);
+    this.#lantern.position.set(lantern.x, 3.2, lantern.z);
     this.scene.add(this.#lantern);
-    this.#label('PUB', new THREE.Vector3(34, 7.8, 9));
+    const sign = atPub(34, 9);
+    this.#label('PUB', new THREE.Vector3(sign.x, 7.8, sign.z));
   }
 
   /** Dirt wedges on the descent: everyone rolls over them, the newest repos send them. */
   #addKickers(): void {
     const dirt = new THREE.MeshStandardMaterial({ color: 0xa06a3e, roughness: 1 });
-    const shape = new THREE.Shape([new THREE.Vector2(-RAMP.len / 2, 0), new THREE.Vector2(RAMP.len / 2, 0), new THREE.Vector2(RAMP.len / 2, RAMP.height)]);
+    // A kicker's face is flat at the bottom and kicks up at the lip.
+    const profile = [new THREE.Vector2(-RAMP.len / 2, 0)];
+    for (let i = 1; i <= 12; i++) profile.push(new THREE.Vector2(-RAMP.len / 2 + (RAMP.len * i) / 12, RAMP.height * (i / 12) ** RAMP_CURVE));
+    profile.push(new THREE.Vector2(RAMP.len / 2, 0));
+    const shape = new THREE.Shape(profile);
     const geo = new THREE.ExtrudeGeometry(shape, { depth: RAMP.width, bevelEnabled: false }).translate(0, 0, -RAMP.width / 2);
     for (const lip of this.circuit.marks.kickers) {
       const { pos, dir } = this.circuit.at(lip - RAMP.len / 2);
@@ -498,11 +562,11 @@ export class World {
   }
 
   #addLandmarks(): void {
-    const top = groundTop(0, 0);
+    const mark = this.#summitMark;
     // Summit flag (the cairn is in #addRocks).
-    this.#solid(new THREE.CylinderGeometry(0.04, 0.04, 3.4, 6), 0xdddddd, [0, top + 2.2, 1.4]);
-    this.#solid(new THREE.BoxGeometry(1.1, 0.7, 0.04), 0xd23b3b, [0.55, top + 3.4, 1.4]);
-    this.#label('SUMMIT', new THREE.Vector3(0, top + 5.4, 1.4));
+    this.#solid(new THREE.CylinderGeometry(0.04, 0.04, 3.4, 6), 0xdddddd, [mark.x, mark.y + 2.2, mark.z]);
+    this.#solid(new THREE.BoxGeometry(1.1, 0.7, 0.04), 0xd23b3b, [mark.x + 0.55, mark.y + 3.4, mark.z]);
+    this.#label('SUMMIT', new THREE.Vector3(mark.x, mark.y + 5.4, mark.z));
     // Trailhead post with a board.
     const th = groundTop(TRAILHEAD.x - 3, TRAILHEAD.z + 2);
     this.#solid(new THREE.CylinderGeometry(0.1, 0.12, 2.2, 6), 0x5a3d22, [TRAILHEAD.x - 3, th + 1.1, TRAILHEAD.z + 2]);
@@ -521,7 +585,8 @@ export class World {
         blob.receiveShadow = false;
         blob.scale.y = 0.55;
       }
-      cloud.position.set((rand() - 0.5) * 2 * HALF_X, 30 + rand() * 8, -30 - rand() * 30);
+      cloud.position.set((rand() - 0.5) * 2 * HALF_X, 30 + rand() * 8, (-30 - rand() * 30) * COURSE);
+      cloud.scale.setScalar(COURSE);
       this.#clouds.push(cloud);
       this.scene.add(cloud);
     }

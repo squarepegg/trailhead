@@ -112,9 +112,9 @@ export class RideCam {
     const ray = new THREE.Vector3();
     let best = -Infinity;
     for (const side of [1, -1]) {
-      for (const ahead of [14, 17]) {
+      for (const ahead of [20, 25]) {
         spot.copy(pos).addScaledVector(dir, ahead).addScaledVector(normal, side * 2.6);
-        spot.y = groundTop(spot.x, spot.z) + 8.2;
+        spot.y = groundTop(spot.x, spot.z) + 11;
         // How far the line of sight clears the ground: its tightest gap.
         let clear = Infinity;
         for (let i = 1; i < 10; i++) {

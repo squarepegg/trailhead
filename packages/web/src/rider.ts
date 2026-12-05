@@ -2,8 +2,9 @@ import * as THREE from 'three';
 import { CSS2DObject } from 'three/addons/renderers/CSS2DRenderer.js';
 import { clone as cloneSkinned } from 'three/addons/utils/SkeletonUtils.js';
 import { hash32, type ProjectView } from '@viz/core';
-import type { Assets } from './assets.ts';
-import { groundTop, RAMP, type Leg, type World } from './world.ts';
+import type { Assets, BikeKind } from './assets.ts';
+import { addTripleCrown } from './triple-crown.ts';
+import { COURSE, groundTop, RAMP, yardSlot, type Leg, type World } from './world.ts';
 
 const DAY = 86_400_000;
 const { PI } = Math;
@@ -20,12 +21,6 @@ function ago(ms: number): string {
   return d <= 0 ? 'today' : d < 14 ? `${d}d` : d < 90 ? `${Math.round(d / 7)}w` : `${Math.round(d / 30)}mo`;
 }
 
-/** Slot in the pub yard where a rider parks to rest: a 5x8 grid beside the end of the descent. */
-function yardSlot(i: number): THREE.Vector3 {
-  const col = i % 5;
-  const row = Math.floor(i / 5) % 8;
-  return new THREE.Vector3(27 - col * 2.4, 0, 2 + row * 2.2);
-}
 
 // --- tuning ------------------------------------------------------------
 /** World units per second along the loop. */
@@ -46,24 +41,32 @@ type Trick = 'hop' | 'spin' | 'tabletop' | 'backflip' | 'whip';
 
 const TRICKS: Trick[] = ['spin', 'tabletop', 'backflip', 'whip'];
 
-/** Where the rider's hips and shoulders sit on the bike, in model space (x lateral, y up, z forward). */
+/** Where the rider's hips sit relative to the bike's bottom bracket (x lateral, y up, z forward, metres). */
 const POSES = {
-  seated: { hip: new THREE.Vector3(0, 0.9, -0.2), lean: 0.8 },
-  standing: { hip: new THREE.Vector3(0, 1.0, -0.34), lean: 1.05 },
+  seated: { hip: new THREE.Vector3(0, 0.56, -0.2), lean: 0.8 },
+  standing: { hip: new THREE.Vector3(0, 0.66, -0.34), lean: 1.05 },
 } as const;
+
+/** Grip radius in bike metres, and how the fingers wrap: proximal, middle and distal joint, radians. */
+const GRIP_RADIUS = 0.019;
+const CURL = [1.0, 1.25, 0.9] as const;
 
 // --- two-bone IK, in world space ---------------------------------------
 const q1 = new THREE.Quaternion();
 const q2 = new THREE.Quaternion();
 const q3 = new THREE.Quaternion();
 
-/** Rotate `bone` so that world direction `from` becomes `to`. */
-function swing(bone: THREE.Object3D, from: THREE.Vector3, to: THREE.Vector3): void {
-  q1.setFromUnitVectors(from, to);
-  bone.getWorldQuaternion(q2).premultiply(q1);
+/** Rotate `bone` by the world-space rotation `rotation`. */
+function reorient(bone: THREE.Object3D, rotation: THREE.Quaternion): void {
+  bone.getWorldQuaternion(q2).premultiply(rotation);
   bone.parent!.getWorldQuaternion(q3);
   bone.quaternion.copy(q3.invert().multiply(q2));
   bone.updateWorldMatrix(false, true);
+}
+
+/** Rotate `bone` so that world direction `from` becomes `to`. */
+function swing(bone: THREE.Object3D, from: THREE.Vector3, to: THREE.Vector3): void {
+  reorient(bone, q1.setFromUnitVectors(from, to));
 }
 
 const wa = new THREE.Vector3();
@@ -105,6 +108,29 @@ interface Chain {
   l2: number;
 }
 
+// Scratch for the grip pose.
+const middleDir = new THREE.Vector3();
+const knuckles = new THREE.Vector3();
+const normalWant = new THREE.Vector3();
+const knucklesWant = new THREE.Vector3();
+const normalNow = new THREE.Vector3();
+const basisNow = new THREE.Matrix4();
+const basisWant = new THREE.Matrix4();
+
+/** A hand and what the grip pose reads from it: the knuckle line (index to pinky), the fingers to curl, which way the palm faces. */
+interface Hand {
+  bone: THREE.Object3D;
+  index: THREE.Object3D;
+  middle: THREE.Object3D;
+  pinky: THREE.Object3D;
+  /** Index, middle, ring, pinky; each proximal to distal. */
+  fingers: THREE.Object3D[][];
+  /** +1 if (fingers x knuckle line) points to the palm side, -1 if to the back of the hand. */
+  palm: 1 | -1;
+  /** Wrist to palm centre, world units. */
+  reach: number;
+}
+
 /** One project, drawn as a mountain biker who laps the whole loop, stopping to look at the view and, at the pub, for a beer. */
 export class Rider {
   readonly root = new THREE.Group();
@@ -112,6 +138,8 @@ export class Rider {
   view: ProjectView;
   /** Index in the pub yard when parking there. */
   yardIndex = 0;
+  /** Distance to the rider ahead on the bike, along the loop; they slow to keep clear of it. */
+  gapAhead = Infinity;
 
   readonly #air = new THREE.Group();
   readonly #model = new THREE.Group();
@@ -120,10 +148,11 @@ export class Rider {
   readonly #bones = new Map<string, THREE.Object3D>();
   readonly #rest = new Map<THREE.Object3D, THREE.Quaternion>();
   readonly #hipsRest = new THREE.Vector3();
-  readonly #fingers: THREE.Object3D[] = [];
+  readonly #hands: [Hand, Hand];
+  readonly #bb: THREE.Vector3;
   readonly #legs: [Chain, Chain];
   readonly #arms: [Chain, Chain];
-  readonly #wheelNodes: { rear: THREE.Object3D; front: THREE.Object3D[] };
+  readonly #wheelNodes: { rear: THREE.Object3D[]; front: THREE.Object3D[] };
   readonly #cranks: THREE.Object3D;
   readonly #pedals: [THREE.Object3D, THREE.Object3D];
   readonly #grips: [THREE.Vector3, THREE.Vector3];
@@ -158,8 +187,8 @@ export class Rider {
   constructor(view: ProjectView, assets: Assets, world: World, startProgress = view.progress) {
     this.view = view;
     this.#seed = unit(view.path) * PI * 2;
-    this.#pace = 0.92 + unit(view.path + 'pace') * 0.16;
-    this.#lane = (unit(view.path + 'lane') - 0.5) * 0.8;
+    this.#pace = 0.85 + unit(view.path + 'pace') * 0.3;
+    this.#lane = (unit(view.path + 'lane') - 0.5) * 2.4;
     this.#summitSpot = (unit(view.path + 'spot') - 0.5) * 6;
 
     // glTF faces +Z; the world's forward is +x.
@@ -169,22 +198,36 @@ export class Rider {
     this.root.scale.setScalar(MODEL_SCALE * view.size);
     this.root.rotation.order = 'YZX';
 
-    // Bike: own materials so each project gets its own paint.
-    this.#bike = cloneSkinned(assets.bike);
-    const paint = new THREE.MeshStandardMaterial({ color: new THREE.Color().setHSL(view.hue / 360, 0.75, 0.5), roughness: 0.4, metalness: 0.3 });
+    // Bike: the project's colours on its own materials. Newest repos send the big stuff, so they get the downhill rig.
+    const kind: BikeKind = this.#showOff ? 'downhill' : unit(view.path + 'bike') < 0.5 ? 'trail' : 'enduro';
+    const spec = assets.bikes[kind];
+    this.#bike = cloneSkinned(spec.scene);
+    const hue = view.hue / 360;
+    const paint = new THREE.MeshStandardMaterial({ color: new THREE.Color().setHSL(hue, 0.75, 0.5), roughness: 0.4, metalness: 0.3 });
+    const accent = spec.accent ? new THREE.MeshStandardMaterial({ color: new THREE.Color().setHSL((hue + 0.5) % 1, 0.85, 0.5), roughness: 0.35, metalness: 0.4 }) : paint;
     this.#bike.traverse((o) => {
-      if (o instanceof THREE.Mesh && !Array.isArray(o.material) && o.material.name === 'mountain-bicycle_body1') o.material = paint;
+      if (!(o instanceof THREE.Mesh) || Array.isArray(o.material)) return;
+      if (o.material.name === spec.paint) o.material = paint;
+      else if (spec.accent && o.material.name === spec.accent) o.material = accent;
     });
     this.#model.add(this.#bike);
     const bike = (n: string) => this.#bike.getObjectByName(n)!;
-    this.#wheelNodes = { rear: bike('wheel_R'), front: [bike('wheel_F_fittings'), bike('wheel_F_mesh')] };
-    this.#cranks = bike('cranks');
-    this.#pedals = [bike('pedal_L'), bike('pedal_R')];
+    if (spec.tripleCrown) addTripleCrown(bike(spec.tripleCrown), accent, 1 + Math.floor(unit(view.path + 'number') * 98));
+    this.#wheelNodes = { rear: spec.wheelsRear.map(bike), front: spec.wheelsFront.map(bike) };
+    this.#cranks = bike(spec.cranks);
+    this.#pedals = [bike(spec.pedals[0]), bike(spec.pedals[1])];
+    this.#bb = this.#cranks.position.clone();
+    // Hands go on the ends of the bar: its bounds, in bike space.
     this.#model.updateMatrixWorld(true);
-    const bar = new THREE.Box3().setFromObject(bike('handlebar_mesh'));
-    const barY = bar.min.y + (bar.max.y - bar.min.y) * 0.55;
-    const barZ = (bar.min.z + bar.max.z) / 2;
-    this.#grips = [new THREE.Vector3(0.34, barY, barZ), new THREE.Vector3(-0.34, barY, barZ)];
+    const barBox = new THREE.Box3();
+    bike(spec.grips.part).traverse((o) => {
+      if (o instanceof THREE.Mesh && (!spec.grips.material || (!Array.isArray(o.material) && o.material.name === spec.grips.material))) barBox.expandByObject(o);
+    });
+    barBox.applyMatrix4(new THREE.Matrix4().copy(this.#bike.matrixWorld).invert());
+    const gripX = (barBox.max.x - barBox.min.x) / 2 - 0.05;
+    const gripY = barBox.min.y + (barBox.max.y - barBox.min.y) * 0.55;
+    const gripZ = (barBox.min.z + barBox.max.z) / 2;
+    this.#grips = [new THREE.Vector3(gripX, gripY, gripZ), new THREE.Vector3(-gripX, gripY, gripZ)];
 
     // Rider.
     // One of the cast, picked by the repo: the cyclist about 40% of the time, the rest share the other characters.
@@ -200,7 +243,6 @@ export class Rider {
     });
     for (const bone of this.#bones.values()) {
       this.#rest.set(bone, bone.quaternion.clone());
-      if (/_(01|02|03)_[LR]$/.test(bone.name) && !bone.name.startsWith('thumb')) this.#fingers.push(bone);
     }
     this.#hipsRest.copy(this.#b('hips').position);
     this.#mixer = new THREE.AnimationMixer(this.#person);
@@ -218,6 +260,19 @@ export class Rider {
     };
     this.#legs = [chain('thigh_L', 'calf_L', 'foot_L'), chain('thigh_R', 'calf_R', 'foot_R')];
     this.#arms = [chain('upperarm_L', 'forearm_L', 'hand_L'), chain('upperarm_R', 'forearm_R', 'hand_R')];
+    const hand = (side: 'L' | 'R'): Hand => {
+      const bone = this.#b(`hand_${side}`);
+      const index = this.#b(`index_01_${side}`);
+      const middle = this.#b(`middle_01_${side}`);
+      const pinky = this.#b(`pinky_01_${side}`);
+      const fingers = ['index', 'middle', 'ring', 'pinky'].map((name) => [1, 2, 3].map((k) => this.#b(`${name}_0${k}_${side}`)));
+      // At rest the palms face the body: that tells us which side of the hand the palm is.
+      const f = middle.getWorldPosition(new THREE.Vector3()).sub(bone.getWorldPosition(new THREE.Vector3()));
+      const t = pinky.getWorldPosition(new THREE.Vector3()).sub(index.getWorldPosition(new THREE.Vector3()));
+      const inward = new THREE.Vector3().setFromMatrixColumn(this.#model.matrixWorld, 0).normalize().multiplyScalar(side === 'L' ? -1 : 1);
+      return { bone, index, middle, pinky, fingers, palm: f.clone().cross(t).dot(inward) >= 0 ? 1 : -1, reach: f.length() * 0.8 };
+    };
+    this.#hands = [hand('L'), hand('R')];
 
     // Beer.
     const glass = new THREE.MeshStandardMaterial({ color: 0xf2b632, roughness: 0.25, transparent: true, opacity: 0.92 });
@@ -323,7 +378,7 @@ export class Rider {
   #beginStand(extra = 0): void {
     this.#rest_ = this.#spot === 'summit' ? 'view' : this.view.stage === 'summit' ? 'beer' : 'breather';
     const base = { view: 2.5, beer: 10, breather: 1.5 }[this.#rest_];
-    this.#timer = base + extra + unit(this.view.path + this.#laps) * (this.#rest_ === 'beer' ? 3 : 1);
+    this.#timer = base + extra + unit(this.view.path + this.#laps) * (this.#rest_ === 'beer' ? 3 : 1) + unit(this.view.path + this.#laps + 'wait') * 9;
   }
 
   #play(name: string): void {
@@ -344,7 +399,9 @@ export class Rider {
     let lift = 0;
 
     if (this.#mode === 'ride') {
-      speed = SPEED[trailLeg] * PACE[stage] * this.#pace * (this.#showOff && trailLeg === 'descent' ? 1.08 : 1);
+      // Riders ahead set the pace: no one rides up the back of the rider in front, so the field spreads out.
+      const room = Math.min(1, Math.max(0.3, (this.gapAhead - 5) / 9));
+      speed = SPEED[trailLeg] * COURSE * PACE[stage] * this.#pace * (this.#showOff && trailLeg === 'descent' ? 1.08 : 1) * room;
       const prev = this.#s;
       this.#s += speed * dt;
       let crossedPrev = prev;
@@ -425,7 +482,7 @@ export class Rider {
   #airHeight(c: World['circuit']): number {
     if (!this.#air_) return c.rampLift(this.#s);
     const t = this.#airProgress();
-    const peak = this.#air_.trick === 'hop' ? 0.45 : 2.4;
+    const peak = this.#air_.trick === 'hop' ? 0.8 : 3.8;
     return RAMP.height * (1 - t) + 4 * peak * t * (1 - t);
   }
 
@@ -496,7 +553,7 @@ export class Rider {
   #animateBike(dt: number, speed: number, leg: Leg): void {
     const radius = 0.37 * MODEL_SCALE * this.view.size;
     this.#spin += (speed * dt) / radius;
-    this.#wheelNodes.rear.rotation.x = this.#spin;
+    for (const w of this.#wheelNodes.rear) w.rotation.x = this.#spin;
     for (const w of this.#wheelNodes.front) w.rotation.x = this.#spin;
     const climbing = this.#mode === 'ride' && leg === 'climb';
     if (climbing) this.#pedal += dt * 6;
@@ -525,7 +582,7 @@ export class Rider {
     const pose = standing ? POSES.standing : POSES.seated;
     const bob = standing ? Math.sin(time * 6 + this.#seed) * 0.025 : 0;
     const hips = this.#b('hips');
-    hips.position.set(pose.hip.x / this.#personScale, (pose.hip.y + bob) / this.#personScale, pose.hip.z / this.#personScale);
+    hips.position.set((this.#bb.x + pose.hip.x) / this.#personScale, (this.#bb.y + pose.hip.y + bob) / this.#personScale, (this.#bb.z + pose.hip.z) / this.#personScale);
     this.#leanSpine(pose.lean);
     this.root.updateMatrixWorld(true);
 
@@ -547,11 +604,31 @@ export class Rider {
     });
     this.#arms.forEach((arm, i) => {
       const side = i === 0 ? 1 : -1;
+      const hand = this.#hands[i]!;
       const grip = this.#bike.localToWorld(this.#grips[i]!.clone());
+      // Palm on top of the grip, a touch inboard, fingers along the bike: the wrist sits behind the palm.
+      const palm = up.clone().multiplyScalar(-1).addScaledVector(left, -side * 0.3).normalize();
+      const along = fwd.clone().addScaledVector(palm, -fwd.dot(palm)).normalize();
+      const wrist = grip.clone().addScaledVector(palm, -GRIP_RADIUS * scale).addScaledVector(along, -hand.reach);
       const pole = left.clone().multiplyScalar(side * 0.9).addScaledVector(up, -0.4).addScaledVector(fwd, -0.3);
-      twoBone(arm.a, arm.b, arm.c, grip, pole, arm.l1, arm.l2);
+      twoBone(arm.a, arm.b, arm.c, wrist, pole, arm.l1, arm.l2);
+      this.#gripHand(hand, palm, along);
     });
-    for (const f of this.#fingers) f.quaternion.multiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), -0.9));
+  }
+
+  /** Wrap a hand round a grip: turn it so the palm faces `palm` and the fingers point `along`, then curl the fingers about the knuckle line. */
+  #gripHand(hand: Hand, palm: THREE.Vector3, along: THREE.Vector3): void {
+    const f = middleDir.copy(hand.middle.getWorldPosition(wa)).sub(hand.bone.getWorldPosition(wb)).normalize();
+    const t = knuckles.copy(hand.pinky.getWorldPosition(wa)).sub(hand.index.getWorldPosition(wb));
+    t.addScaledVector(f, -t.dot(f)).normalize();
+    const now = basisNow.makeBasis(f, t, normalNow.crossVectors(f, t));
+    const nD = normalWant.copy(palm).multiplyScalar(hand.palm);
+    const tD = knucklesWant.crossVectors(nD, along);
+    const want = basisWant.makeBasis(along, tD, nD);
+    reorient(hand.bone, q1.setFromRotationMatrix(want.multiply(now.transpose())));
+    // Curl towards the palm: about the knuckle line, the way that moves the fingertips onto the palm side.
+    const axis = knucklesWant.multiplyScalar(-hand.palm);
+    for (const finger of hand.fingers) finger.forEach((bone, k) => reorient(bone, q1.setFromAxisAngle(axis, CURL[k]!)));
   }
 
   /** Tip the spine forward by `lean` radians, and keep the head looking ahead. */

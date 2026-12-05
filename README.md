@@ -7,10 +7,10 @@
 **[Live demo](https://squarepegg.github.io/trailhead/)**: the real public GitHub repos of `squarepegg`, refreshed every 5 minutes. Add `?user=<github-name>` to see someone else's. Click a rider to open its repo; drag to orbit, scroll to zoom.
 
 Your projects as mountain bikers on a low-poly hill. Instead of a Kanban board, every repo is a rider who laps the same loop:
-fire road up, a stop at the summit viewpoint, singletrack down over three kickers, the pub, and the valley road back.
+fire road up, a stop at the summit viewpoint, singletrack down over three big kickers, the pub, and the valley road back. The course is a big Rampage-style hill, and riders hold a gap to the rider ahead so the field spreads out along it.
 What a rider *does* on the loop tells you its state:
 
-- **Newest repos** (under 10 days old) do tricks off the kickers: spins, tabletops, backflips, whips. Everyone else just pops over them.
+- **Newest repos** (under 10 days old) send the big stuff off the kickers: spins, tabletops, backflips, whips. They ride downhill rigs with a triple-crown fork and a race number plate. Everyone else just pops over them, on a trail or enduro full-suspension.
 - **Busy repos** (the summit) have earned it: at the pub they park the bike and stand there with a beer before starting the next lap. Everyone else only stops for a breather.
 - **Dormant repos** ride slower, and busy ones faster.
 - A rider starts the page where its data puts it on the loop (new at the bottom of the climb, idle ones at the pub), then keeps going.

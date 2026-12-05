@@ -6,16 +6,19 @@ import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
-import type { World } from './world.ts';
+import { COURSE, type World } from './world.ts';
 import type { CamPose } from './ride-cam.ts';
+
+/** The original (smaller) course's coordinates, grown to the current course and its taller hill. */
+const place = (x: number, y: number, z: number): [number, number, number] => [x * COURSE, y * 1.45, z * COURSE];
 
 /** Named viewpoints: the default overview plus close-ups, also handy for screenshots (`?cam=summit`). */
 const VIEWS: Record<string, { at: [number, number, number]; from: [number, number, number] }> = {
-  overview: { at: [3, 3, 3], from: [20, 40, 68] },
-  summit: { at: [0, 10.8, 0], from: [7, 14, 11] },
-  descent: { at: [16, 2.5, -2], from: [25, 7, 7] },
-  climb: { at: [-20, 3, 6], from: [-12, 8, 18] },
-  pub: { at: [26, 1, 9], from: [14, 7, 18] },
+  overview: { at: place(3, 3, 3), from: place(20, 40, 68) },
+  summit: { at: place(0, 10.8, 0), from: place(7, 14, 11) },
+  descent: { at: place(16, 2.5, -2), from: place(25, 7, 7) },
+  climb: { at: place(-20, 3, 6), from: place(-12, 8, 18) },
+  pub: { at: place(26, 1, 9), from: place(14, 7, 18) },
 };
 
 /** Gaussian blur along one axis, strongest at the top and bottom of the frame: the miniature-diorama look. */
@@ -80,7 +83,7 @@ export function createStage(app: HTMLElement, world: World, params: URLSearchPar
   controls.enableDamping = true;
   controls.dampingFactor = 0.07;
   controls.minDistance = 6;
-  controls.maxDistance = 120;
+  controls.maxDistance = 260;
   controls.maxPolarAngle = Math.PI * 0.47; // never under the ground
   controls.update();
 
@@ -111,10 +114,11 @@ export function createStage(app: HTMLElement, world: World, params: URLSearchPar
   addEventListener('resize', resize);
   resize();
 
-  const fog = new THREE.Fog(0xffffff, 130, 460);
+  const fog = new THREE.Fog(0xffffff, 120, 430);
   world.scene.fog = fog;
 
   let driven = false;
+  const lookAt = new THREE.Vector3();
   const before = { fov: camera.fov, near: camera.near, position: new THREE.Vector3(), target: new THREE.Vector3() };
 
   return {
@@ -139,6 +143,7 @@ export function createStage(app: HTMLElement, world: World, params: URLSearchPar
       camera.position.copy(pose.position);
       camera.up.set(0, 1, 0);
       camera.lookAt(pose.target);
+      lookAt.copy(pose.target);
       camera.rotateZ(pose.roll);
       if (camera.fov !== pose.fov || camera.near !== pose.near) {
         camera.fov = pose.fov;
@@ -162,6 +167,8 @@ export function createStage(app: HTMLElement, world: World, params: URLSearchPar
       // Orbit controls would clamp the close, low ride-cam positions, so they sit out while driven.
       if (!driven) controls.update();
       fog.color.copy(world.horizon);
+      const focus = driven ? lookAt : controls.target;
+      world.focus(focus, camera.position.distanceTo(focus));
       renderer.toneMappingExposure = 0.95
       const blur = driven ? 0 : 2.4 * smoothDistance(camera.position.distanceTo(controls.target));
       tiltX.uniforms.amount!.value = blur;

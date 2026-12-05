@@ -269,6 +269,13 @@ function frame(): void {
     world.setHour(fixedHour ?? new Date().getHours() + new Date().getMinutes() / 60);
   }
   world.update(dt);
+  // Each rider on the bike gets the gap to the one ahead of it along the loop, so the field can space itself out.
+  const onBike = [...riders.values()].filter((r) => r.riding).sort((a, b) => a.distance - b.distance);
+  onBike.forEach((r, i) => {
+    const next = onBike[i + 1] ?? onBike[0]!;
+    const gap = next.distance - r.distance;
+    r.gapAhead = onBike.length < 2 ? Infinity : i === onBike.length - 1 ? gap + world.circuit.length : gap;
+  });
   for (const r of riders.values()) {
     const at = r.update(dt, now, world);
     if (at) puff(at);
