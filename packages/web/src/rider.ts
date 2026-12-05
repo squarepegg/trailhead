@@ -42,6 +42,8 @@ const MODEL_SCALE = 1.7; // metres to world units: big enough to read from the o
 /** Beyond this many world units from the camera a rider draws light geometry and skips parts smaller than `TINY`; it comes back at `FAR_FROM - FAR_BAND`. */
 const FAR_FROM = 40;
 const FAR_BAND = 8;
+/** Height of a cabin bench above the cabin floor (see `createCabin`). */
+const SEAT_TOP = 0.45;
 const TINY = 0.4;
 const PERSON_SCALE = 1.06; // the cyclist is a touch short for this bike
 const SIDE = -0.95; // where the rider stands beside the parked bike (model space, -x faces the camera)
@@ -509,13 +511,13 @@ export class Rider {
     this.#place(dt, lift);
     this.#animateBike(dt, riding ? 0 : speed, leg);
     this.root.updateMatrixWorld(true);
-    if (!riding) this.#animatePerson(dt, time);
+    if (riding) this.#sitInCabin();
+    else this.#animatePerson(dt, time);
     return this.#dust(dt, speed, leg);
   }
 
-  /** On a lift the rider rides in a cabin (drawn here) with the bike on its rack; off it, everything is back to normal. */
+  /** On a lift the rider sits in a cabin (drawn here) with the bike on its rack; off it, everything is back to normal. */
   #hangOnCabin(world: World, on: boolean): void {
-    this.#person.visible = !on;
     if (!on) {
       if (this.#cabin) {
         world.scene.remove(this.#cabin);
@@ -532,6 +534,33 @@ export class Rider {
     this.#cabin.rotation.y = this.root.rotation.y;
     // The bike hangs on the cabin's rack, in model units.
     this.#bike.position.set(RACK.side / (MODEL_SCALE * this.view.size), RACK.y / (MODEL_SCALE * this.view.size), 0);
+  }
+
+  /** Sit on the cabin's bench opposite the bike rack, facing forward: hips on the seat, feet on the floor, hands on the knees. */
+  #sitInCabin(): void {
+    this.#mug.visible = false;
+    for (const [bone, q] of this.#rest) bone.quaternion.copy(q);
+    const cabin = this.#cabin!;
+    cabin.updateMatrixWorld(true);
+    const scale = MODEL_SCALE * this.view.size;
+    const up = new THREE.Vector3(0, 1, 0);
+    const fwd = this.#model.getWorldDirection(new THREE.Vector3());
+    const left = new THREE.Vector3().setFromMatrixColumn(this.#model.matrixWorld, 0).normalize();
+    const seat = cabin.localToWorld(new THREE.Vector3(0, SEAT_TOP, -0.7)).addScaledVector(up, 0.1 * scale);
+    this.#b('hips').position.copy(this.#model.worldToLocal(seat.clone())).divideScalar(this.#personScale);
+    this.#leanSpine(0);
+    this.root.updateMatrixWorld(true);
+    this.#legs.forEach((leg, i) => {
+      const side = i === 0 ? 1 : -1;
+      const foot = cabin.localToWorld(new THREE.Vector3(0.65, 0.2, -0.7)).addScaledVector(left, side * 0.2 * scale);
+      twoBone(leg.a, leg.b, leg.c, foot, fwd.clone().addScaledVector(up, 0.3), leg.l1, leg.l2);
+      swing(leg.c, this.#b(i === 0 ? 'toe_L' : 'toe_R').getWorldPosition(wb).sub(leg.c.getWorldPosition(wa)).normalize(), fwd.clone().addScaledVector(up, -0.12).normalize());
+    });
+    this.#arms.forEach((arm, i) => {
+      const side = i === 0 ? 1 : -1;
+      const knee = seat.clone().addScaledVector(fwd, 0.55 * scale).addScaledVector(up, 0.12 * scale).addScaledVector(left, side * 0.2 * scale);
+      twoBone(arm.a, arm.b, arm.c, knee, left.clone().multiplyScalar(side * 0.9).addScaledVector(up, -0.4), arm.l1, arm.l2);
+    });
   }
 
   /** Remove what this rider put in the world besides its own group. */

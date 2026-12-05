@@ -12,7 +12,7 @@ Done and visually checked in headless WebKit (never on a real GPU):
 
 Known gaps / caveats:
 - **Frame rate is heavy.** Measured only on an Apple M3 Max: 1080p DPR 1 overview GPU 11-27 ms in `high`, ~8 `med`, ~3 `low`. The perf pass cut `high` overview from 2954 calls / 6.4M triangles to 2106 / 2.8M (descent 1419 / 5.5M to 1266 / 3.6M) with distance LOD for scattered props and riders (`lod.ts`, `Scatter`, `Rider.setDistance`); GPU ms did not visibly move on the M3 Max. Integrated GPUs unmeasured, so the 60 fps budget there is unproven. Remaining levers: one draw call per rider part near the camera (merge or share materials), shadow cost, MSAA, near-camera tree triangles.
-- Riders on a lift are hidden (only the bike hangs on the cabin rack); not drawn seated.
+- Cabin riders are seated by IK (`Rider.#sitInCabin`); checked by screenshot on one rider only, not across rider sizes (head clearance under the cabin roof is unverified).
 - Riders spawning at the same progress overlap until gap logic separates them.
 - Recording (`● rec`) unverified. Pedalling legs checked only visually from two frames.
 - Foliage cards are still alpha-cut Quaternius cards (now the full-detail MegaKit trees); no impostors.
@@ -51,11 +51,9 @@ Known gaps / caveats:
 - Done: `village.glb` (CC0 Medieval Village Pack by Quaternius via poly.pizza: bell tower, 2 houses, stable, 2 market stands, well, flat-colour materials, 598 KB) placed on the meadow south of the pub by `World.#addVillage` (pub coordinates, `#keepClear` circle added). Windows share the pub's `#windows` material so they glow at night; roofs share one terracotta material. `?cam=village` views it. Lift towers now slide along their line to stay 5 units off the jump and flow trails (`avoid` in `Route`, covered by `course.test.ts`).
 - Not done: better lift station architecture and banners, a summit lodge, trail signage per route with difficulty colours, lamp posts. The third house (House_4) is a roofless 1 m shed and was left out.
 
-### 5. Characters, bikes and motion
-- Show riders inside gondola cabins (currently hidden), seated/standing pose.
-- Suspension travel, wheel/chain/disc detail, dust and dirt spray particles, landing compression, cornering lean polish, trick variety and blending.
-- Cloth/hair secondary motion if the rig allows. Fix riders spawning on the same progress (spread pass in `main.ts apply`).
-- Real DH bike model still unavailable under a usable licence (downhill = enduro + `triple-crown.ts`).
+### 5. Characters, bikes and motion: barely started
+- Done: riders now sit in the gondola cabins (hips on the bench opposite the bike rack, feet on the floor, hands on the knees), seen in the ride cam at the station and mid-line.
+- Not done: suspension travel, wheel/chain/disc detail, dirt spray particles, landing compression, cornering lean and trick blending, cloth/hair motion, the same-progress spawn spread (the overlap was not reproduced), a real DH bike (none under a usable licence; downhill = enduro + `triple-crown.ts`).
 
 ### 6. Sound and UI polish (dashboard-appropriate)
 - Ambient audio (wind, birds, cable hum, gondola clunk, pub murmur) with a mute toggle; tyre/dirt loops for the ride cam only.
