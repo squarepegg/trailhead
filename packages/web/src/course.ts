@@ -72,7 +72,7 @@ export class Route {
   readonly #legs: Leg[] = [];
   readonly #cable: number[] | null;
 
-  constructor(name: RouteName, up: boolean, legs: Leg3[], jumpFractions: readonly number[] = [], cable?: { spacing: number; clearance: number; endHeight: number }) {
+  constructor(name: RouteName, up: boolean, legs: Leg3[], jumpFractions: readonly number[] = [], cable?: { spacing: number; clearance: number; endHeight: number }, avoid: readonly THREE.Vector3[] = []) {
     this.name = name;
     this.up = up;
     let total = 0;
@@ -100,8 +100,24 @@ export class Route {
         const end = i === 0 || i === n - 1;
         tops.push({ s, top: new THREE.Vector3(pos.x, pos.y + (end ? cable.endHeight : 8), pos.z) });
       }
+      // A tower on a trail is in a rider's way: slide it along the line to the nearest spot at least 5 units from every trail point in `avoid`.
+      const onTrail = (p: THREE.Vector3): boolean => avoid.some((a) => Math.hypot(a.x - p.x, a.z - p.z) < 5);
+      for (let i = 1; i < n - 1; i++) {
+        const t = tops[i]!;
+        if (!onTrail(this.at(t.s).pos)) continue;
+        const lo = tops[i - 1]!.s + 8;
+        const hi = tops[i + 1]!.s - 8;
+        for (let d = 1; d <= 14; d++) {
+          const found = [t.s + d, t.s - d].find((s) => s > lo && s < hi && !onTrail(this.at(s).pos));
+          if (found === undefined) continue;
+          const { pos } = this.at(found);
+          t.s = found;
+          t.top.set(pos.x, pos.y + 8, pos.z);
+          break;
+        }
+      }
       const heightAt = (s: number): number => {
-        const k = Math.min(n - 2, Math.max(0, Math.floor((s / total) * (n - 1))));
+        const k = Math.min(n - 2, Math.max(0, tops.findLastIndex((t) => t.s <= s)));
         const a = tops[k]!;
         const b = tops[k + 1]!;
         const f = (s - a.s) / Math.max(1e-6, b.s - a.s);
@@ -222,12 +238,15 @@ export function buildCourse(): Course {
   const gondola = [P(28.5, 2.5), P(4, -2)];
   const express = [P(34, -3), P(2, -9)];
   const cable = { spacing: 34, clearance: 6, endHeight: 4.5 };
+  const jump = new Route('jump', false, [flat(JUMP_LINE, 'jump')], [0.16, 0.44, 0.72]);
+  const flow = new Route('flow', false, [flat(FLOW, 'flow')]);
+  const avoid = [...jump.points(), ...flow.points()];
   const routes: Record<RouteName, Route> = {
     pedal: new Route('pedal', true, [flat(RETURN, 'return'), flat(CLIMB, 'climb')]),
-    gondola: new Route('gondola', true, [flat(gondola, 'lift')], [], cable),
-    express: new Route('express', true, [flat(express, 'lift')], [], cable),
-    flow: new Route('flow', false, [flat(FLOW, 'flow')]),
-    jump: new Route('jump', false, [flat(JUMP_LINE, 'jump')], [0.16, 0.44, 0.72]),
+    gondola: new Route('gondola', true, [flat(gondola, 'lift')], [], cable, avoid),
+    express: new Route('express', true, [flat(express, 'lift')], [], cable, avoid),
+    flow,
+    jump,
   };
   const mark = routes.pedal.at(routes.pedal.length).pos;
   return { routes, summit: mark };

@@ -118,7 +118,7 @@ export class World {
     // The flag and cairn stand ahead and to one side of where riders rest.
     this.#summitMark.copy(stop).addScaledVector(arrival, 7).addScaledVector(new THREE.Vector3(-arrival.z, 0, arrival.x), 9);
     this.#summitMark.y = groundTop(this.#summitMark.x, this.#summitMark.z);
-    this.#keepClear.push({ x: YARD.x, z: YARD.z, r: 20 }, { x: TRAILHEAD.x, z: TRAILHEAD.z, r: 6 }, { x: stop.x, z: stop.z, r: 14 });
+    this.#keepClear.push({ x: YARD.x, z: YARD.z, r: 20 }, { x: TRAILHEAD.x, z: TRAILHEAD.z, r: 6 }, { x: stop.x, z: stop.z, r: 14 }, { ...atPub(33, 23), r: 15 });
     for (const route of [this.routes.gondola, this.routes.express]) {
       for (const end of [route.at(0).pos, route.at(route.length).pos]) this.#keepClear.push({ x: end.x, z: end.z, r: 9 });
       for (const t of route.towers) this.#keepClear.push({ x: t.top.x, z: t.top.z, r: 3.5 });
@@ -330,6 +330,7 @@ export class World {
     this.#addGroundCover(prop, trail);
     this.#addRocks(prop, trail);
     this.#addPub(prop);
+    this.#addVillage(prop);
     this.contact.setStill(this.#contacts);
   }
 
@@ -466,6 +467,30 @@ export class World {
     this.scene.add(this.#lantern);
     const sign = atPub(34, 9);
     this.#label('PUB', new THREE.Vector3(sign.x, 7.8, sign.z));
+  }
+
+  /** The rest of the village, in the pub's coordinates: a bell tower, two houses, a stable, two market stands and a well, on the open meadow south of the pub. Windows share the pub's night glow and the roofs are terracotta like the pub's. */
+  #addVillage(prop: Prop): void {
+    const buildings = [
+      { name: 'Bell_Tower', height: 8, u: 43, v: 20, yaw: 0 },
+      { name: 'House_1', height: 4.4, u: 34, v: 22, yaw: Math.PI },
+      { name: 'House_2', height: 4.2, u: 28.5, v: 25.5, yaw: Math.PI },
+      { name: 'Stable', height: 3.4, u: 41, v: 26, yaw: Math.PI },
+      { name: 'MarketStand_1', height: 2, u: 31.5, v: 17.6, yaw: Math.PI },
+      { name: 'MarketStand_2', height: 2, u: 35, v: 17.4, yaw: Math.PI },
+      { name: 'Well', height: 1.7, u: 28.4, v: 19.6, yaw: 0 },
+    ];
+    const roof = new THREE.MeshStandardMaterial({ color: 0xa0482f, roughness: 0.8 });
+    const material = (m: THREE.Material) => (m.name === 'Windows' ? this.#windows : m.name === 'RoofTiles' ? roof : m);
+    for (const { name, height, u, v, yaw } of buildings) {
+      const p = atPub(u, v);
+      // Stand on the lowest ground under the footprint so no corner floats.
+      const y = Math.min(...[[0, 0], [2, 0], [-2, 0], [0, 2], [0, -2]].map(([dx, dz]) => groundTop(p.x + dx!, p.z + dz!)));
+      this.scene.add(instance(prop(name), height, [{ p: new THREE.Vector3(p.x, y - 0.05, p.z), yaw, scale: 1, tint: 0.5 }], { material, tint: false }));
+      this.#contacts.push({ x: p.x, z: p.z, rx: height * 0.8, rz: height * 0.8 });
+    }
+    const bell = atPub(43, 20);
+    this.#label('VILLAGE', new THREE.Vector3(bell.x, 10.5, bell.z));
   }
 
 

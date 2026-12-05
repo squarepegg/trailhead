@@ -35,3 +35,5 @@ Changes: all simplified (enduro about 42k triangles, mountain 40k, BMX 33k, elec
 The bundle was merged, de-duplicated, simplified (barrel), textured at 512 px WebP, and meshopt-compressed with [glTF-Transform](https://gltf-transform.dev). Foliage materials are alpha-cutout. Its trees were moved out into `nature.glb`.
 
 `nature.glb` holds the full-detail trees from the same Stylized Nature MegaKit (CC0, by Quaternius, via poly.pizza): `Pine_1` to `Pine_5`, `CommonTree_1` to `CommonTree_5`, `DeadTree_1` and `DeadTree_5` (1.6k to 6.3k triangles each; the app thins them per quality tier at load). Built with the glTF-Transform CLI: `merge`, `dedup`, `webp --quality 85` (1024 px textures kept), the scenes folded into one, `BLEND` leaf materials set to alpha-cutout (0.5), then `meshopt --level medium`.
+
+`village.glb`: from the [Medieval Village Pack](https://poly.pizza/bundle/x-NsHhjhlrfY) by Quaternius (CC0, via poly.pizza): Bell Tower, Fantasy House 1 and 2, Stable, Market Stand 1 and 2, Well. Merged and de-duplicated into one scene and meshopt-compressed with the glTF-Transform CLI; the models carry flat-colour materials, no textures.

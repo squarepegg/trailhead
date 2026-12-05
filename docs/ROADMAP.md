@@ -13,10 +13,10 @@ Done and visually checked in headless WebKit (never on a real GPU):
 Known gaps / caveats:
 - **Frame rate is heavy.** Measured only on an Apple M3 Max: 1080p DPR 1 overview GPU 11-27 ms in `high`, ~8 `med`, ~3 `low`. The perf pass cut `high` overview from 2954 calls / 6.4M triangles to 2106 / 2.8M (descent 1419 / 5.5M to 1266 / 3.6M) with distance LOD for scattered props and riders (`lod.ts`, `Scatter`, `Rider.setDistance`); GPU ms did not visibly move on the M3 Max. Integrated GPUs unmeasured, so the 60 fps budget there is unproven. Remaining levers: one draw call per rider part near the camera (merge or share materials), shadow cost, MSAA, near-camera tree triangles.
 - Riders on a lift are hidden (only the bike hangs on the cabin rack); not drawn seated.
-- Lift towers cross the east end of the jump line; riders spawning at the same progress overlap until gap logic separates them.
+- Riders spawning at the same progress overlap until gap logic separates them.
 - Recording (`● rec`) unverified. Pedalling legs checked only visually from two frames.
 - Foliage cards are still alpha-cut Quaternius cards (now the full-detail MegaKit trees); no impostors.
-- Village is just the Inn + yard; summit has only flag, cairn, FLOW/A-LINE signs.
+- Village is the Inn, a bell tower, two houses, a stable, two market stands and a well; summit has only flag, cairn, FLOW/A-LINE signs.
 - Early-morning forest (`?hour=7.2&cam=descent`) is still dark under the pines; the overview horizon is less milky but still hazy.
 - The built-in GTAO/SSAO passes were rejected: their normal pass renders cut-out foliage as solid cards.
 
@@ -47,10 +47,9 @@ Known gaps / caveats:
 - Done: the earlier trees were decimated copies of the MegaKit models. Now `nature.glb` holds the full-detail originals (5 pines, 5 broadleaf, 2 dead trees, CC0), each at its own height; dead trees are about 4% of the forest. Tier `detail` thins them at load (`lod.ts`) and the `Scatter` far copy thins them further, so tris stay near the previous level (overview high 2.8M to 3.1M, descent high 3.6M to 4.3M).
 - Not done: impostors for the far forest, trailside detail (logs, stumps, mossy boulders, fences, signs, lanterns), aspens (the pack has none). Contact blobs follow trees automatically.
 
-### 4. Whistler village and park buildings
-- Timber lodges (Fantasy House x3 BH2XHWUNmF/dcPho4SUA3/he3p42mUTH, Bell Tower ux44tbeQvj, Stable qhNQSOGGbi, Market Stand hts7l0NZxW/DGIM5HGISb, Well QlqncKYxXb from poly.pizza Medieval Village Pack, CC0). Rebuild `scenery.glb` with a gltf-transform script (`/tmp/gt/build.mjs` is gone in a new session: recreate from `packages/web/public/models/scenery.glb` + sources) and add to `World.#addPub`-style layout around `VILLAGE`/`YARD` (`terrain.ts`), keep `#keepClear` circles in sync.
-- Better lift stations (proper architecture, banners), summit lodge, trail signage per route (difficulty colours), village lights at night (windows share `#windows` material).
-- Move lift towers off the jump line's east end (adjust `JUMP_LINE`/lift control points in `course.ts`).
+### 4. Whistler village and park buildings: partly done
+- Done: `village.glb` (CC0 Medieval Village Pack by Quaternius via poly.pizza: bell tower, 2 houses, stable, 2 market stands, well, flat-colour materials, 598 KB) placed on the meadow south of the pub by `World.#addVillage` (pub coordinates, `#keepClear` circle added). Windows share the pub's `#windows` material so they glow at night; roofs share one terracotta material. `?cam=village` views it. Lift towers now slide along their line to stay 5 units off the jump and flow trails (`avoid` in `Route`, covered by `course.test.ts`).
+- Not done: better lift station architecture and banners, a summit lodge, trail signage per route with difficulty colours, lamp posts. The third house (House_4) is a roofless 1 m shed and was left out.
 
 ### 5. Characters, bikes and motion
 - Show riders inside gondola cabins (currently hidden), seated/standing pose.

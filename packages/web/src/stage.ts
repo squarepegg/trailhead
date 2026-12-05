@@ -23,6 +23,7 @@ const VIEWS: Record<string, { at: [number, number, number]; from: [number, numbe
   lift: { at: place(20, 4, 3), from: place(32, 9, 14) },
   climb: { at: place(-20, 3, 6), from: place(-12, 8, 18) },
   pub: { at: place(32, 1, 9), from: place(24, 8, 22) },
+  village: { at: [69, 2, 32], from: [84, 14, 54] },
 };
 
 /** Gaussian blur along one axis, strongest at the top and bottom of the frame: the miniature-diorama look. */
