@@ -1,5 +1,6 @@
 import * as THREE from 'three';
-import { groundTop, RAMP, type World } from './world.ts';
+import { JUMP, type Route } from './course.ts';
+import { groundTop } from './terrain.ts';
 import type { Rider } from './rider.ts';
 
 /** How the ride cam is framing the rider right now. */
@@ -31,7 +32,6 @@ export class RideCam {
   /** Hold the helmet or chase cam instead of cutting between them; tricks and parking still get their own shot. */
   lock: 'chase' | 'pov' | null = null;
 
-  readonly #world: World;
   readonly #pos = new THREE.Vector3();
   readonly #look = new THREE.Vector3();
   readonly #fixed = new THREE.Vector3();
@@ -50,9 +50,6 @@ export class RideCam {
   #wasAir = false;
   #fresh = true;
 
-  constructor(world: World) {
-    this.#world = world;
-  }
 
   /** Forget the smoothed state, so the next frame starts cleanly on the (possibly new) rider. */
   cut(): void {
@@ -81,7 +78,7 @@ export class RideCam {
     if (this.#clock < this.#kickerUntil) return 'kicker';
     if (this.lock) return this.lock;
     const here = this.shot;
-    const wanted = r.leg === 'descent' ? 'pov' : 'chase';
+    const wanted = this.lock ?? (r.leg === 'jump' || r.leg === 'flow' ? 'pov' : 'chase');
     if (here !== 'chase' && here !== 'pov') return wanted; // coming back from a trick or a park
     if (this.#t < 4) return here;
     if (here !== wanted) return wanted;
@@ -95,19 +92,19 @@ export class RideCam {
     this.#fresh = true;
     const fwd = r.forward;
     if (next === 'kicker') {
-      const c = this.#world.circuit;
-      this.#kickerSpot(c.marks.kickers.reduce((a, b) => (Math.abs(b - r.distance) < Math.abs(a - r.distance) ? b : a)));
+      const lips = r.route.jumps;
+      this.#kickerSpot(r.route, lips.reduce((a, b) => (Math.abs(b - r.distance) < Math.abs(a - r.distance) ? b : a), lips[0] ?? 0));
     } else if (next === 'orbit') {
       this.#orbit = Math.atan2(fwd.z, fwd.x) + 2.5;
     }
   }
 
   /** A spot above the treetops, downhill of the kicker and looking back at the jump: the forest closes in on the trail at head height, but not up here. Takes whichever side the hill leaves open. */
-  #kickerSpot(lip: number): void {
-    const { pos, dir } = this.#world.circuit.at(lip);
+  #kickerSpot(route: Route, lip: number): void {
+    const { pos, dir } = route.at(lip);
     const normal = new THREE.Vector3(-dir.z, 0, dir.x);
     const focus = pos.clone().addScaledVector(dir, 3);
-    focus.y += RAMP.height + 1.8; // mid-arc
+    focus.y += JUMP.ramp.height + 1.8; // mid-arc
     const spot = new THREE.Vector3();
     const ray = new THREE.Vector3();
     let best = -Infinity;
@@ -205,7 +202,7 @@ export class RideCam {
     pose.position.x += sx * amp;
     pose.position.y += sy * amp;
     // Keep the lens above the ground and the kickers.
-    pose.position.y = Math.max(pose.position.y, groundTop(pose.position.x, pose.position.z) + RAMP.height + 0.5);
+    pose.position.y = Math.max(pose.position.y, groundTop(pose.position.x, pose.position.z) + JUMP.ramp.height + 0.5);
     pose.target.copy(this.#look);
     pose.target.y += sy * amp * 0.5;
     pose.fov = this.#fov;

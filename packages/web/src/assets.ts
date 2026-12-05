@@ -13,14 +13,16 @@ export interface Assets {
   scenery: Map<string, THREE.Object3D>;
 }
 
-/** Trail: the tevy full-suspension. Enduro: the vinish full-suspension with the gold fork. Downhill: the enduro with a triple-crown fork and a number plate, for riders sending the big stuff. */
-export type BikeKind = 'trail' | 'enduro' | 'downhill';
+/** Hardtail, BMX and ebike are further vinish.dev bikes. Trail: the tevy full-suspension. Enduro: the vinish full-suspension with the gold fork. Downhill: the enduro with a triple-crown fork and a number plate, for riders sending the big stuff. */
+export type BikeKind = 'trail' | 'enduro' | 'downhill' | 'hardtail' | 'bmx' | 'ebike';
 
 /** A bike model and the names the rig needs from it. glTF space: +Z forward, +Y up, origin on the ground between the wheels. */
 export interface Bike {
   scene: THREE.Object3D;
   wheelsFront: string[];
   wheelsRear: string[];
+  /** Tyre radius in bike metres, measured from the front wheel at load. */
+  wheelRadius: number;
   cranks: string;
   pedals: [string, string];
   /** Materials that take the project's colour: the frame, and optionally the accent (shock, pedals). */
@@ -50,15 +52,25 @@ const legLength = (root: THREE.Object3D): number => {
   return at('thigh_L').distanceTo(at('calf_L')) + at('calf_L').distanceTo(at('foot_L'));
 };
 
+const wheelRadius = (scene: THREE.Object3D, names: string[]): number => {
+  scene.updateMatrixWorld(true);
+  const box = new THREE.Box3();
+  for (const name of names) box.expandByObject(scene.getObjectByName(name)!);
+  return (box.max.y - box.min.y) / 2;
+};
+
 const base = import.meta.env.BASE_URL;
 
 /** The riders ship meshopt geometry and Basis (KTX2) textures; the scenery ships meshopt geometry and WebP textures. */
 export async function loadAssets(renderer: THREE.WebGLRenderer): Promise<Assets> {
   const ktx2 = new KTX2Loader().setTranscoderPath(`${base}basis/`).detectSupport(renderer);
   const loader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder).setKTX2Loader(ktx2);
-  const [trail, enduro, people, scenery] = await Promise.all([
+  const [trail, enduro, hardtail, bmx, ebike, people, scenery] = await Promise.all([
     loader.loadAsync(`${base}models/mountain-bicycle-lod1.glb`),
     loader.loadAsync(`${base}models/enduro-bike-lod1.glb`),
+    loader.loadAsync(`${base}models/mountain-bike-lod1.glb`),
+    loader.loadAsync(`${base}models/bmx-bike-lod1.glb`),
+    loader.loadAsync(`${base}models/electric-bike-lod1.glb`),
     Promise.all(PEOPLE.map((name) => loader.loadAsync(`${base}models/${name}-lod1.glb`))),
     loader.loadAsync(`${base}models/scenery.glb`),
   ]);
@@ -70,22 +82,25 @@ export async function loadAssets(renderer: THREE.WebGLRenderer): Promise<Assets>
     props.set(prop.name, root);
   }
   const reference = legLength(people[0]!.scene);
-  const enduroBike: Bike = {
-    scene: enduro.scene,
+  const vinish = (scene: THREE.Object3D, paint: string, grip: string, accent?: string): Bike => ({
+    scene,
     wheelsFront: ['Front_Wheel'],
     wheelsRear: ['Rear_Wheel'],
+    wheelRadius: wheelRadius(scene, ['Front_Wheel']),
     cranks: 'Crank',
     pedals: ['Pedal_L', 'Pedal_R'],
-    paint: 'Paint_Sand',
-    accent: 'Anod_Red',
-    grips: { part: 'Fork', material: 'Grip' },
-  };
+    paint,
+    accent,
+    grips: { part: 'Fork', material: grip },
+  });
+  const enduroBike = vinish(enduro.scene, 'Paint_Sand', 'Grip', 'Anod_Red');
   return {
     bikes: {
       trail: {
         scene: trail.scene,
         wheelsFront: ['wheel_F_fittings', 'wheel_F_mesh'],
         wheelsRear: ['wheel_R'],
+        wheelRadius: wheelRadius(trail.scene, ['wheel_F_fittings', 'wheel_F_mesh']),
         cranks: 'cranks',
         pedals: ['pedal_L', 'pedal_R'],
         paint: 'mountain-bicycle_body1',
@@ -93,6 +108,9 @@ export async function loadAssets(renderer: THREE.WebGLRenderer): Promise<Assets>
       },
       enduro: enduroBike,
       downhill: { ...enduroBike, tripleCrown: 'Fork' },
+      hardtail: vinish(hardtail.scene, 'Paint_Teal', 'Grip', 'Anod_Blue'),
+      bmx: vinish(bmx.scene, 'Paint_Purple', 'Grip_Color', 'Anod_Gold'),
+      ebike: vinish(ebike.scene, 'Paint_White', 'Grip', 'Anod_Blue'),
     },
     people: people.map((p) => ({ scene: p.scene, clips: new Map(p.animations.map((c) => [c.name, c])), fit: reference / legLength(p.scene) })),
     scenery: props,

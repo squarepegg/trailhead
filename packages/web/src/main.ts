@@ -89,15 +89,12 @@ function apply(views: ProjectView[]): void {
   for (const [path, r] of riders) {
     if (!seen.has(path)) {
       if (r === riding) stopRide();
+      r.detach(world);
       world.scene.remove(r.root);
       r.element.remove();
       riders.delete(path);
     }
   }
-  [...riders.values()]
-    .filter((r) => r.view.stage === 'pub')
-    .sort((a, b) => a.view.path.localeCompare(b.view.path))
-    .forEach((r, i) => (r.yardIndex = i));
   renderHud();
 }
 
@@ -113,7 +110,7 @@ function renderHud(): void {
 // --- ride cam -----------------------------------------------------------
 // ?ride[=repo] (or R) puts the camera on a rider: helmet cam down the descent, chase cam elsewhere,
 // a wide shot from beside the kicker for tricks. ←/→ switch rider, V locks the shot, Esc exits.
-const rideCam = new RideCam(world);
+const rideCam = new RideCam();
 const SHOT_LABEL = { chase: 'chase cam', pov: 'helmet cam', kicker: 'trick cam', orbit: 'parked' } as const;
 const rideBar = document.createElement('div');
 const rideName = document.createElement('b');
@@ -269,13 +266,31 @@ function frame(): void {
     world.setHour(fixedHour ?? new Date().getHours() + new Date().getMinutes() / 60);
   }
   world.update(dt);
-  // Each rider on the bike gets the gap to the one ahead of it along the loop, so the field can space itself out.
-  const onBike = [...riders.values()].filter((r) => r.riding).sort((a, b) => a.distance - b.distance);
-  onBike.forEach((r, i) => {
-    const next = onBike[i + 1] ?? onBike[0]!;
-    const gap = next.distance - r.distance;
-    r.gapAhead = onBike.length < 2 ? Infinity : i === onBike.length - 1 ? gap + world.circuit.length : gap;
-  });
+  // Riders on the same route get the gap to the one ahead of them, so the field can space itself out.
+  const byRoute = new Map<string, Rider[]>();
+  for (const r of riders.values()) {
+    if (!r.riding) continue;
+    const list = byRoute.get(r.route.name);
+    if (list) list.push(r);
+    else byRoute.set(r.route.name, [r]);
+  }
+  for (const list of byRoute.values()) {
+    list.sort((a, b) => b.distance - a.distance);
+    list.forEach((r, i) => (r.gapAhead = i === 0 ? Infinity : list[i - 1]!.distance - r.distance));
+  }
+  // Resting riders each take the first free parking spot at their stop.
+  for (const spot of ['pub', 'summit'] as const) {
+    const here = [...riders.values()].filter((r) => r.resting === spot);
+    const taken = new Set(here.filter((r) => r.slot >= 0).map((r) => r.slot));
+    const capacity = spot === 'pub' ? 40 : 24;
+    for (const r of here) {
+      if (r.slot >= 0) continue;
+      let free = 0;
+      while (taken.has(free) && free < capacity - 1) free++;
+      r.slot = free;
+      taken.add(free);
+    }
+  }
   for (const r of riders.values()) {
     const at = r.update(dt, now, world);
     if (at) puff(at);

@@ -6,7 +6,8 @@ import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
-import { COURSE, type World } from './world.ts';
+import { COURSE } from './terrain.ts';
+import type { World } from './world.ts';
 import type { CamPose } from './ride-cam.ts';
 
 /** The original (smaller) course's coordinates, grown to the current course and its taller hill. */
@@ -14,11 +15,12 @@ const place = (x: number, y: number, z: number): [number, number, number] => [x 
 
 /** Named viewpoints: the default overview plus close-ups, also handy for screenshots (`?cam=summit`). */
 const VIEWS: Record<string, { at: [number, number, number]; from: [number, number, number] }> = {
-  overview: { at: place(3, 3, 3), from: place(20, 40, 68) },
+  overview: { at: place(14, 3, 3), from: place(32, 40, 70) },
   summit: { at: place(0, 10.8, 0), from: place(7, 14, 11) },
-  descent: { at: place(16, 2.5, -2), from: place(25, 7, 7) },
+  descent: { at: place(14, 1.5, -2), from: place(21, 6, 8) },
+  lift: { at: place(20, 4, 3), from: place(32, 9, 14) },
   climb: { at: place(-20, 3, 6), from: place(-12, 8, 18) },
-  pub: { at: place(26, 1, 9), from: place(14, 7, 18) },
+  pub: { at: place(32, 1, 9), from: place(24, 8, 22) },
 };
 
 /** Gaussian blur along one axis, strongest at the top and bottom of the frame: the miniature-diorama look. */

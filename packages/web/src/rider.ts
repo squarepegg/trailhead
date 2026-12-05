@@ -1,10 +1,13 @@
 import * as THREE from 'three';
 import { CSS2DObject } from 'three/addons/renderers/CSS2DRenderer.js';
 import { clone as cloneSkinned } from 'three/addons/utils/SkeletonUtils.js';
-import { hash32, type ProjectView } from '@viz/core';
+import { hash32, SEGMENTS, type ProjectView } from '@viz/core';
 import type { Assets, BikeKind } from './assets.ts';
+import { JUMP, LANDING_HEIGHT, LIFT_COLORS, type Leg, type Route, type RouteName } from './course.ts';
+import { CABIN_SPEED, createCabin, RACK } from './lift.ts';
+import { COURSE, groundTop, YARD, yardSlot } from './terrain.ts';
 import { addTripleCrown } from './triple-crown.ts';
-import { COURSE, groundTop, RAMP, yardSlot, type Leg, type World } from './world.ts';
+import type { World } from './world.ts';
 
 const DAY = 86_400_000;
 const { PI } = Math;
@@ -22,17 +25,26 @@ function ago(ms: number): string {
 }
 
 
+/** Slot for resting at the viewpoint: rows behind and to either side of where the ways up end, a bike's length between neighbours. */
+function summitSlot(i: number, end: THREE.Vector3, dir: THREE.Vector3): THREE.Vector3 {
+  const side = ((i % 4) - 1.5) * 3.2;
+  const back = Math.floor(i / 4) % 6 * 3.8;
+  return new THREE.Vector3(end.x - dir.x * back - dir.z * side, 0, end.z - dir.z * back + dir.x * side);
+}
+
 // --- tuning ------------------------------------------------------------
-/** World units per second along the loop. */
-const SPEED = { climb: 2.7, summit: 2, descent: 6.5, return: 4.2 } as const;
+/** World units per second on each kind of ground, before the course scale. Lifts run at the cabins' own speed. */
+const SPEED: Record<Leg, number> = { return: 4.2, climb: 2.7, lift: 0, flow: 4.6, jump: 6.5 };
 /** Busy repos hustle, dormant ones plod. */
 const PACE = { summit: 1.15, climb: 1.0, descent: 0.9, pub: 0.75 } as const;
 const MODEL_SCALE = 1.7; // metres to world units: big enough to read from the overview
 const PERSON_SCALE = 1.06; // the cyclist is a touch short for this bike
 const SIDE = -0.95; // where the rider stands beside the parked bike (model space, -x faces the camera)
 const PARK_LEAN = 0.32;
-const DISMOUNT_SECONDS = 0.9;
-const AIR_SECONDS = 1.0;
+const DISMOUNT_SECONDS = 1.6;
+/** Walking pace with a bike, in world units per second. */
+const WALK_SPEED = 5;
+const walkSeconds = (a: { x: number; z: number }, b: { x: number; z: number }): number => Math.max(DISMOUNT_SECONDS, Math.hypot(a.x - b.x, a.z - b.z) / WALK_SPEED);
 
 type Mode = 'ride' | 'dismount' | 'stand' | 'mount';
 type Spot = 'summit' | 'pub';
@@ -136,9 +148,9 @@ export class Rider {
   readonly root = new THREE.Group();
   readonly element = document.createElement('div');
   view: ProjectView;
-  /** Index in the pub yard when parking there. */
-  yardIndex = 0;
-  /** Distance to the rider ahead on the bike, along the loop; they slow to keep clear of it. */
+  /** Place in the yard or at the viewpoint while resting; the park hands these out so no two riders share one. */
+  slot = -1;
+  /** Distance to the rider ahead on the same route, along it; they slow to keep clear of it. */
   gapAhead = Infinity;
 
   readonly #air = new THREE.Group();
@@ -163,23 +175,29 @@ export class Rider {
   readonly #personScale: number;
   readonly #pace: number;
   readonly #lane: number;
-  readonly #summitSpot: number;
+  readonly #wheelRadius: number;
 
   #current: THREE.AnimationAction | null = null;
   #mode: Mode = 'ride';
   #phase = 1;
   #timer = 0;
   #spot: Spot = 'summit';
+  #route: Route;
+  #cabin: THREE.Object3D | null = null;
+  #lean = 0;
   #rest_: Rest = 'view';
   #s = 0;
   #yaw = 0;
   #pitch = 0;
   #speed = 0;
   #placed = false;
+  /** Where the summit rest grid is anchored, and the way it faces. */
+  readonly #summit: { pos: THREE.Vector3; dir: THREE.Vector3 };
+  #walk = DISMOUNT_SECONDS;
   #spin = 0;
   #pedal = 0;
   #dustClock = 0;
-  #air_: { lip: number; len: number; trick: Trick } | null = null;
+  #air_: { lip: number; trick: Trick } | null = null;
   #laps = 0;
   #leg: Leg = 'climb';
 
@@ -189,7 +207,7 @@ export class Rider {
     this.#seed = unit(view.path) * PI * 2;
     this.#pace = 0.85 + unit(view.path + 'pace') * 0.3;
     this.#lane = (unit(view.path + 'lane') - 0.5) * 2.4;
-    this.#summitSpot = (unit(view.path + 'spot') - 0.5) * 6;
+    this.#route = world.routes.pedal;
 
     // glTF faces +Z; the world's forward is +x.
     this.#model.rotation.y = PI / 2;
@@ -199,8 +217,11 @@ export class Rider {
     this.root.rotation.order = 'YZX';
 
     // Bike: the project's colours on its own materials. Newest repos send the big stuff, so they get the downhill rig.
-    const kind: BikeKind = this.#showOff ? 'downhill' : unit(view.path + 'bike') < 0.5 ? 'trail' : 'enduro';
+    const pick = unit(view.path + 'bike');
+    const kind: BikeKind = this.#showOff ? (pick < 0.8 ? 'downhill' : 'bmx') : pick < 0.3 ? 'trail' : pick < 0.55 ? 'enduro' : pick < 0.8 ? 'hardtail' : 'ebike';
     const spec = assets.bikes[kind];
+    this.#wheelRadius = spec.wheelRadius;
+    this.#summit = world.routes.pedal.at(world.routes.pedal.length);
     this.#bike = cloneSkinned(spec.scene);
     const hue = view.hue / 360;
     const paint = new THREE.MeshStandardMaterial({ color: new THREE.Color().setHSL(hue, 0.75, 0.5), roughness: 0.4, metalness: 0.3 });
@@ -323,12 +344,19 @@ export class Rider {
   get pitch(): number {
     return this.#pitch;
   }
-  /** Distance along the loop. */
+  /** Distance along the route it is on. */
   get distance(): number {
     return this.#s;
   }
   get leg(): Leg {
     return this.#leg;
+  }
+  get route(): Route {
+    return this.#route;
+  }
+  /** Where it is resting, or null while on the move. */
+  get resting(): Spot | null {
+    return this.#mode === 'ride' ? null : this.#spot;
   }
   /** On the bike and moving, rather than parked and standing about. */
   get riding(): boolean {
@@ -358,21 +386,48 @@ export class Rider {
     return this.view.stage === 'climb';
   }
 
-  /** Where the rider begins: at the point on the loop its data puts it, so the opening picture matches the data. */
+  /** Which way it goes next: the choice is the repo's, steady for a lap. Newest repos send the jump line; some like the lift, some the climb. */
+  #choose(world: World, up: boolean): Route {
+    const r = unit(this.view.path + 'route' + this.#laps + (up ? 'u' : 'd'));
+    const name: RouteName = up ? (r < 0.28 ? 'pedal' : r < 0.64 ? 'gondola' : 'express') : this.#showOff || r < 0.2 ? 'jump' : 'flow';
+    return world.routes[name];
+  }
+
+  /** Where the rider begins: where its data puts it on the way up or down, so the opening picture matches the data. */
   #startAt(world: World, progress: number): void {
-    const c = world.circuit;
-    // Where the data puts it, nudged so riders sharing a stage don't all arrive at the same stop together.
-    const jitter = progress >= 1 ? 0 : (unit(this.view.path + 'j') - 0.5) * 0.14;
-    this.#s = c.fromProgress(Math.min(0.999, Math.max(0, progress + jitter)));
     this.#laps = Math.floor(unit(this.view.path + 'laps') * 4);
-    if (this.#s >= c.marks.descentEnd - 0.01) {
-      // Already at the pub: linger a random while so the yard doesn't all leave together.
-      this.#spot = 'pub';
-      this.#beginStand(unit(this.view.path + 'linger') * 14);
-      this.#mode = 'stand';
-      this.#phase = 1;
-      this.#play('idle');
+    // Nudged so riders sharing a stage don't all arrive at the same stop together.
+    const p = Math.min(1, Math.max(0, progress + (progress >= 1 ? 0 : (unit(this.view.path + 'j') - 0.5) * 0.1)));
+    if (p < SEGMENTS.climbEnd) {
+      // Pedalling up the fire road.
+      this.#route = world.routes.pedal;
+      const [from, to] = this.#route.legRange('climb')!;
+      this.#s = from + (p / SEGMENTS.climbEnd) * (to - from) * 0.96;
+    } else if (p <= SEGMENTS.summitEnd) {
+      // At the viewpoint, having come up by lift or pedal.
+      this.#route = this.#choose(world, true);
+      this.#s = this.#route.length;
+      this.#restAt('summit', unit(this.view.path + 'linger') * 8);
+    } else if (p < 1) {
+      this.#route = this.#choose(world, false);
+      this.#s = ((p - SEGMENTS.summitEnd) / (1 - SEGMENTS.summitEnd)) * this.#route.length * 0.97;
+    } else {
+      // Already in the village: linger a random while so the yard doesn't all leave together.
+      this.#route = this.#choose(world, false);
+      this.#s = this.#route.length;
+      this.#restAt('pub', unit(this.view.path + 'linger') * 14);
     }
+  }
+
+  /** Stand about at the end of the route it is on. */
+  #restAt(spot: Spot, extra = 0): void {
+    this.#spot = spot;
+    this.#air_ = null;
+    this.slot = -1;
+    this.#beginStand(extra);
+    this.#mode = 'stand';
+    this.#phase = 1;
+    this.#play('idle');
   }
 
   #beginStand(extra = 0): void {
@@ -391,54 +446,87 @@ export class Rider {
 
   /** Dust is requested by returning a world position to puff at, or null. */
   update(dt: number, time: number, world: World): THREE.Vector3 | null {
-    const c = world.circuit;
+    const route = this.#route;
     const stage = this.view.stage;
-    const trailLeg = c.legAt(this.#s);
-    this.#leg = trailLeg;
+    const leg = route.legAt(this.#s);
+    this.#leg = leg;
     let speed = 0;
     let lift = 0;
 
     if (this.#mode === 'ride') {
-      // Riders ahead set the pace: no one rides up the back of the rider in front, so the field spreads out.
-      const room = Math.min(1, Math.max(0.3, (this.gapAhead - 5) / 9));
-      speed = SPEED[trailLeg] * COURSE * PACE[stage] * this.#pace * (this.#showOff && trailLeg === 'descent' ? 1.08 : 1) * room;
+      if (leg === 'lift') {
+        // Cabins can't slow down: wait in the station until the cabin ahead is well clear.
+        speed = this.#s < 8 && this.gapAhead < 16 ? 0 : CABIN_SPEED;
+      } else {
+        // Riders ahead set the pace: no one rides up the back of the rider in front, so the field spreads out.
+        const room = Math.min(1, Math.max(0.15, (this.gapAhead - 5) / 11));
+        speed = SPEED[leg] * COURSE * PACE[stage] * this.#pace * (this.#showOff && leg === 'jump' ? 1.08 : 1) * room;
+      }
       const prev = this.#s;
       this.#s += speed * dt;
-      let crossedPrev = prev;
-      if (this.#s >= c.length) {
-        this.#s -= c.length;
-        crossedPrev -= c.length;
-        this.#laps++;
+      if (this.#s >= route.length) {
+        this.#s = route.length;
+        this.#startRest(route.up ? 'summit' : 'pub');
+      } else {
+        this.#updateAir(prev, route);
       }
-      if (crossedPrev < c.marks.summitMid && this.#s >= c.marks.summitMid) this.#startRest('summit', c.marks.summitMid);
-      else if (crossedPrev < c.marks.descentEnd && this.#s >= c.marks.descentEnd) this.#startRest('pub', c.marks.descentEnd);
-      else this.#updateAir(prev, c, speed);
-      lift = this.#airHeight(c);
+      lift = this.#airHeight(route);
     } else {
-      this.#advanceRest(dt);
+      this.#advanceRest(dt, world);
+      lift = this.#route.lift(this.#s);
     }
 
     this.#speed = speed;
-    this.#place(c, dt, lift);
-    this.#animateBike(dt, speed, trailLeg);
+    const riding = this.#leg === 'lift' && this.#mode === 'ride';
+    this.#hangOnCabin(world, riding);
+    this.#place(dt, lift);
+    this.#animateBike(dt, riding ? 0 : speed, leg);
     this.root.updateMatrixWorld(true);
-    this.#animatePerson(dt, time);
-    return this.#dust(dt, speed, trailLeg);
+    if (!riding) this.#animatePerson(dt, time);
+    return this.#dust(dt, speed, leg);
   }
 
-  #startRest(spot: Spot, at: number): void {
-    this.#s = at;
+  /** On a lift the rider rides in a cabin (drawn here) with the bike on its rack; off it, everything is back to normal. */
+  #hangOnCabin(world: World, on: boolean): void {
+    this.#person.visible = !on;
+    if (!on) {
+      if (this.#cabin) {
+        world.scene.remove(this.#cabin);
+        this.#cabin = null;
+      }
+      this.#bike.position.set(0, 0, 0);
+      return;
+    }
+    if (!this.#cabin) {
+      this.#cabin = createCabin(LIFT_COLORS[this.#route.name as 'gondola' | 'express'] ?? 0x2f7d57);
+      world.scene.add(this.#cabin);
+    }
+    this.#cabin.position.copy(this.root.position);
+    this.#cabin.rotation.y = this.root.rotation.y;
+    // The bike hangs on the cabin's rack, in model units.
+    this.#bike.position.set(RACK.side / (MODEL_SCALE * this.view.size), RACK.y / (MODEL_SCALE * this.view.size), 0);
+  }
+
+  /** Remove what this rider put in the world besides its own group. */
+  detach(world: World): void {
+    if (this.#cabin) world.scene.remove(this.#cabin);
+    this.#cabin = null;
+  }
+
+  #startRest(spot: Spot): void {
     this.#spot = spot;
+    this.slot = -1;
     this.#air_ = null;
     this.#mode = 'dismount';
+    this.#walk = walkSeconds(this.#route.at(this.#route.length).pos, spot === 'pub' ? YARD : this.#summit.pos);
     this.#phase = 0;
     this.#beginStand();
     this.#play('walk');
   }
 
-  #advanceRest(dt: number): void {
+  #advanceRest(dt: number, world: World): void {
     if (this.#mode === 'dismount' || this.#mode === 'mount') {
-      this.#phase = Math.min(1, this.#phase + dt / DISMOUNT_SECONDS);
+      this.#phase = Math.min(1, this.#phase + dt / this.#walk);
       if (this.#phase >= 1) {
         if (this.#mode === 'dismount') {
           this.#mode = 'stand';
@@ -453,55 +541,58 @@ export class Rider {
       if (this.#timer === 0) this.#play(this.#rest_ === 'view' ? 'look_around' : 'idle');
       this.#timer -= dt;
       if (this.#timer <= 0) {
+        // Off again: down from the viewpoint, up from the village. The new route starts where this one ends.
+        const goingUp = this.#spot === 'pub';
+        if (goingUp) this.#laps++;
+        this.#route = this.#choose(world, goingUp);
+        this.#s = 0;
         this.#mode = 'mount';
+        this.#walk = walkSeconds(goingUp ? YARD : this.#summit.pos, this.#route.at(0).pos);
         this.#phase = 0;
         this.#play('walk');
       }
     }
   }
 
-  /** Start an air time when passing a kicker's lip. Everyone gets a hop; the newest repos get tricks. */
-  #updateAir(prev: number, c: World['circuit'], speed: number): void {
+  /** Start an air time when passing a jump's lip. Everyone gets a hop; the newest repos get tricks. */
+  #updateAir(prev: number, route: Route): void {
     if (this.#air_) {
-      if (this.#s >= this.#air_.lip + this.#air_.len) this.#air_ = null;
+      if (this.#s >= this.#air_.lip + JUMP.gap) this.#air_ = null;
       return;
     }
-    for (const [k, lip] of c.marks.kickers.entries()) {
+    for (const [k, lip] of route.jumps.entries()) {
       if (prev < lip && this.#s >= lip) {
         const trick: Trick = this.#showOff ? TRICKS[(this.#laps + k + Math.floor(this.#seed * 3)) % TRICKS.length]! : 'hop';
-        this.#air_ = { lip, len: speed * AIR_SECONDS, trick };
+        this.#air_ = { lip, trick };
       }
     }
   }
 
   #airProgress(): number {
-    return this.#air_ ? Math.min(1, Math.max(0, (this.#s - this.#air_.lip) / this.#air_.len)) : 0;
+    return this.#air_ ? Math.min(1, Math.max(0, (this.#s - this.#air_.lip) / JUMP.gap)) : 0;
   }
 
-  /** Height above the ground from the kicker ramp and the arc of a jump. */
-  #airHeight(c: World['circuit']): number {
-    if (!this.#air_) return c.rampLift(this.#s);
+  /** Height above the ground from the ramp, the arc of a jump, the landing mound, or a cabin's cable. */
+  #airHeight(route: Route): number {
+    if (!this.#air_) return route.lift(this.#s);
     const t = this.#airProgress();
-    const peak = this.#air_.trick === 'hop' ? 0.8 : 3.8;
-    return RAMP.height * (1 - t) + 4 * peak * t * (1 - t);
+    const peak = this.#air_.trick === 'hop' ? 1.1 : 3.8;
+    return JUMP.ramp.height * (1 - t) + LANDING_HEIGHT * t + 4 * peak * t * (1 - t);
   }
 
-  #place(c: World['circuit'], dt: number, lift: number): void {
-    const { pos, dir } = c.at(this.#s);
-    const normalX = -dir.z;
-    const normalZ = dir.x;
+  #place(dt: number, lift: number): void {
+    const route = this.#route;
+    const { pos, dir } = route.at(this.#s);
     const resting = this.#mode !== 'ride';
     let yaw = -Math.atan2(dir.z, dir.x);
-    let lane = this.#lane;
+    const lane = resting || this.#leg === 'lift' ? 0 : this.#lane;
+    pos.x += -dir.z * lane;
+    pos.z += dir.x * lane;
 
-    if (resting && this.#spot === 'summit') lane = this.#summitSpot;
-    pos.x += normalX * lane;
-    pos.z += normalZ * lane;
-
-    if (resting && this.#spot === 'pub') {
-      yaw = 0; // facing the pub
-      const slot = yardSlot(this.yardIndex);
-      // Ride into the yard on the way in, roll back to the door on the way out.
+    if (resting) {
+      // Walk the bike to its slot on the way in, and back to the start of the next route on the way out.
+      const slot = this.#spot === 'pub' ? yardSlot(Math.max(0, this.slot)) : summitSlot(Math.max(0, this.slot), this.#summit.pos, this.#summit.dir);
+      if (this.#spot === 'pub') yaw = 0; // facing the pub
       const f = this.#mode === 'dismount' ? smooth(0, 1, this.#phase) : this.#mode === 'mount' ? 1 - smooth(0, 1, this.#phase) : 1;
       pos.x += (slot.x - pos.x) * f;
       pos.z += (slot.z - pos.z) * f;
@@ -514,17 +605,22 @@ export class Rider {
       this.#placed = true;
       this.#yaw = yaw;
     }
+    const before = this.#yaw;
     this.#yaw += shortest(this.#yaw, yaw) * Math.min(1, dt * 6);
     this.root.rotation.y = this.#yaw;
 
-    // Pitch with the slope; in the air keep the last attitude.
+    // Pitch with the slope and the ramp under it; in the air keep the last attitude.
     if (!this.#air_) {
-      const ahead = c.at(this.#s + 1).pos;
-      const behind = c.at(this.#s - 1).pos;
-      const slope = Math.atan2(groundTop(ahead.x, ahead.z) - groundTop(behind.x, behind.z), 2);
-      this.#pitch += (slope - this.#pitch) * Math.min(1, dt * 8);
+      const ahead = route.at(this.#s + 1);
+      const behind = route.at(this.#s - 1);
+      const rise = groundTop(ahead.pos.x, ahead.pos.z) + route.lift(this.#s + 1) - (groundTop(behind.pos.x, behind.pos.z) + route.lift(this.#s - 1));
+      this.#pitch += (Math.atan2(rise, 2) - this.#pitch) * Math.min(1, dt * 8);
     }
     this.root.rotation.z = resting ? 0 : this.#pitch;
+    // Lean into the turn.
+    const turn = dt > 0 ? shortest(before, this.#yaw) / dt : 0;
+    this.#lean += ((resting || this.#air_ || this.#leg === 'lift' ? 0 : Math.max(-0.4, Math.min(0.4, -turn * 0.07))) - this.#lean) * Math.min(1, dt * 6);
+    this.root.rotation.x = this.#lean;
 
     // Jump attitude: pivot about the rider's middle.
     const t = this.#airProgress();
@@ -551,13 +647,14 @@ export class Rider {
   }
 
   #animateBike(dt: number, speed: number, leg: Leg): void {
-    const radius = 0.37 * MODEL_SCALE * this.view.size;
+    const radius = this.#wheelRadius * MODEL_SCALE * this.view.size;
     this.#spin += (speed * dt) / radius;
     for (const w of this.#wheelNodes.rear) w.rotation.x = this.#spin;
     for (const w of this.#wheelNodes.front) w.rotation.x = this.#spin;
-    const climbing = this.#mode === 'ride' && leg === 'climb';
-    if (climbing) this.#pedal += dt * 6;
-    this.#cranks.rotation.x = climbing || this.#mode !== 'ride' ? this.#pedal : 0;
+    // Pedal on the flat and uphill; coast down the steeps with the cranks level.
+    const pedalling = this.#mode === 'ride' && (leg === 'climb' || leg === 'return' || (leg === 'flow' && this.#pitch > -0.1));
+    if (pedalling) this.#pedal += (speed / radius / 1.2) * dt;
+    this.#cranks.rotation.x = pedalling || this.#mode !== 'ride' ? this.#pedal : 0;
     this.#pedals[0].rotation.x = -this.#cranks.rotation.x;
     this.#pedals[1].rotation.x = -this.#cranks.rotation.x;
   }
@@ -578,7 +675,7 @@ export class Rider {
   #poseOnBike(time: number): void {
     this.#mug.visible = false;
     for (const [bone, q] of this.#rest) bone.quaternion.copy(q);
-    const standing = this.#leg === 'descent';
+    const standing = this.#leg === 'jump' || (this.#leg === 'flow' && this.#pitch < -0.12);
     const pose = standing ? POSES.standing : POSES.seated;
     const bob = standing ? Math.sin(time * 6 + this.#seed) * 0.025 : 0;
     const hips = this.#b('hips');
@@ -666,7 +763,7 @@ export class Rider {
 
   #dust(dt: number, speed: number, leg: Leg): THREE.Vector3 | null {
     this.#dustClock -= dt;
-    if (this.#dustClock > 0 || this.#mode !== 'ride' || speed < 4 || this.#air_ || leg === 'return') return null;
+    if (this.#dustClock > 0 || this.#mode !== 'ride' || speed < 4 || this.#air_ || (leg !== 'flow' && leg !== 'jump')) return null;
     this.#dustClock = 0.07;
     const fwd = this.#model.getWorldDirection(new THREE.Vector3());
     return this.root.position.clone().addScaledVector(fwd, -1.6).setY(this.root.position.y + 0.15);

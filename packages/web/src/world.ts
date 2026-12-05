@@ -2,200 +2,12 @@ import * as THREE from 'three';
 import { CSS2DObject } from 'three/addons/renderers/CSS2DRenderer.js';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { instance, prepareFoliage, type Spot } from './scenery.ts';
+import { buildCourse, LIFT_COLORS, type Course, type Route, type RouteName } from './course.ts';
+import { buildDirt } from './dirt.ts';
+import { Lift } from './lift.ts';
+import { atPub, COURSE, GROUND, groundTop, HALF_X, HALF_Z, PEAK, rng, smooth, TRAILHEAD, vnoise, YARD } from './terrain.ts';
 
 type Prop = (name: string) => THREE.Object3D;
-
-/** How much bigger the course is than the first layout: terrain, trail, rider speeds and camera views all scale with it. */
-export const COURSE = 1.8;
-/** World extent: x in [-HALF_X, HALF_X], z in [-HALF_Z, HALF_Z]. Far beyond the trails, fog and distance hide the edge. */
-const HALF_X = 60 * COURSE;
-const HALF_Z = 40 * COURSE;
-const GROUND = 0.3;
-/** Summit height above the valley floor: a big face, steeper than it is wide. */
-const PEAK = 10.5 * 1.45;
-
-const v3 = (x: number, z: number) => new THREE.Vector3(x * COURSE, 0, z * COURSE);
-/** The pub door and the end of the descent, where riders gather; the yard, the inn and its props are placed relative to it. */
-const DESCENT_END = v3(24.5, 9);
-const YARD = { x: DESCENT_END.x - 2, z: DESCENT_END.z };
-const TRAILHEAD = { x: -29 * COURSE, z: 11.5 * COURSE };
-
-/** Slot in the pub yard where a rider parks to rest: a 5x8 grid beside the end of the descent. */
-export function yardSlot(i: number): THREE.Vector3 {
-  const col = i % 5;
-  const row = Math.floor(i / 5) % 8;
-  return new THREE.Vector3(DESCENT_END.x + 2.5 - col * 2.4, 0, DESCENT_END.z - 7 + row * 2.2);
-}
-
-/** A point in the pub's own layout (the original coordinates, with the descent's end at 24.5, 9) moved to where the pub now stands. */
-const atPub = (x: number, z: number) => ({ x: DESCENT_END.x + x - 24.5, z: DESCENT_END.z + z - 9 });
-
-const cellNoise = (ix: number, iz: number): number => {
-  const s = Math.sin(ix * 127.1 + iz * 311.7) * 43758.5453;
-  return s - Math.floor(s);
-};
-
-/** Smooth value noise in [0, 1]. */
-function vnoise(x: number, z: number): number {
-  const xi = Math.floor(x);
-  const zi = Math.floor(z);
-  const xf = x - xi;
-  const zf = z - zi;
-  const u = xf * xf * (3 - 2 * xf);
-  const v = zf * zf * (3 - 2 * zf);
-  const a = cellNoise(xi, zi);
-  const b = cellNoise(xi + 1, zi);
-  const c = cellNoise(xi, zi + 1);
-  const d = cellNoise(xi + 1, zi + 1);
-  return a + (b - a) * u + (c - a) * v + (a - b - c + d) * u * v;
-}
-
-const smooth = (a: number, b: number, x: number): number => {
-  const t = Math.min(1, Math.max(0, (x - a) / (b - a)));
-  return t * t * (3 - 2 * t);
-};
-
-/** Mulberry32, so scenery lands in the same places every load. */
-function rng(seed: number): () => number {
-  return () => {
-    seed = (seed + 0x6d2b79f5) | 0;
-    let t = Math.imul(seed ^ (seed >>> 15), 1 | seed);
-    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-  };
-}
-
-/** Smooth terrain height at world (x, z): a plateaued mountain with rolling ground, flattened at the trailhead and the pub yard. */
-export function groundTop(x: number, z: number): number {
-  // The hill's shape is the original one, stretched.
-  const u = x / COURSE;
-  const w = z / COURSE;
-  const body = Math.exp(-((u / 15) ** 2)) * Math.exp(-(((w + 1) / 13) ** 2));
-  const shape = Math.tanh(1.7 * body);
-  const rough = vnoise(u * 0.18, w * 0.18) * 0.6 + vnoise(u * 0.4, w * 0.4) * 0.3 + vnoise(u * 0.9, w * 0.9) * 0.1 - 0.5;
-  const amp = 0.35 + 2.2 * smooth(0.05, 0.35, body) * (1 - smooth(0.75, 1, body));
-  let h = GROUND + PEAK * shape + rough * amp * 1.4;
-  h = Math.max(GROUND * 0.5, h);
-  const yard = 1 - smooth(5, 9.5, Math.hypot(x - YARD.x, z - YARD.z));
-  const head = 1 - smooth(2.5, 6, Math.hypot(x - TRAILHEAD.x, z - TRAILHEAD.z));
-  return h + (GROUND - h) * Math.max(yard, head);
-}
-
-const CLIMB = [v3(-29, 11.5), v3(-22, 10.8), v3(-16, 6.5), v3(-22, 3.6), v3(-16, -0.7), v3(-9.4, 2.2), v3(-6.5, -2.2), v3(-4.3, 0)];
-const SUMMIT = [v3(-4.3, 0), v3(-0.7, -2.9), v3(3.6, -0.7), v3(5, 1.4)];
-const DESCENT = [v3(5, 1.4), v3(8.6, 5.8), v3(12.2, 1.4), v3(15.8, -2.9), v3(18.7, 2.2), v3(21.6, 5.8), v3(24.5, 9)];
-
-// Back to the trailhead along the valley floor, so the trail is a closed loop.
-const RETURN = [v3(24.5, 9), v3(26, 14), v3(19, 18.5), v3(5, 20), v3(-11, 19), v3(-23, 16.5), v3(-29, 11.5)];
-
-/** A dirt kicker on the descent, in world units. */
-export const RAMP = { len: 6, height: 1.2, width: 3.4 } as const;
-/** How sharply the ramp kicks up towards the lip: 1 is a straight wedge. */
-const RAMP_CURVE = 1.8;
-
-export interface TrailPoint {
-  pos: THREE.Vector3;
-  /** Unit tangent in the direction of travel. */
-  dir: THREE.Vector3;
-}
-
-export type Leg = 'climb' | 'summit' | 'descent' | 'return';
-
-/**
- * The whole loop as one path measured in world units: fire road up, the viewpoint,
- * the singletrack down, then the valley road back. `s` is distance along it and wraps.
- */
-export class Circuit {
-  readonly length: number;
-  readonly marks: {
-    /** Where riders stop to look at the view. */
-    summitMid: number;
-    descentStart: number;
-    /** The pub door: the end of the descent and the start of the road back. */
-    descentEnd: number;
-    /** Lip of each kicker, in order of travel. */
-    kickers: number[];
-  };
-  readonly #pts: THREE.Vector3[] = [];
-  readonly #cum: number[] = [];
-  readonly #legs: Leg[] = [];
-
-  constructor(legs: { kind: Leg; pts: THREE.Vector3[] }[]) {
-    let total = 0;
-    const boundary: Partial<Record<Leg, number>> = {};
-    for (const [i, leg] of legs.entries()) {
-      // The first point of each leg repeats the last of the previous one.
-      for (const p of i === 0 ? leg.pts : leg.pts.slice(1)) {
-        const prev = this.#pts[this.#pts.length - 1];
-        if (prev) total += Math.hypot(p.x - prev.x, p.z - prev.z);
-        this.#pts.push(p);
-        this.#cum.push(total);
-        this.#legs.push(leg.kind);
-      }
-      boundary[leg.kind] = total;
-    }
-    this.length = total;
-    const climbEnd = boundary.climb!;
-    const summitEnd = boundary.summit!;
-    const descentEnd = boundary.descent!;
-    const descentLen = descentEnd - summitEnd;
-    this.marks = {
-      summitMid: (climbEnd + summitEnd) / 2,
-      descentStart: summitEnd,
-      descentEnd,
-      kickers: [0.3, 0.55, 0.8].map((f) => summitEnd + descentLen * f),
-    };
-  }
-
-  points(): readonly THREE.Vector3[] {
-    return this.#pts;
-  }
-
-  /** Data progress (0 climbing at the trailhead .. 1 at the pub) to a distance on the loop. */
-  fromProgress(p: number): number {
-    return Math.min(1, Math.max(0, p)) * this.marks.descentEnd;
-  }
-
-  #index(s: number): number {
-    let lo = 0;
-    let hi = this.#cum.length - 1;
-    while (lo < hi) {
-      const mid = (lo + hi + 1) >> 1;
-      if (this.#cum[mid]! <= s) lo = mid;
-      else hi = mid - 1;
-    }
-    return Math.min(lo, this.#cum.length - 2);
-  }
-
-  /** Position and heading at distance `s`; wraps around the loop. Allocates. */
-  at(s: number): TrailPoint {
-    const t = ((s % this.length) + this.length) % this.length;
-    const i = this.#index(t);
-    const a = this.#pts[i]!;
-    const b = this.#pts[i + 1]!;
-    const f = (t - this.#cum[i]!) / Math.max(1e-6, this.#cum[i + 1]! - this.#cum[i]!);
-    return { pos: a.clone().lerp(b, f), dir: b.clone().sub(a).setY(0).normalize() };
-  }
-
-  legAt(s: number): Leg {
-    const t = ((s % this.length) + this.length) % this.length;
-    return this.#legs[this.#index(t) + 1]!;
-  }
-
-  /** Height a rider is lifted by the kickers at `s`: climbing the ramp up to the lip. */
-  rampLift(s: number): number {
-    for (const lip of this.marks.kickers) {
-      if (s <= lip && s >= lip - RAMP.len) return RAMP.height * ((s - (lip - RAMP.len)) / RAMP.len) ** RAMP_CURVE;
-    }
-    return 0;
-  }
-}
-
-function sampleCurve(ctrl: THREE.Vector3[], n: number): THREE.Vector3[] {
-  return new THREE.CatmullRomCurve3(ctrl, false, 'centripetal')
-    .getSpacedPoints(n)
-    .map((p) => new THREE.Vector3(p.x, groundTop(p.x, p.z), p.z));
-}
 
 const PALETTE = {
   grassLow: new THREE.Color(0x86c25f),
@@ -215,7 +27,9 @@ export class World {
   readonly sunDir = new THREE.Vector3(0, 1, 0);
   /** 0 at night, 1 in full daylight. */
   day = 1;
-  readonly circuit: Circuit;
+  readonly course: Course;
+  readonly routes: Record<RouteName, Route>;
+  readonly lifts: Lift[] = [];
   readonly #hemi = new THREE.HemisphereLight(0xcfe6ff, 0x4d6b3a, 1);
   readonly #sun = new THREE.DirectionalLight(0xfff1d6, 2.2);
   readonly #moon = new THREE.DirectionalLight(0x8aa6ff, 0);
@@ -252,17 +66,25 @@ export class World {
   readonly #focus = new THREE.Vector3();
   /** Where the summit flag and cairn stand: beside the trail at the viewpoint, on the ground. */
   readonly #summitMark = new THREE.Vector3();
+  /** Circles around the village, the stations, the towers and the viewpoint where no trees or rocks go. */
+  readonly #keepClear: { x: number; z: number; r: number }[] = [];
+  /** Every ride-able trail's points, for colouring the dirt and keeping scenery off it. */
+  readonly #trail: THREE.Vector3[] = [];
 
   constructor() {
-    this.circuit = new Circuit([
-      { kind: 'climb', pts: sampleCurve(CLIMB, Math.round(140 * COURSE)) },
-      { kind: 'summit', pts: sampleCurve(SUMMIT, Math.round(50 * COURSE)) },
-      { kind: 'descent', pts: sampleCurve(DESCENT, Math.round(180 * COURSE)) },
-      { kind: 'return', pts: sampleCurve(RETURN, Math.round(200 * COURSE)) },
-    ]);
-    const { pos: mid, dir: midDir } = this.circuit.at(this.circuit.marks.summitMid);
-    this.#summitMark.copy(mid).addScaledVector(new THREE.Vector3(-midDir.z, 0, midDir.x), 4.5);
+    this.course = buildCourse();
+    this.routes = this.course.routes;
+    const stop = this.course.summit;
+    const arrival = this.routes.pedal.at(this.routes.pedal.length).dir;
+    // The flag and cairn stand ahead and to one side of where riders rest.
+    this.#summitMark.copy(stop).addScaledVector(arrival, 7).addScaledVector(new THREE.Vector3(-arrival.z, 0, arrival.x), 9);
     this.#summitMark.y = groundTop(this.#summitMark.x, this.#summitMark.z);
+    this.#keepClear.push({ x: YARD.x, z: YARD.z, r: 20 }, { x: TRAILHEAD.x, z: TRAILHEAD.z, r: 6 }, { x: stop.x, z: stop.z, r: 14 });
+    for (const route of [this.routes.gondola, this.routes.express]) {
+      for (const end of [route.at(0).pos, route.at(route.length).pos]) this.#keepClear.push({ x: end.x, z: end.z, r: 9 });
+      for (const t of route.towers) this.#keepClear.push({ x: t.top.x, z: t.top.z, r: 3.5 });
+    }
+    this.#trail.push(...this.routes.pedal.points(), ...this.routes.flow.points(), ...this.routes.jump.points());
 
     this.#sun.castShadow = true;
     this.#sun.shadow.mapSize.set(2048, 2048);
@@ -281,11 +103,16 @@ export class World {
     this.#sky.renderOrder = -1;
     this.scene.add(this.#sky);
 
-    const trail = this.circuit.points();
+    const trail = this.#trail;
     this.#addTerrain(trail);
     this.#addFarGround();
+    this.scene.add(buildDirt(Object.values(this.routes)));
+    for (const name of ['gondola', 'express'] as const) {
+      const lift = new Lift(this.routes[name], { color: LIFT_COLORS[name] });
+      this.lifts.push(lift);
+      this.scene.add(lift.group);
+    }
     this.#addLandmarks();
-    this.#addKickers();
     this.#addClouds();
   }
 
@@ -338,6 +165,7 @@ export class World {
       c.position.x += dt * 0.9;
       if (c.position.x > HALF_X + 25) c.position.x = -HALF_X - 25;
     }
+    for (const lift of this.lifts) lift.update(dt);
   }
 
   #distToTrail(x: number, z: number, pts: readonly THREE.Vector3[]): number {
@@ -395,9 +223,10 @@ export class World {
   }
 
   #clear(x: number, z: number, trail: readonly THREE.Vector3[], margin: number): boolean {
-    if (Math.hypot(x - YARD.x, z - YARD.z) < 11 || Math.hypot(x - TRAILHEAD.x, z - TRAILHEAD.z) < 6) return false;
-    const pub = atPub(0, 0);
-    if (x > pub.x + 2.5 && x < pub.x + 16.5 && z > pub.z - 6 && z < pub.z + 6) return false; // the pub itself
+    for (const c of this.#keepClear) if (Math.hypot(x - c.x, z - c.z) < c.r) return false;
+    const from = atPub(27, 3);
+    const to = atPub(41, 15);
+    if (x > from.x && x < to.x && z > from.z && z < to.z) return false; // the pub itself
     return this.#distToTrail(x, z, trail) > margin;
   }
 
@@ -409,7 +238,7 @@ export class World {
       return found;
     };
     for (const root of scenery.values()) prepareFoliage(root);
-    const trail = this.circuit.points();
+    const trail = this.#trail;
     this.#addForest(prop, trail);
     this.#addGroundCover(prop, trail);
     this.#addRocks(prop, trail);
@@ -541,25 +370,6 @@ export class World {
     this.#label('PUB', new THREE.Vector3(sign.x, 7.8, sign.z));
   }
 
-  /** Dirt wedges on the descent: everyone rolls over them, the newest repos send them. */
-  #addKickers(): void {
-    const dirt = new THREE.MeshStandardMaterial({ color: 0xa06a3e, roughness: 1 });
-    // A kicker's face is flat at the bottom and kicks up at the lip.
-    const profile = [new THREE.Vector2(-RAMP.len / 2, 0)];
-    for (let i = 1; i <= 12; i++) profile.push(new THREE.Vector2(-RAMP.len / 2 + (RAMP.len * i) / 12, RAMP.height * (i / 12) ** RAMP_CURVE));
-    profile.push(new THREE.Vector2(RAMP.len / 2, 0));
-    const shape = new THREE.Shape(profile);
-    const geo = new THREE.ExtrudeGeometry(shape, { depth: RAMP.width, bevelEnabled: false }).translate(0, 0, -RAMP.width / 2);
-    for (const lip of this.circuit.marks.kickers) {
-      const { pos, dir } = this.circuit.at(lip - RAMP.len / 2);
-      const ramp = new THREE.Mesh(geo, dirt);
-      ramp.position.set(pos.x, groundTop(pos.x, pos.z) - 0.02, pos.z);
-      ramp.rotation.y = -Math.atan2(dir.z, dir.x);
-      ramp.castShadow = true;
-      ramp.receiveShadow = true;
-      this.scene.add(ramp);
-    }
-  }
 
   #addLandmarks(): void {
     const mark = this.#summitMark;
@@ -567,6 +377,15 @@ export class World {
     this.#solid(new THREE.CylinderGeometry(0.04, 0.04, 3.4, 6), 0xdddddd, [mark.x, mark.y + 2.2, mark.z]);
     this.#solid(new THREE.BoxGeometry(1.1, 0.7, 0.04), 0xd23b3b, [mark.x + 0.55, mark.y + 3.4, mark.z]);
     this.#label('SUMMIT', new THREE.Vector3(mark.x, mark.y + 5.4, mark.z));
+    // Trail signs at the top: the flow trail is green, the jump line a black diamond.
+    const { dir } = this.routes.pedal.at(this.routes.pedal.length);
+    for (const [k, text, color] of [[0, 'FLOW', 0x2f9e44], [1, 'A-LINE', 0x1b1b1b]] as const) {
+      const p = this.course.summit.clone().addScaledVector(dir, 5).addScaledVector(new THREE.Vector3(-dir.z, 0, dir.x), 5 + k * 2.4);
+      const y = groundTop(p.x, p.z);
+      this.#solid(new THREE.CylinderGeometry(0.07, 0.09, 2, 6), 0x5a3d22, [p.x, y + 1, p.z]);
+      this.#solid(new RoundedBoxGeometry(1.1, 0.9, 0.12, 2, 0.03), color, [p.x, y + 2.3, p.z]);
+      this.#label(text, new THREE.Vector3(p.x, y + 3.6, p.z));
+    }
     // Trailhead post with a board.
     const th = groundTop(TRAILHEAD.x - 3, TRAILHEAD.z + 2);
     this.#solid(new THREE.CylinderGeometry(0.1, 0.12, 2.2, 6), 0x5a3d22, [TRAILHEAD.x - 3, th + 1.1, TRAILHEAD.z + 2]);

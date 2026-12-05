@@ -6,14 +6,14 @@
 
 **[Live demo](https://squarepegg.github.io/trailhead/)**: the real public GitHub repos of `squarepegg`, refreshed every 5 minutes. Add `?user=<github-name>` to see someone else's. Click a rider to open its repo; drag to orbit, scroll to zoom.
 
-Your projects as mountain bikers on a low-poly hill. Instead of a Kanban board, every repo is a rider who laps the same loop:
-fire road up, a stop at the summit viewpoint, singletrack down over three big kickers, the pub, and the valley road back. The course is a big Rampage-style hill, and riders hold a gap to the rider ahead so the field spreads out along it.
+Your projects as mountain bikers on a low-poly hill. Instead of a Kanban board, every repo is a rider in a Whistler-style bike park:
+up by pedalling the fire road or by one of two gondolas, a stop at the summit viewpoint, then down either the gentle flow trail (berms, small rolls) or the jump line (three dirt jumps with ramp, gap and landing). The pub is at the bottom. Riders hold a gap to the rider ahead on the same trail, and park on a grid so they never overlap.
 What a rider *does* on the loop tells you its state:
 
-- **Newest repos** (under 10 days old) send the big stuff off the kickers: spins, tabletops, backflips, whips. They ride downhill rigs with a triple-crown fork and a race number plate. Everyone else just pops over them, on a trail or enduro full-suspension.
+- **Newest repos** (under 10 days old) take the jump line and send the big stuff off the jumps: spins, tabletops, backflips, whips. They ride downhill rigs with a triple-crown fork and a race number plate. Everyone else mostly rides the flow trail (or pops over the jumps) on trail, enduro, hardtail, e-bike or BMX bikes.
 - **Busy repos** (the summit) have earned it: at the pub they park the bike and stand there with a beer before starting the next lap. Everyone else only stops for a breather.
 - **Dormant repos** ride slower, and busy ones faster.
-- A rider starts the page where its data puts it on the loop (new at the bottom of the climb, idle ones at the pub), then keeps going.
+- A rider starts the page where its data puts it in the park (new ones climbing, idle ones at the pub), then keeps going.
 
 ## Run
 
@@ -25,7 +25,7 @@ pnpm dev    # starts SpacetimeDB (if not running), publishes the module, then th
 Ctrl-C stops everything `pnpm dev` started. `pnpm stdb:start` / `pnpm stdb:publish` run those steps on their own.
 
 Open the web URL. (`?demo` is also the fallback when the database isn't running),
-`?hour=21` forces the time of day. Click a rider to open its repo on GitHub (riders for repos without a remote don't click); hover a dot for its name. `?demo` shows simulated projects, `?cam=summit|descent|climb|pub` jumps to a close-up, and `?follow=<repo>` tracks one rider (add `&start=0.6` to drop it mid-loop).
+`?hour=21` forces the time of day. Click a rider to open its repo on GitHub (riders for repos without a remote don't click); hover a dot for its name. `?demo` shows simulated projects, `?cam=summit|descent|lift|climb|pub` jumps to a close-up, and `?follow=<repo>` tracks one rider (add `&start=0.6` to drop it mid-route).
 
 **Ride cam.** Press `R` (or open `?ride` / `?ride=<repo>`) to ride along as one repo, Red Bull Rampage style:
 a helmet cam down the descent, a chase cam elsewhere, a drone shot from above the trees when the rider throws a trick, and a slow orbit when they park.
@@ -65,7 +65,7 @@ flowchart LR
 - `packages/server`: the SpacetimeDB TypeScript module (`project`, `activity_bucket`, reducers, a one-minute scheduler) and tests.
 - `packages/bindings`: generated client bindings. After changing the module, run `pnpm stdb:publish && pnpm stdb:generate`.
 - `packages/collector`: Node (native TS) scanner and uplink.
-- `packages/web`: Vite + three.js: smooth terrain, the lap circuit, glTF bike and rider posed with inverse kinematics, shadows, bloom and a tilt-shift pass.
+- `packages/web`: Vite + three.js: smooth terrain, routes (pedal climb, two gondolas, flow trail, jump line), dirt jumps and berms, glTF bike and rider posed with inverse kinematics, shadows, bloom and a tilt-shift pass.
 
 `pnpm typecheck`, `pnpm test`, `pnpm build`.
 
