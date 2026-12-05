@@ -1,0 +1,123 @@
+import * as THREE from 'three';
+import { CSS2DRenderer } from 'three/addons/renderers/CSS2DRenderer.js';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
+import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
+import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
+import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
+import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
+import type { World } from './world.ts';
+
+/** Named viewpoints: the default overview plus close-ups, also handy for screenshots (`?cam=summit`). */
+const VIEWS: Record<string, { at: [number, number, number]; from: [number, number, number] }> = {
+  overview: { at: [3, 3, 3], from: [20, 40, 68] },
+  summit: { at: [0, 10.8, 0], from: [7, 14, 11] },
+  descent: { at: [16, 2.5, -2], from: [25, 7, 7] },
+  climb: { at: [-20, 3, 6], from: [-12, 8, 18] },
+  pub: { at: [26, 1, 9], from: [14, 7, 18] },
+};
+
+/** Gaussian blur along one axis, strongest at the top and bottom of the frame: the miniature-diorama look. */
+const TiltShift = {
+  uniforms: {
+    tDiffuse: { value: null as THREE.Texture | null },
+    direction: { value: new THREE.Vector2(1, 0) },
+    resolution: { value: new THREE.Vector2(1, 1) },
+    focus: { value: 0.52 },
+    amount: { value: 2.4 },
+  },
+  vertexShader: /* glsl */ `varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
+  fragmentShader: /* glsl */ `
+    uniform sampler2D tDiffuse; uniform vec2 direction; uniform vec2 resolution; uniform float focus; uniform float amount;
+    varying vec2 vUv;
+    void main() {
+      float blur = smoothstep(0.16, 0.55, abs(vUv.y - focus)) * amount;
+      vec2 step = direction * blur / resolution;
+      vec4 sum = texture2D(tDiffuse, vUv) * 0.2270270270;
+      sum += (texture2D(tDiffuse, vUv + step * 1.3846153846) + texture2D(tDiffuse, vUv - step * 1.3846153846)) * 0.3162162162;
+      sum += (texture2D(tDiffuse, vUv + step * 3.2307692308) + texture2D(tDiffuse, vUv - step * 3.2307692308)) * 0.0702702703;
+      gl_FragColor = sum;
+    }`,
+};
+
+/** Tilt-shift fades out as the camera closes in, so close-ups stay sharp. */
+function smoothDistance(d: number): number {
+  const t = Math.min(1, Math.max(0, (d - 18) / 50));
+  return t * t * (3 - 2 * t);
+}
+
+export interface Stage {
+  readonly camera: THREE.PerspectiveCamera;
+  readonly labels: CSS2DRenderer;
+  render(dt: number): void;
+}
+
+export function createStage(app: HTMLElement, world: World, params: URLSearchParams): Stage {
+  const renderer = new THREE.WebGLRenderer({ antialias: false, powerPreference: 'high-performance' });
+  renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+  renderer.shadowMap.enabled = true;
+  renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+  renderer.toneMapping = THREE.ACESFilmicToneMapping;
+  app.append(renderer.domElement);
+
+  const labels = new CSS2DRenderer();
+  labels.domElement.id = 'labels';
+  app.append(labels.domElement);
+
+  const camera = new THREE.PerspectiveCamera(32, 1, 1, 1500);
+  const view = VIEWS[params.get('cam') ?? 'overview'] ?? VIEWS.overview!;
+  camera.position.set(...view.from);
+  const controls = new OrbitControls(camera, renderer.domElement);
+  controls.target.set(...view.at);
+  controls.enableDamping = true;
+  controls.dampingFactor = 0.07;
+  controls.minDistance = 6;
+  controls.maxDistance = 120;
+  controls.maxPolarAngle = Math.PI * 0.47; // never under the ground
+  controls.update();
+
+  // Post: MSAA scene, soft bloom (lit windows at night), tilt-shift, then tone mapping.
+  const target = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, samples: 4 });
+  const composer = new EffectComposer(renderer, target);
+  composer.addPass(new RenderPass(world.scene, camera));
+  const bloom = new UnrealBloomPass(new THREE.Vector2(1, 1), 0.35, 0.6, 0.92);
+  composer.addPass(bloom);
+  const tiltX = new ShaderPass(TiltShift);
+  const tiltY = new ShaderPass(TiltShift);
+  tiltY.uniforms.direction!.value.set(0, 1);
+  composer.addPass(tiltX);
+  composer.addPass(tiltY);
+  composer.addPass(new OutputPass());
+
+  function resize(): void {
+    const w = innerWidth;
+    const h = innerHeight;
+    renderer.setSize(w, h);
+    composer.setPixelRatio(renderer.getPixelRatio());
+    composer.setSize(w, h);
+    labels.setSize(w, h);
+    camera.aspect = w / h;
+    camera.updateProjectionMatrix();
+    for (const pass of [tiltX, tiltY]) pass.uniforms.resolution!.value.set(w * renderer.getPixelRatio(), h * renderer.getPixelRatio());
+  }
+  addEventListener('resize', resize);
+  resize();
+
+  const fog = new THREE.Fog(0xffffff, 130, 460);
+  world.scene.fog = fog;
+
+  return {
+    camera,
+    labels,
+    render() {
+      controls.update();
+      fog.color.copy(world.horizon);
+      renderer.toneMappingExposure = 0.95
+      const blur = 2.4 * smoothDistance(camera.position.distanceTo(controls.target));
+      tiltX.uniforms.amount!.value = blur;
+      tiltY.uniforms.amount!.value = blur;
+      composer.render();
+      labels.render(world.scene, camera);
+    },
+  };
+}

@@ -1,7 +1,7 @@
 :root { --pixel: 3px; font-family: ui-monospace, 'SF Mono', Menlo, monospace; }
 html, body { margin: 0; height: 100%; overflow: hidden; background: #87ceeb; }
 #app { position: fixed; inset: 0; }
-#app canvas { position: absolute; inset: 0; width: 100%; height: 100%; image-rendering: pixelated; }
+#app canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
 #labels { position: absolute; inset: 0; pointer-events: none; }
 
 .rider {

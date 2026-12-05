@@ -1,76 +1,66 @@
 import * as THREE from 'three';
-import { CSS2DRenderer } from 'three/addons/renderers/CSS2DRenderer.js';
-import { buildViews, type ProjectInput, type ProjectView, type Stage } from '@viz/core';
+import { buildViews, type ProjectInput, type ProjectView, type Stage as StageName } from '@viz/core';
 import { Demo } from './demo.ts';
 import { fetchGithubProjects } from './github.ts';
 import { connectLive } from './live.ts';
 import { Rider } from './rider.ts';
+import { createStage } from './stage.ts';
 import { World } from './world.ts';
 
 /** The GitHub Pages build has no database; it shows a GitHub user's public repos instead. */
 const HOSTED = import.meta.env.VITE_DEMO === '1';
 
-/** Each rendered pixel is PIXEL screen pixels; this is most of the voxel look. */
-const PIXEL = 3;
-
 const params = new URLSearchParams(location.search);
 const app = document.getElementById('app')!;
 const hud = document.getElementById('hud')!;
 
-const renderer = new THREE.WebGLRenderer({ antialias: false });
-renderer.setPixelRatio(1);
-app.append(renderer.domElement);
-const labels = new CSS2DRenderer();
-labels.domElement.id = 'labels';
-app.append(labels.domElement);
-
 const world = new World();
-const camera = new THREE.OrthographicCamera(-1, 1, 1, -1, -300, 600);
-// ?zoom=3&look=x,y,z for close-ups.
-const [lx = 2, ly = 6, lz = 4] = (params.get('look') ?? '').split(',').map(Number).filter(Number.isFinite);
-const zoom = Number(params.get('zoom') ?? 1) || 1;
-const target = new THREE.Vector3(lx, ly, lz);
-camera.position.copy(target).add(new THREE.Vector3(16, 44, 56));
-camera.lookAt(target);
-
-function resize(): void {
-  const w = innerWidth;
-  const h = innerHeight;
-  renderer.setSize(Math.ceil(w / PIXEL), Math.ceil(h / PIXEL), false);
-  labels.setSize(w, h);
-  const aspect = w / h;
-  const viewHeight = Math.max(62, 104 / aspect) / zoom;
-  camera.left = (-viewHeight * aspect) / 2;
-  camera.right = (viewHeight * aspect) / 2;
-  camera.top = viewHeight / 2;
-  camera.bottom = -viewHeight / 2;
-  camera.updateProjectionMatrix();
-}
-addEventListener('resize', resize);
-resize();
+const stage = createStage(app, world, params);
 
 // --- dust ---------------------------------------------------------------
-const DUST = 240;
+const DUST = 320;
 const dustPos = new Float32Array(DUST * 3).fill(-1000);
+const dustColor = new Float32Array(DUST * 4);
 const dustAge = new Float32Array(DUST).fill(Infinity);
 const dustGeo = new THREE.BufferGeometry();
 dustGeo.setAttribute('position', new THREE.BufferAttribute(dustPos, 3));
-const dust = new THREE.Points(dustGeo, new THREE.PointsMaterial({ color: 0xd9c39a, size: 2, sizeAttenuation: false }));
+dustGeo.setAttribute('color', new THREE.BufferAttribute(dustColor, 4));
+const puffTexture = (() => {
+  const c = document.createElement('canvas');
+  c.width = c.height = 64;
+  const g = c.getContext('2d')!;
+  const grad = g.createRadialGradient(32, 32, 0, 32, 32, 32);
+  grad.addColorStop(0, 'rgba(255,255,255,1)');
+  grad.addColorStop(1, 'rgba(255,255,255,0)');
+  g.fillStyle = grad;
+  g.fillRect(0, 0, 64, 64);
+  return new THREE.CanvasTexture(c);
+})();
+const dust = new THREE.Points(
+  dustGeo,
+  new THREE.PointsMaterial({ map: puffTexture, size: 0.9, vertexColors: true, transparent: true, depthWrite: false }),
+);
 dust.frustumCulled = false;
 world.scene.add(dust);
 let dustNext = 0;
 function puff(at: THREE.Vector3): void {
   const i = dustNext++ % DUST;
-  dustPos.set([at.x, at.y, at.z], i * 3);
+  dustPos.set([at.x + (Math.random() - 0.5) * 0.3, at.y, at.z + (Math.random() - 0.5) * 0.3], i * 3);
   dustAge[i] = 0;
 }
 function stepDust(dt: number): void {
   for (let i = 0; i < DUST; i++) {
     const age = (dustAge[i] = dustAge[i]! + dt);
-    if (age > 0.7) dustPos[i * 3 + 1] = -1000;
-    else dustPos[i * 3 + 1]! += dt * 1.4;
+    const life = age / 0.9;
+    if (life >= 1) {
+      dustColor[i * 4 + 3] = 0;
+      continue;
+    }
+    dustPos[i * 3 + 1]! += dt * 0.7;
+    dustColor.set([0.78, 0.68, 0.52, 0.55 * (1 - life)], i * 4);
   }
   dustGeo.attributes.position!.needsUpdate = true;
+  dustGeo.attributes.color!.needsUpdate = true;
 }
 
 // --- riders -------------------------------------------------------------
@@ -104,7 +94,7 @@ function apply(views: ProjectView[]): void {
 
 let status = 'connecting…';
 function renderHud(): void {
-  const counts: Record<Stage, number> = { climb: 0, summit: 0, descent: 0, pub: 0 };
+  const counts: Record<StageName, number> = { climb: 0, summit: 0, descent: 0, pub: 0 };
   for (const r of riders.values()) counts[r.view.stage]++;
   hud.innerHTML = `<h1>TRAILHEAD</h1>
     ⛰ summit ${counts.summit}<br>🚵 climbing ${counts.climb}<br>🚴 descending ${counts.descent}<br>🍺 at the pub ${counts.pub}
@@ -166,12 +156,16 @@ else {
 // --- loop ---------------------------------------------------------------
 const clock = new THREE.Clock();
 let lastHourSet = -Infinity;
-renderer.setAnimationLoop(() => {
+const fixedHour = params.has('hour') ? Number(params.get('hour')) : null;
+frame();
+
+function frame(): void {
+  requestAnimationFrame(frame);
   const dt = Math.min(0.1, clock.getDelta());
   const now = clock.elapsedTime;
   if (now - lastHourSet > 1) {
     lastHourSet = now;
-    world.setHour(params.has('hour') ? Number(params.get('hour')) : new Date().getHours() + new Date().getMinutes() / 60);
+    world.setHour(fixedHour ?? new Date().getHours() + new Date().getMinutes() / 60);
   }
   world.update(dt);
   for (const r of riders.values()) {
@@ -179,6 +173,5 @@ renderer.setAnimationLoop(() => {
     if (at) puff(at);
   }
   stepDust(dt);
-  renderer.render(world.scene, camera);
-  labels.render(world.scene, camera);
-});
+  stage.render(dt);
+}
