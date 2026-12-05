@@ -56,9 +56,9 @@ const walkSeconds = (a: { x: number; z: number }, b: { x: number; z: number }): 
 type Mode = 'ride' | 'dismount' | 'stand' | 'mount';
 type Spot = 'summit' | 'pub';
 type Rest = 'view' | 'beer' | 'breather';
-type Trick = 'hop' | 'spin' | 'tabletop' | 'backflip' | 'whip';
+type Trick = 'hop' | 'spin' | 'tabletop' | 'backflip' | 'whip' | 'sideflip' | 'cork';
 
-const TRICKS: Trick[] = ['spin', 'tabletop', 'backflip', 'whip'];
+const TRICKS: Trick[] = ['spin', 'tabletop', 'backflip', 'whip', 'sideflip', 'cork'];
 
 /** Where the rider's hips sit relative to the bike's bottom bracket (x lateral, y up, z forward, metres). */
 const POSES = {
@@ -204,6 +204,10 @@ export class Rider {
   #spin = 0;
   #pedal = 0;
   #dustClock = 0;
+  /** The rider's legs and the bike's travel as one damped spring: positive is compressed. Landings and dips in the trail push it. */
+  #sag = 0;
+  #sagVel = 0;
+  #landing: THREE.Vector3 | null = null;
   /** Meshes with a light version for when the rider is far from the camera. */
   readonly #detail: { mesh: THREE.Mesh; near: THREE.BufferGeometry; far: THREE.BufferGeometry; tiny: boolean }[] = [];
   #far = false;
@@ -348,6 +352,18 @@ export class Rider {
   setView(view: ProjectView): void {
     this.view = view;
     this.#applyText();
+  }
+
+  /** Where this rider just landed a jump (once), for the dust it kicks up. */
+  takeLanding(): THREE.Vector3 | null {
+    const at = this.#landing;
+    this.#landing = null;
+    return at;
+  }
+
+  /** Move along the route by `metres` (a spawn adjustment), never past either end. */
+  shift(metres: number): void {
+    this.#s = Math.min(this.#route.length - 1, Math.max(0, this.#s + metres));
   }
 
   /** Call each frame with the camera's distance: far riders swap to light geometry (shared between riders on the same model). */
@@ -506,6 +522,8 @@ export class Rider {
     }
 
     this.#speed = speed;
+    this.#sagVel += (-60 * this.#sag - 9 * this.#sagVel) * dt;
+    this.#sag = Math.min(1.2, Math.max(-0.6, this.#sag + this.#sagVel * dt));
     const riding = this.#leg === 'lift' && this.#mode === 'ride';
     this.#hangOnCabin(world, riding);
     this.#place(dt, lift);
@@ -613,12 +631,19 @@ export class Rider {
   /** Start an air time when passing a jump's lip. Everyone gets a hop; the newest repos get tricks. */
   #updateAir(prev: number, route: Route): void {
     if (this.#air_) {
-      if (this.#s >= this.#air_.lip + JUMP.gap) this.#air_ = null;
+      if (this.#s >= this.#air_.lip + JUMP.gap) {
+        // Landing: the legs take it, and the dirt flies.
+        this.#sagVel += this.#air_.trick === 'hop' ? 7 : 12;
+        this.#landing = this.root.position.clone();
+        this.#air_ = null;
+      }
       return;
     }
     for (const [k, lip] of route.jumps.entries()) {
       if (prev < lip && this.#s >= lip) {
         const trick: Trick = this.#showOff ? TRICKS[(this.#laps + k + Math.floor(this.#seed * 3)) % TRICKS.length]! : 'hop';
+        // The pop off the lip: legs extend first.
+        this.#sagVel -= 5;
         this.#air_ = { lip, trick };
       }
     }
@@ -670,12 +695,15 @@ export class Rider {
       const ahead = route.at(this.#s + 1);
       const behind = route.at(this.#s - 1);
       const rise = groundTop(ahead.pos.x, ahead.pos.z) + route.lift(this.#s + 1) - (groundTop(behind.pos.x, behind.pos.z) + route.lift(this.#s - 1));
-      this.#pitch += (Math.atan2(rise, 2) - this.#pitch) * Math.min(1, dt * 8);
+      const pitch = this.#pitch + (Math.atan2(rise, 2) - this.#pitch) * Math.min(1, dt * 8);
+      // Rolling from a steep into a flat (the pitch rising) squashes the suspension; the opposite lets it out.
+      this.#sagVel += (pitch - this.#pitch) * 40;
+      this.#pitch = pitch;
     }
     this.root.rotation.z = resting ? 0 : this.#pitch;
     // Lean into the turn.
     const turn = dt > 0 ? shortest(before, this.#yaw) / dt : 0;
-    this.#lean += ((resting || this.#air_ || this.#leg === 'lift' ? 0 : Math.max(-0.4, Math.min(0.4, -turn * 0.07))) - this.#lean) * Math.min(1, dt * 6);
+    this.#lean += ((resting || this.#air_ || this.#leg === 'lift' ? 0 : Math.max(-0.4, Math.min(0.4, -turn * 0.07 * Math.min(1, this.#speed / 3)))) - this.#lean) * Math.min(1, dt * 6);
     this.root.rotation.x = this.#lean;
 
     // Jump attitude: pivot about the rider's middle.
@@ -692,6 +720,11 @@ export class Rider {
       this.#air.rotation.y = 0.5 * Math.sin(PI * t);
       this.#bike.rotation.z = 1.0 * Math.sin(PI * t);
     } else if (trick === 'tabletop') this.#bike.rotation.z = 1.35 * Math.sin(PI * Math.min(1, t * 1.05)) ** 0.7;
+    else if (trick === 'sideflip') this.#air.rotation.x = PI * 2 * ease;
+    else if (trick === 'cork') {
+      this.#air.rotation.y = PI * 2 * ease;
+      this.#air.rotation.x = 0.7 * Math.sin(PI * t);
+    }
 
     // Parked: the bike leans over and the rider stands beside it.
     const park = this.#mode === 'stand' ? 1 : this.#mode === 'dismount' ? smooth(0, 1, this.#phase) : this.#mode === 'mount' ? 1 - smooth(0, 1, this.#phase) : 0;
@@ -735,8 +768,8 @@ export class Rider {
     const pose = standing ? POSES.standing : POSES.seated;
     const bob = standing ? Math.sin(time * 6 + this.#seed) * 0.025 : 0;
     const hips = this.#b('hips');
-    hips.position.set((this.#bb.x + pose.hip.x) / this.#personScale, (this.#bb.y + pose.hip.y + bob) / this.#personScale, (this.#bb.z + pose.hip.z) / this.#personScale);
-    this.#leanSpine(pose.lean);
+    hips.position.set((this.#bb.x + pose.hip.x) / this.#personScale, (this.#bb.y + pose.hip.y + bob - 0.1 * this.#sag) / this.#personScale, (this.#bb.z + pose.hip.z) / this.#personScale);
+    this.#leanSpine(pose.lean + 0.3 * this.#sag);
     this.root.updateMatrixWorld(true);
 
     const fwd = this.#model.getWorldDirection(new THREE.Vector3());

@@ -10,7 +10,7 @@ Your projects as mountain bikers on a low-poly hill. Instead of a Kanban board, 
 up by pedalling the fire road or by one of two gondolas, a stop at the summit viewpoint, then down either the gentle flow trail (berms, small rolls) or the jump line (three dirt jumps with ramp, gap and landing). The pub is at the bottom. Riders hold a gap to the rider ahead on the same trail, and park on a grid so they never overlap.
 What a rider *does* on the loop tells you its state:
 
-- **Newest repos** (under 10 days old) take the jump line and send the big stuff off the jumps: spins, tabletops, backflips, whips. They ride downhill rigs with a triple-crown fork and a race number plate. Everyone else mostly rides the flow trail (or pops over the jumps) on trail, enduro, hardtail, e-bike or BMX bikes.
+- **Newest repos** (under 10 days old) take the jump line and send the big stuff off the jumps: spins, tabletops, backflips, whips, side flips, corks. They ride downhill rigs with a triple-crown fork and a race number plate. Everyone else mostly rides the flow trail (or pops over the jumps) on trail, enduro, hardtail, e-bike or BMX bikes.
 - **Busy repos** (the summit) have earned it: at the pub they park the bike and stand there with a beer before starting the next lap. Everyone else only stops for a breather.
 - **Dormant repos** ride slower, and busy ones faster.
 - A rider starts the page where its data puts it in the park (new ones climbing, idle ones at the pub), then keeps going.

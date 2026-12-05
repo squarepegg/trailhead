@@ -13,7 +13,6 @@ Done and visually checked in headless WebKit (never on a real GPU):
 Known gaps / caveats:
 - **Frame rate is heavy.** Measured only on an Apple M3 Max: 1080p DPR 1 overview GPU 11-27 ms in `high`, ~8 `med`, ~3 `low`. The perf pass cut `high` overview from 2954 calls / 6.4M triangles to 2106 / 2.8M (descent 1419 / 5.5M to 1266 / 3.6M) with distance LOD for scattered props and riders (`lod.ts`, `Scatter`, `Rider.setDistance`); GPU ms did not visibly move on the M3 Max. Integrated GPUs unmeasured, so the 60 fps budget there is unproven. Remaining levers: one draw call per rider part near the camera (merge or share materials), shadow cost, MSAA, near-camera tree triangles.
 - Cabin riders are seated by IK (`Rider.#sitInCabin`); checked by screenshot on one rider only, not across rider sizes (head clearance under the cabin roof is unverified).
-- Riders spawning at the same progress overlap until gap logic separates them.
 - Recording (`● rec`) unverified. Pedalling legs checked only visually from two frames.
 - Foliage cards are still alpha-cut Quaternius cards (now the full-detail MegaKit trees); no impostors.
 - Village is the Inn, a bell tower, two houses, a stable, two market stands and a well; summit has only flag, cairn, FLOW/A-LINE signs.
@@ -51,9 +50,10 @@ Known gaps / caveats:
 - Done: `village.glb` (CC0 Medieval Village Pack by Quaternius via poly.pizza: bell tower, 2 houses, stable, 2 market stands, well, flat-colour materials, 598 KB) placed on the meadow south of the pub by `World.#addVillage` (pub coordinates, `#keepClear` circle added). Windows share the pub's `#windows` material so they glow at night; roofs share one terracotta material. `?cam=village` views it. Lift towers now slide along their line to stay 5 units off the jump and flow trails (`avoid` in `Route`, covered by `course.test.ts`).
 - Not done: better lift station architecture and banners, a summit lodge, trail signage per route with difficulty colours, lamp posts. The third house (House_4) is a roofless 1 m shed and was left out.
 
-### 5. Characters, bikes and motion: barely started
-- Done: riders now sit in the gondola cabins (hips on the bench opposite the bike rack, feet on the floor, hands on the knees), seen in the ride cam at the station and mid-line.
-- Not done: suspension travel, wheel/chain/disc detail, dirt spray particles, landing compression, cornering lean and trick blending, cloth/hair motion, the same-progress spawn spread (the overlap was not reproduced), a real DH bike (none under a usable licence; downhill = enduro + `triple-crown.ts`).
+### 5. Characters, bikes and motion: done as far as the assets allow
+- Done: riders sit in the gondola cabins (IK on the bench opposite the rack); suspension and landing as one damped spring per rider (`#sag`: legs extend at the lip, take the landing, and squash where the trail flattens out of a steep; it lowers the hips and tips the spine); a ring of dirt (14 puffs flying sideways) at every landing, with `puff` drifting; two more tricks (`sideflip`, `cork`; the six are blended by the existing eased attitude, back to level at touchdown); cornering lean scales with speed; new riders are spread out (`spreadStart` in `main.ts`: down-route starters at least 10 units past the summit stop and 5 apart on a route).
+- Not verified: the landing squash and spray were not isolated in a screenshot (only that the code runs with 0 errors and a trick frame renders); the spawn spread was not compared with the old spacing (on a flow trail the 25 demo riders were at least 5 apart after 3.5 s, which also includes the existing gap logic).
+- Not possible with the assets: hair and cloth motion (the rig has no hair or cloth bones, only head, jaw, eyes, spine, limbs and fingers); a real downhill bike (none under a usable licence; downhill = enduro + `triple-crown.ts`); extra wheel, chain and disc detail (the bikes already show spokes and disc brakes and have rotating cranks and wheels; rear-shock travel would need per-bike node rigging).
 
 ### 6. Sound and UI polish (dashboard-appropriate)
 - Ambient audio (wind, birds, cable hum, gondola clunk, pub murmur) with a mute toggle; tyre/dirt loops for the ride cam only.

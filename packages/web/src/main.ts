@@ -28,6 +28,7 @@ const DUST = 320;
 const dustPos = new Float32Array(DUST * 3).fill(-1000);
 const dustColor = new Float32Array(DUST * 4);
 const dustAge = new Float32Array(DUST).fill(Infinity);
+const dustDrift = new Float32Array(DUST * 2);
 const dustGeo = new THREE.BufferGeometry();
 dustGeo.setAttribute('position', new THREE.BufferAttribute(dustPos, 3));
 dustGeo.setAttribute('color', new THREE.BufferAttribute(dustColor, 4));
@@ -49,9 +50,12 @@ const dust = new THREE.Points(
 dust.frustumCulled = false;
 world.scene.add(dust);
 let dustNext = 0;
-function puff(at: THREE.Vector3): void {
+/** One puff of dirt at `at`; `spread` scatters where it starts and `kick` how fast it flies sideways. */
+function puff(at: THREE.Vector3, spread = 0.3, kick = 0): void {
   const i = dustNext++ % DUST;
-  dustPos.set([at.x + (Math.random() - 0.5) * 0.3, at.y, at.z + (Math.random() - 0.5) * 0.3], i * 3);
+  dustPos.set([at.x + (Math.random() - 0.5) * spread, at.y, at.z + (Math.random() - 0.5) * spread], i * 3);
+  const a = Math.random() * Math.PI * 2;
+  dustDrift.set([Math.cos(a) * kick, Math.sin(a) * kick], i * 2);
   dustAge[i] = 0;
 }
 function stepDust(dt: number): void {
@@ -63,6 +67,8 @@ function stepDust(dt: number): void {
       continue;
     }
     dustPos[i * 3 + 1]! += dt * 0.7;
+    dustPos[i * 3]! += dustDrift[i * 2]! * dt * (1 - life);
+    dustPos[i * 3 + 2]! += dustDrift[i * 2 + 1]! * dt * (1 - life);
     dustColor.set([0.78, 0.68, 0.52, 0.55 * (1 - life)], i * 4);
   }
   dustGeo.attributes.position!.needsUpdate = true;
@@ -74,6 +80,7 @@ const riders = new Map<string, Rider>();
 
 function apply(views: ProjectView[]): void {
   const seen = new Set<string>();
+  const added = new Set<Rider>();
   for (const v of views) {
     seen.add(v.path);
     const existing = riders.get(v.path);
@@ -83,6 +90,7 @@ function apply(views: ProjectView[]): void {
       const start = params.get('start');
       const r = new Rider(v, assets, world, start !== null && (v.name === followName || v.name === rideParam) ? Number(start) : v.progress);
       riders.set(v.path, r);
+      added.add(r);
       world.scene.add(r.root);
     }
   }
@@ -95,7 +103,28 @@ function apply(views: ProjectView[]): void {
       riders.delete(path);
     }
   }
+  if (added.size > 0) spreadStart(added);
   renderHud();
+}
+
+/** Riders that start the page together on one route would sit on top of each other: keep the new ones clear of the summit stop and a bike's length from the rider ahead. */
+function spreadStart(added: ReadonlySet<Rider>): void {
+  const byRoute = new Map<string, Rider[]>();
+  for (const r of riders.values()) {
+    if (!r.riding || r.leg === 'lift') continue;
+    const list = byRoute.get(r.route.name);
+    if (list) list.push(r);
+    else byRoute.set(r.route.name, [r]);
+  }
+  for (const list of byRoute.values()) {
+    list.sort((a, b) => b.distance - a.distance);
+    for (const [i, r] of list.entries()) {
+      if (!added.has(r)) continue;
+      if (!r.route.up && r.distance < 10) r.shift(10 - r.distance);
+      const ahead = list[i - 1];
+      if (ahead && ahead.distance - r.distance < 5) r.shift(ahead.distance - r.distance - 5);
+    }
+  }
 }
 
 let status = 'connecting…';
@@ -296,6 +325,8 @@ function frame(): void {
     r.setDistance(stage.camera.position.distanceTo(r.root.position));
     const at = r.update(dt, now, world);
     if (at) puff(at);
+    const landed = r.takeLanding();
+    if (landed) for (let k = 0; k < 14; k++) puff(landed, 1.2, 2.5);
   }
   stepDust(dt);
   // Soft contact shadow under every rider on the ground (not those hanging in a cabin).
