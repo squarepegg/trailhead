@@ -131,6 +131,7 @@ export class Rider {
   readonly #actions = new Map<string, THREE.AnimationAction>();
   readonly #mug = new THREE.Group();
   readonly #seed: number;
+  readonly #personScale: number;
   readonly #pace: number;
   readonly #lane: number;
   readonly #summitSpot: number;
@@ -144,6 +145,7 @@ export class Rider {
   #s = 0;
   #yaw = 0;
   #pitch = 0;
+  #speed = 0;
   #placed = false;
   #spin = 0;
   #pedal = 0;
@@ -185,8 +187,12 @@ export class Rider {
     this.#grips = [new THREE.Vector3(0.34, barY, barZ), new THREE.Vector3(-0.34, barY, barZ)];
 
     // Rider.
-    this.#person = cloneSkinned(assets.cyclist);
-    this.#person.scale.setScalar(PERSON_SCALE);
+    // One of the cast, picked by the repo: the cyclist about 40% of the time, the rest share the other characters.
+    const who = unit(view.path + 'who');
+    const person = assets.people[who < 0.4 ? 0 : Math.min(assets.people.length - 1, 1 + Math.floor(((who - 0.4) / 0.6) * (assets.people.length - 1)))]!;
+    this.#personScale = PERSON_SCALE * person.fit;
+    this.#person = cloneSkinned(person.scene);
+    this.#person.scale.setScalar(this.#personScale);
     this.#model.add(this.#person);
     this.#person.traverse((o) => {
       if (o instanceof THREE.Bone) this.#bones.set(o.name, o);
@@ -199,7 +205,7 @@ export class Rider {
     this.#hipsRest.copy(this.#b('hips').position);
     this.#mixer = new THREE.AnimationMixer(this.#person);
     for (const name of ['idle', 'look_around', 'walk']) {
-      const clip = assets.clips.get(name);
+      const clip = person.clips.get(name);
       if (clip) this.#actions.set(name, this.#mixer.clipAction(clip));
     }
 
@@ -248,6 +254,42 @@ export class Rider {
   setView(view: ProjectView): void {
     this.view = view;
     this.#applyText();
+  }
+
+  // --- what the ride cam needs ---------------------------------------------
+  /** Unit heading on the ground plane. */
+  get forward(): THREE.Vector3 {
+    return new THREE.Vector3(Math.cos(this.#yaw), 0, -Math.sin(this.#yaw));
+  }
+  get speed(): number {
+    return this.#speed;
+  }
+  /** Slope of the ground under the rider, radians (positive uphill). */
+  get pitch(): number {
+    return this.#pitch;
+  }
+  /** Distance along the loop. */
+  get distance(): number {
+    return this.#s;
+  }
+  get leg(): Leg {
+    return this.#leg;
+  }
+  /** On the bike and moving, rather than parked and standing about. */
+  get riding(): boolean {
+    return this.#mode === 'ride';
+  }
+  get airborne(): boolean {
+    return this.#air_ !== null;
+  }
+  get trick(): Trick | null {
+    return this.#air_?.trick ?? null;
+  }
+  /** World position of the rider's head, after this frame's pose. */
+  headPosition(out: THREE.Vector3): THREE.Vector3 {
+    const head = this.#b('head');
+    head.updateWorldMatrix(true, false);
+    return head.getWorldPosition(out);
   }
 
   #b(name: string): THREE.Object3D {
@@ -319,6 +361,7 @@ export class Rider {
       this.#advanceRest(dt);
     }
 
+    this.#speed = speed;
     this.#place(c, dt, lift);
     this.#animateBike(dt, speed, trailLeg);
     this.root.updateMatrixWorld(true);
@@ -482,7 +525,7 @@ export class Rider {
     const pose = standing ? POSES.standing : POSES.seated;
     const bob = standing ? Math.sin(time * 6 + this.#seed) * 0.025 : 0;
     const hips = this.#b('hips');
-    hips.position.set(pose.hip.x / PERSON_SCALE, (pose.hip.y + bob) / PERSON_SCALE, pose.hip.z / PERSON_SCALE);
+    hips.position.set(pose.hip.x / this.#personScale, (pose.hip.y + bob) / this.#personScale, pose.hip.z / this.#personScale);
     this.#leanSpine(pose.lean);
     this.root.updateMatrixWorld(true);
 
@@ -494,7 +537,7 @@ export class Rider {
     this.#legs.forEach((leg, i) => {
       const side = i === 0 ? 1 : -1;
       const pedal = this.#pedals[i]!.getWorldPosition(new THREE.Vector3());
-      const target = pedal.addScaledVector(up, 0.095 * PERSON_SCALE * scale);
+      const target = pedal.addScaledVector(up, 0.095 * this.#personScale * scale);
       const pole = fwd.clone().multiplyScalar(1).addScaledVector(left, side * 0.25).addScaledVector(up, 0.2);
       twoBone(leg.a, leg.b, leg.c, target, pole, leg.l1, leg.l2);
       // Foot flat on the pedal.
@@ -530,7 +573,7 @@ export class Rider {
     const arm = this.#arms[1];
     const fwd = this.#person.getWorldDirection(new THREE.Vector3());
     const right = new THREE.Vector3().setFromMatrixColumn(this.#person.matrixWorld, 0).normalize().multiplyScalar(-1);
-    const scale = MODEL_SCALE * this.view.size * PERSON_SCALE;
+    const scale = MODEL_SCALE * this.view.size * this.#personScale;
     const chest = this.#b('chest').getWorldPosition(new THREE.Vector3());
     const mouth = this.#b('head').getWorldPosition(new THREE.Vector3()).addScaledVector(fwd, 0.1 * scale).addScaledVector(new THREE.Vector3(0, 1, 0), -0.03 * scale);
     const hold = chest.clone().addScaledVector(fwd, 0.26 * scale).addScaledVector(new THREE.Vector3(0, 1, 0), -0.14 * scale).addScaledVector(right, 0.1 * scale);

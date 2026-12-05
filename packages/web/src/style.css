@@ -21,3 +21,13 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: #87ceeb; }
 #hud h1 { margin: 0 0 4px; font-size: 14px; letter-spacing: 0.15em; }
 #hud .status { opacity: 0.6; }
 .rider.has-url { cursor: pointer; }
+
+/* Ride cam */
+#ride { position: fixed; top: 14px; left: 50%; transform: translateX(-50%); display: flex; gap: 12px; align-items: center;
+  padding: 8px 14px; border-radius: 6px; color: #fff; background: #0b1026cc; font-size: 12px; white-space: nowrap; }
+#ride[hidden] { display: none; }
+#ride b { letter-spacing: 0.08em; }
+#ride small { opacity: 0.6; }
+#ride button { font: inherit; color: #fff; background: #c0392b; border: 0; border-radius: 4px; padding: 3px 8px; cursor: pointer; }
+.riding .rider, .riding .place, .riding #hud { display: none; }
+.riding::after { content: ''; position: fixed; inset: 0; pointer-events: none; background: radial-gradient(ellipse at center, transparent 55%, #0007 100%); }

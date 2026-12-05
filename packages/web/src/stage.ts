@@ -7,6 +7,7 @@ import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js'
 import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import type { World } from './world.ts';
+import type { CamPose } from './ride-cam.ts';
 
 /** Named viewpoints: the default overview plus close-ups, also handy for screenshots (`?cam=summit`). */
 const VIEWS: Record<string, { at: [number, number, number]; from: [number, number, number] }> = {
@@ -53,6 +54,10 @@ export interface Stage {
   render(dt: number): void;
   /** Keep the camera's offset but centre on `p` (for `?follow=`). With `snap`, put the camera at `offset` from it first. */
   follow(p: THREE.Vector3, snap?: THREE.Vector3): void;
+  /** Take the camera from the orbit controls and put it at `pose` this frame (the ride cam). */
+  drive(pose: CamPose): void;
+  /** Give the camera back to the orbit controls, where it was before `drive`. */
+  release(): void;
 }
 
 export function createStage(app: HTMLElement, world: World, params: URLSearchParams): Stage {
@@ -109,6 +114,9 @@ export function createStage(app: HTMLElement, world: World, params: URLSearchPar
   const fog = new THREE.Fog(0xffffff, 130, 460);
   world.scene.fog = fog;
 
+  let driven = false;
+  const before = { fov: camera.fov, near: camera.near, position: new THREE.Vector3(), target: new THREE.Vector3() };
+
   return {
     renderer,
     camera,
@@ -119,11 +127,43 @@ export function createStage(app: HTMLElement, world: World, params: URLSearchPar
       controls.target.add(delta);
       camera.position.add(delta);
     },
-    render() {
+    drive(pose) {
+      if (!driven) {
+        driven = true;
+        controls.enabled = false;
+        before.fov = camera.fov;
+        before.near = camera.near;
+        before.position.copy(camera.position);
+        before.target.copy(controls.target);
+      }
+      camera.position.copy(pose.position);
+      camera.up.set(0, 1, 0);
+      camera.lookAt(pose.target);
+      camera.rotateZ(pose.roll);
+      if (camera.fov !== pose.fov || camera.near !== pose.near) {
+        camera.fov = pose.fov;
+        camera.near = pose.near;
+        camera.updateProjectionMatrix();
+      }
+    },
+    release() {
+      if (!driven) return;
+      driven = false;
+      controls.enabled = true;
+      camera.fov = before.fov;
+      camera.near = before.near;
+      camera.updateProjectionMatrix();
+      camera.up.set(0, 1, 0);
+      camera.position.copy(before.position);
+      controls.target.copy(before.target);
       controls.update();
+    },
+    render() {
+      // Orbit controls would clamp the close, low ride-cam positions, so they sit out while driven.
+      if (!driven) controls.update();
       fog.color.copy(world.horizon);
       renderer.toneMappingExposure = 0.95
-      const blur = 2.4 * smoothDistance(camera.position.distanceTo(controls.target));
+      const blur = driven ? 0 : 2.4 * smoothDistance(camera.position.distanceTo(controls.target));
       tiltX.uniforms.amount!.value = blur;
       tiltY.uniforms.amount!.value = blur;
       composer.render();

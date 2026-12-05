@@ -27,6 +27,10 @@ Ctrl-C stops everything `pnpm dev` started. `pnpm stdb:start` / `pnpm stdb:publi
 Open the web URL. (`?demo` is also the fallback when the database isn't running),
 `?hour=21` forces the time of day. Click a rider to open its repo on GitHub (riders for repos without a remote don't click); hover a dot for its name. `?demo` shows simulated projects, `?cam=summit|descent|climb|pub` jumps to a close-up, and `?follow=<repo>` tracks one rider (add `&start=0.6` to drop it mid-loop).
 
+**Ride cam.** Press `R` (or open `?ride` / `?ride=<repo>`) to ride along as one repo, Red Bull Rampage style:
+a helmet cam down the descent, a chase cam elsewhere, a drone shot from above the trees when the rider throws a trick, and a slow orbit when they park.
+`←` `→` switch rider, `V` locks the helmet or chase cam (`?shot=pov|chase` starts locked), `Esc` exits, and `● rec` records the canvas to a video file.
+
 Needs the `spacetime` CLI (`curl -sSf https://install.spacetimedb.com | sh`).
 The server must listen on `127.0.0.1` only (`pnpm dev` and `stdb:start` do); the CLI default listens on every interface.
 

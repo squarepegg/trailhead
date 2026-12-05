@@ -5,6 +5,7 @@ import { fetchGithubProjects } from './github.ts';
 import { connectLive } from './live.ts';
 import { loadAssets } from './assets.ts';
 import { Rider } from './rider.ts';
+import { RideCam } from './ride-cam.ts';
 import { createStage } from './stage.ts';
 import { World } from './world.ts';
 
@@ -13,6 +14,7 @@ const HOSTED = import.meta.env.VITE_DEMO === '1';
 
 const params = new URLSearchParams(location.search);
 const followName = params.get('follow');
+const rideParam = params.get('ride');
 const app = document.getElementById('app')!;
 const hud = document.getElementById('hud')!;
 
@@ -79,13 +81,14 @@ function apply(views: ProjectView[]): void {
     else {
       // ?follow=name&start=0.5 starts just that rider mid-loop (for inspecting tricks).
       const start = params.get('start');
-      const r = new Rider(v, assets, world, start !== null && v.name === followName ? Number(start) : v.progress);
+      const r = new Rider(v, assets, world, start !== null && (v.name === followName || v.name === rideParam) ? Number(start) : v.progress);
       riders.set(v.path, r);
       world.scene.add(r.root);
     }
   }
   for (const [path, r] of riders) {
     if (!seen.has(path)) {
+      if (r === riding) stopRide();
       world.scene.remove(r.root);
       r.element.remove();
       riders.delete(path);
@@ -106,6 +109,97 @@ function renderHud(): void {
     ⛰ summit ${counts.summit}<br>🚵 climbing ${counts.climb}<br>🚴 descending ${counts.descent}<br>🍺 at the pub ${counts.pub}
     <div class="status">${status}</div>`;
 }
+
+// --- ride cam -----------------------------------------------------------
+// ?ride[=repo] (or R) puts the camera on a rider: helmet cam down the descent, chase cam elsewhere,
+// a wide shot from beside the kicker for tricks. ←/→ switch rider, V locks the shot, Esc exits.
+const rideCam = new RideCam(world);
+const SHOT_LABEL = { chase: 'chase cam', pov: 'helmet cam', kicker: 'trick cam', orbit: 'parked' } as const;
+const rideBar = document.createElement('div');
+const rideName = document.createElement('b');
+const rideShot = document.createElement('span');
+const rideHint = document.createElement('small');
+const recButton = document.createElement('button');
+rideBar.id = 'ride';
+rideBar.hidden = true;
+rideHint.textContent = '← → rider · V shot · Esc exit';
+recButton.textContent = '● rec';
+recButton.hidden = typeof MediaRecorder === 'undefined';
+rideBar.append(rideName, rideShot, rideHint, recButton);
+document.body.append(rideBar);
+
+let riding: Rider | null = null;
+let rideStarted = false;
+let recorder: MediaRecorder | null = null;
+let shownShot = '';
+const lockParam = params.get('shot');
+if (lockParam === 'chase' || lockParam === 'pov') rideCam.lock = lockParam;
+
+/** Newest-touched first: the order the arrow keys walk. */
+const rideOrder = (): Rider[] => [...riders.values()].sort((a, b) => b.view.lastTouched - a.view.lastTouched);
+
+function startRide(r: Rider): void {
+  riding = r;
+  rideCam.cut();
+  document.body.classList.add('riding');
+  rideName.textContent = `RIDING ${r.view.name}`;
+  rideBar.hidden = false;
+  shownShot = '';
+}
+
+function stopRide(): void {
+  stopRecording();
+  riding = null;
+  for (const r of riders.values()) r.root.visible = true;
+  document.body.classList.remove('riding');
+  rideBar.hidden = true;
+  stage.release();
+}
+
+function startRecording(): void {
+  const name = riding?.view.name ?? 'ride';
+  const type = ['video/webm;codecs=vp9', 'video/webm', 'video/mp4'].find((t) => MediaRecorder.isTypeSupported(t));
+  const chunks: Blob[] = [];
+  const rec = new MediaRecorder(stage.renderer.domElement.captureStream(60), type ? { mimeType: type, videoBitsPerSecond: 12_000_000 } : undefined);
+  rec.ondataavailable = (e) => chunks.push(e.data);
+  rec.onstop = () => {
+    const link = document.createElement('a');
+    link.href = URL.createObjectURL(new Blob(chunks, { type: rec.mimeType }));
+    link.download = `trailhead-${name}.${rec.mimeType.includes('mp4') ? 'mp4' : 'webm'}`;
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(link.href), 10_000);
+  };
+  rec.start();
+  recorder = rec;
+  recButton.textContent = '■ stop';
+}
+
+function stopRecording(): void {
+  recorder?.stop();
+  recorder = null;
+  recButton.textContent = '● rec';
+}
+
+recButton.addEventListener('click', () => (recorder ? stopRecording() : startRecording()));
+addEventListener('keydown', (e) => {
+  if (e.metaKey || e.ctrlKey || e.altKey) return;
+  const order = rideOrder();
+  if (e.key === 'r' || e.key === 'R') {
+    if (riding) stopRide();
+    else if (order[0]) startRide(order[0]);
+  } else if (!riding) {
+    return;
+  } else if (e.key === 'Escape') {
+    stopRide();
+  } else if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') {
+    e.preventDefault();
+    const step = e.key === 'ArrowRight' ? 1 : -1;
+    startRide(order[(order.indexOf(riding) + step + order.length) % order.length]!);
+  } else if (e.key === 'v' || e.key === 'V') {
+    rideCam.lock = rideCam.lock === null ? 'pov' : rideCam.lock === 'pov' ? 'chase' : null;
+    shownShot = '';
+  }
+});
 
 // --- data ---------------------------------------------------------------
 /** Simulated projects across every stage. */
@@ -180,7 +274,20 @@ function frame(): void {
     if (at) puff(at);
   }
   stepDust(dt);
-  if (followName) {
+  if (rideParam !== null && !rideStarted && riders.size > 0) {
+    rideStarted = true;
+    const order = rideOrder();
+    startRide(order.find((r) => r.view.name === rideParam) ?? order[0]!);
+  }
+  if (riding) {
+    stage.drive(rideCam.update(dt, riding));
+    // Other riders bunch up on the trail: hide any that would fill the lens.
+    const lens = stage.camera.position;
+    const body = new THREE.Vector3();
+    for (const r of riders.values()) r.root.visible = r === riding || body.copy(r.root.position).setY(r.root.position.y + 1.5).distanceTo(lens) > 3.2;
+    const label = SHOT_LABEL[rideCam.shot] + (rideCam.lock && rideCam.shot !== 'orbit' ? ' (locked)' : '');
+    if (label !== shownShot) rideShot.textContent = shownShot = label;
+  } else if (followName) {
     const target = [...riders.values()].find((r) => r.view.name === followName);
     if (target) {
       stage.follow(target.root.position.clone().setY(target.root.position.y + 1.4), snapped ? undefined : new THREE.Vector3(5.5, 2.5, 6.5));
