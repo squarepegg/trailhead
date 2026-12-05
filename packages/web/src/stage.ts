@@ -45,6 +45,26 @@ const TiltShift = {
       gl_FragColor = sum;
     }`,
 };
+/** Final grade in display space: gentle S-curve and saturation, cool shadows and warm highlights, and a soft vignette. */
+const Grade = {
+  uniforms: { tDiffuse: { value: null as THREE.Texture | null }, warmth: { value: 1 }, aspect: { value: 1 } },
+  vertexShader: /* glsl */ `varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
+  fragmentShader: /* glsl */ `
+    uniform sampler2D tDiffuse; uniform float warmth; uniform float aspect;
+    varying vec2 vUv;
+    void main() {
+      vec3 c = texture2D(tDiffuse, vUv).rgb;
+      float l = dot(c, vec3(0.2126, 0.7152, 0.0722));
+      c = mix(vec3(l), c, 1.14);
+      c = mix(c, c * c * (3.0 - 2.0 * c), 0.28);
+      c *= mix(vec3(0.94, 1.0, 1.07), vec3(1.0), smoothstep(0.0, 0.5, l));
+      c += vec3(0.05, 0.028, -0.02) * warmth * smoothstep(0.45, 1.0, l);
+      vec2 p = (vUv - 0.5) * vec2(aspect, 1.0);
+      c *= 1.0 - 0.38 * smoothstep(0.35, 1.05, length(p));
+      gl_FragColor = vec4(c, 1.0);
+    }`,
+};
+
 
 /** Tilt-shift fades out as the camera closes in, so close-ups stay sharp. */
 function smoothDistance(d: number): number {
@@ -101,6 +121,8 @@ export function createStage(app: HTMLElement, world: World, params: URLSearchPar
   composer.addPass(tiltX);
   composer.addPass(tiltY);
   composer.addPass(new OutputPass());
+  const grade = new ShaderPass(Grade);
+  composer.addPass(grade);
 
   function resize(): void {
     const w = innerWidth;
@@ -111,12 +133,13 @@ export function createStage(app: HTMLElement, world: World, params: URLSearchPar
     labels.setSize(w, h);
     camera.aspect = w / h;
     camera.updateProjectionMatrix();
+    grade.uniforms.aspect!.value = w / h;
     for (const pass of [tiltX, tiltY]) pass.uniforms.resolution!.value.set(w * renderer.getPixelRatio(), h * renderer.getPixelRatio());
   }
   addEventListener('resize', resize);
   resize();
 
-  const fog = new THREE.Fog(0xffffff, 120, 430);
+  const fog = new THREE.FogExp2(0xffffff, 0.0036);
   world.scene.fog = fog;
 
   let driven = false;
@@ -169,10 +192,12 @@ export function createStage(app: HTMLElement, world: World, params: URLSearchPar
       // Orbit controls would clamp the close, low ride-cam positions, so they sit out while driven.
       if (!driven) controls.update();
       fog.color.copy(world.horizon);
+      world.updateEnvironment(renderer);
+      grade.uniforms.warmth!.value = world.day;
       const focus = driven ? lookAt : controls.target;
       world.focus(focus, camera.position.distanceTo(focus));
       renderer.toneMappingExposure = 0.95
-      const blur = driven ? 0 : 2.4 * smoothDistance(camera.position.distanceTo(controls.target));
+      const blur = driven ? 0 : 1.6 * smoothDistance(camera.position.distanceTo(controls.target));
       tiltX.uniforms.amount!.value = blur;
       tiltY.uniforms.amount!.value = blur;
       composer.render();

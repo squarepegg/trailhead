@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { CSS2DObject } from 'three/addons/renderers/CSS2DRenderer.js';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { instance, prepareFoliage, type Spot } from './scenery.ts';
+import { atmosphere } from './atmosphere.ts';
 import { buildCourse, LIFT_COLORS, type Course, type Route, type RouteName } from './course.ts';
 import { buildDirt } from './dirt.ts';
 import { Lift } from './lift.ts';
@@ -46,14 +47,16 @@ export class World {
         sun: { value: new THREE.Vector3(0, 1, 0) },
         glow: { value: new THREE.Color(0xffd9a0) },
         glowAmount: { value: 0.5 },
+        ground: { value: new THREE.Color(0x5b7a45) },
       },
       vertexShader: 'varying vec3 vDir; void main(){ vDir = normalize(position); gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
       fragmentShader: `
-        uniform vec3 zenith; uniform vec3 horizon; uniform vec3 sun; uniform vec3 glow; uniform float glowAmount;
+        uniform vec3 zenith; uniform vec3 horizon; uniform vec3 sun; uniform vec3 glow; uniform float glowAmount; uniform vec3 ground;
         varying vec3 vDir;
         void main() {
           float up = clamp(vDir.y, 0.0, 1.0);
           vec3 col = mix(horizon, zenith, pow(up, 0.55));
+          col = mix(col, ground, smoothstep(0.0, -0.25, vDir.y));
           float s = max(dot(normalize(vDir), normalize(sun)), 0.0);
           col += glow * (pow(s, 24.0) * 0.45 + pow(s, 400.0) * 1.6) * glowAmount;
           gl_FragColor = vec4(col, 1.0);
@@ -64,6 +67,12 @@ export class World {
   readonly #lantern = new THREE.PointLight(0xffb86b, 0, 22, 1.6);
   readonly #clouds: THREE.Group[] = [];
   readonly #focus = new THREE.Vector3();
+  /** The sky seen from the ground, filtered into image-based lighting: soft blue from above, green bounce from below. */
+  readonly #envScene = new THREE.Scene();
+  #env: THREE.WebGLRenderTarget | null = null;
+  #envStale = true;
+  #envElevation = 9;
+  #pmrem: THREE.PMREMGenerator | null = null;
   /** Where the summit flag and cairn stand: beside the trail at the viewpoint, on the ground. */
   readonly #summitMark = new THREE.Vector3();
   /** Circles around the village, the stations, the towers and the viewpoint where no trees or rocks go. */
@@ -85,9 +94,10 @@ export class World {
       for (const t of route.towers) this.#keepClear.push({ x: t.top.x, z: t.top.z, r: 3.5 });
     }
     this.#trail.push(...this.routes.pedal.points(), ...this.routes.flow.points(), ...this.routes.jump.points());
+    this.#envScene.add(new THREE.Mesh(this.#sky.geometry, this.#sky.material));
 
     this.#sun.castShadow = true;
-    this.#sun.shadow.mapSize.set(2048, 2048);
+    this.#sun.shadow.mapSize.set(4096, 4096);
     const cam = this.#sun.shadow.camera;
     cam.left = -48;
     cam.right = 48;
@@ -124,11 +134,11 @@ export class World {
     this.day = smooth(-0.08, 0.3, elevation);
 
     this.#sun.position.copy(this.#focus).addScaledVector(this.sunDir, 90);
-    this.#sun.intensity = 3.2 * this.day;
+    this.#sun.intensity = 3.8 * this.day;
     // Warm and low near the horizon, white at noon.
     this.#sun.color.set(0xff9b5e).lerp(new THREE.Color(0xfff4e0), smooth(0.05, 0.5, elevation));
     this.#moon.intensity = 0.8 * (1 - this.day);
-    this.#hemi.intensity = 0.35 + 1.05 * this.day;
+    this.#hemi.intensity = 0.15 + 0.45 * this.day;
 
     const dusk = 1 - smooth(0, 0.35, Math.abs(elevation));
     this.horizon.set(0x0a1022).lerp(new THREE.Color(0xb7d6f0), this.day).lerp(new THREE.Color(0xf0a070), dusk * 0.55 * smooth(-0.15, 0.1, elevation));
@@ -138,10 +148,30 @@ export class World {
     u.zenith!.value.set(0x03060f).lerp(new THREE.Color(0x3f84d8), this.day);
     u.sun!.value.copy(this.sunDir);
     u.glowAmount!.value = smooth(-0.12, 0.05, elevation) * (1 - smooth(0.3, 0.7, elevation) * 0.8);
+    u.ground!.value.set(0x1c2a45).lerp(new THREE.Color(0x56733f), this.day);
+
+    atmosphere.sunDir.value.copy(this.sunDir);
+    atmosphere.sunTint.value.copy(this.#sun.color).lerp(this.horizon, 0.25).multiplyScalar(this.day);
+    if (Math.abs(elevation - this.#envElevation) > 0.015) {
+      this.#envElevation = elevation;
+      this.#envStale = true;
+    }
 
     const night = 1 - this.day;
     this.#windows.emissiveIntensity = 0.1 + 2.4 * night;
     this.#lantern.intensity = 14 * night;
+  }
+
+  /** Re-filter the sky into the scene's ambient light when the sun has moved enough to matter. Call once a frame with the renderer. */
+  updateEnvironment(renderer: THREE.WebGLRenderer): void {
+    if (!this.#envStale) return;
+    this.#envStale = false;
+    this.#pmrem ??= new THREE.PMREMGenerator(renderer);
+    const next = this.#pmrem.fromScene(this.#envScene, 0, 1, 2000);
+    this.#env?.dispose();
+    this.#env = next;
+    this.scene.environment = next.texture;
+    this.scene.environmentIntensity = 1;
   }
 
   /** Aim the sun's shadow box at what the camera looks at; `span` is how much ground matters (the camera's distance from it). */

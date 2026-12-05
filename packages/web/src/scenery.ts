@@ -1,3 +1,4 @@
+import { patchFog } from './atmosphere.ts';
 import * as THREE from 'three';
 
 /** One placed copy of a prop: foot position, heading, size multiplier, and a [0, 1) seed for per-copy colour variation. */
@@ -75,6 +76,7 @@ export function prepareFoliage(root: THREE.Object3D): void {
     m.transparent = false;
     m.onBeforeCompile = (shader) => {
       shader.fragmentShader = shader.fragmentShader.replace('#include <normal_fragment_begin>', THREE.ShaderChunk.normal_fragment_begin.replace('normal *= faceDirection;', ''));
+      patchFog(shader);
     };
     m.customProgramCacheKey = () => 'foliage-outward-normals';
   });
