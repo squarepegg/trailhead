@@ -17,7 +17,7 @@ Known gaps / caveats:
 - Recording (`● rec`) unverified. Pedalling legs checked only visually from two frames.
 - Far ground disc past the hill is flat and untextured. Foliage is still low-poly Quaternius cards.
 - Village is just the Inn + yard; summit has only flag, cairn, FLOW/A-LINE signs.
-- Early-morning forest (`?hour=7.2&cam=descent`) is dark and green-cast; overview horizon is milky; night ground is very dark.
+- Early-morning forest (`?hour=7.2&cam=descent`) is still dark under the pines; the overview horizon is less milky but still hazy.
 - The built-in GTAO/SSAO passes were rejected: their normal pass renders cut-out foliage as solid cards.
 
 ## Rules of the repo (keep)
@@ -33,12 +33,10 @@ Known gaps / caveats:
 - Measured on a real GPU (M3 Max) only. Weak GPU: unmeasured. Tier `cost` constants and `BUDGET_MS` are extrapolations; recalibrate with `?perf` on other hardware (benchmark ms/layer is shown in the overlay).
 - Budget: 60 fps at 1080p on integrated GPU in `med`. Not demonstrated. Profile before adding anything below.
 
-### 1. Lighting follow-ups
-- Tune: milky overview horizon, dark/green early-morning forest, night ground, sunrise/sunset colours across `?hour=5..21`. Fog density and ambient are judgement-tuned from few screenshots.
-- Light shafts through the pines (cheap: a few additive billboard/cone quads near the sun direction, or a radial-blur pass from the sun's screen position, faded by `day` and occlusion).
-- Cascaded or at least two-level shadows (CSM addon needs `csm.setupMaterial` on all materials incl. rider clones; evaluate cost) or keep one map but tighten `World.focus`.
-- Stars + moon disc at night; a few volumetric-looking mist layers in the valley (height fog already thins with height; add a low-lying noise band).
-- Soft sun glow/lens flare restraint; bloom threshold tune for lit windows.
+### 1. Lighting follow-ups: partly done
+- Done: dawn/dusk sky fill (hemisphere + IBL intensity rise with a low sun, neutral ground bounce), thinner fog (0.0026) and a bluer sky gradient for the milky overview, brighter moonlight and night ambient, round stars and a moon disc in the sky shader, valley mist plane (`mist` tier setting, med/high). Checked at `?hour=6, 7.2, 12, 16.9, 21, 23`. Sunrise/sunset colours were not retuned.
+- Not done: the early-morning forest (`?hour=7.2&cam=descent`) is only slightly brighter and still dark under the pines; light shafts; cascaded shadows (kept one map with `World.focus`); sun glow/bloom threshold tuning. The moon disc has not been seen in any view (the overview and ride cams never look at it).
+- The overview camera never sees the sky (the horizon is above the frame), so sky changes only show from the ride cam or low orbits.
 
 ### 2. Terrain and ground
 - Textured far ground (reuse `withGroundDetail` with `fixed` weights) and distance-blended macro variation to kill tiling feel.

@@ -146,7 +146,7 @@ export function createStage(app: HTMLElement, world: World, params: URLSearchPar
   addEventListener('resize', resize);
   resize();
 
-  const fog = new THREE.FogExp2(0xffffff, 0.0036);
+  const fog = new THREE.FogExp2(0xffffff, 0.0026);
   world.scene.fog = fog;
 
   let driven = false;

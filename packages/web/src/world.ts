@@ -25,6 +25,8 @@ const PALETTE = {
 };
 /** A spot within this many world units of the camera draws the full prop; farther ones draw the light copy. */
 const NEAR = 85;
+/** Direction to the moon: behind the hill from the overview camera, so the night sky has something in it. */
+const MOON = new THREE.Vector3(0.35, 0.5, -0.8).normalize();
 
 export class World {
   readonly scene = new THREE.Scene();
@@ -37,7 +39,7 @@ export class World {
   readonly course: Course;
   readonly routes: Record<RouteName, Route>;
   readonly lifts: Lift[] = [];
-  readonly #hemi = new THREE.HemisphereLight(0xcfe6ff, 0x4d6b3a, 1);
+  readonly #hemi = new THREE.HemisphereLight(0xcfe6ff, 0x6b6c52, 1);
   readonly #sun = new THREE.DirectionalLight(0xfff1d6, 2.2);
   readonly #moon = new THREE.DirectionalLight(0x8aa6ff, 0);
   /** Gradient dome: zenith blue to the fog-coloured horizon, with a warm glow around the sun. */
@@ -54,17 +56,28 @@ export class World {
         glow: { value: new THREE.Color(0xffd9a0) },
         glowAmount: { value: 0.5 },
         ground: { value: new THREE.Color(0x5b7a45) },
+        night: { value: 0 },
+        moon: { value: MOON },
       },
       vertexShader: 'varying vec3 vDir; void main(){ vDir = normalize(position); gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
       fragmentShader: `
-        uniform vec3 zenith; uniform vec3 horizon; uniform vec3 sun; uniform vec3 glow; uniform float glowAmount; uniform vec3 ground;
+        uniform vec3 zenith; uniform vec3 horizon; uniform vec3 sun; uniform vec3 glow; uniform float glowAmount; uniform vec3 ground; uniform float night; uniform vec3 moon;
         varying vec3 vDir;
         void main() {
           float up = clamp(vDir.y, 0.0, 1.0);
-          vec3 col = mix(horizon, zenith, pow(up, 0.55));
+          vec3 col = mix(horizon, zenith, pow(up, 0.42));
           col = mix(col, ground, smoothstep(0.0, -0.25, vDir.y));
           float s = max(dot(normalize(vDir), normalize(sun)), 0.0);
           col += glow * (pow(s, 24.0) * 0.45 + pow(s, 400.0) * 1.6) * glowAmount;
+          vec3 d = normalize(vDir);
+          vec3 sp = d * 90.0;
+          vec3 cell = floor(sp);
+          float tw = fract(sin(dot(cell, vec3(12.9898, 78.233, 37.719))) * 43758.5453);
+          float dot3 = 1.0 - smoothstep(0.08, 0.22, length(fract(sp) - 0.5));
+          col += vec3(0.8, 0.88, 1.0) * step(0.93, tw) * dot3 * (0.4 + 0.6 * tw) * smoothstep(0.02, 0.25, d.y) * night;
+          float md = dot(d, normalize(moon));
+          col = mix(col, vec3(0.93, 0.95, 1.0), smoothstep(0.9993, 0.9996, md) * night);
+          col += vec3(0.35, 0.42, 0.6) * pow(max(md, 0.0), 80.0) * 0.35 * night;
           gl_FragColor = vec4(col, 1.0);
         }`,
     }),
@@ -73,6 +86,8 @@ export class World {
   readonly #lantern = new THREE.PointLight(0xffb86b, 0, 22, 1.6);
   readonly #clouds: THREE.Group[] = [];
   readonly #focus = new THREE.Vector3();
+  /** Valley mist: a noise-faded plane just above the ground, thickest at dawn and dusk. */
+  readonly #mist = { time: { value: 0 }, amount: { value: 0.2 }, tint: { value: this.horizon } };
   /** The sky seen from the ground, filtered into image-based lighting: soft blue from above, green bounce from below. */
   readonly #envScene = new THREE.Scene();
   #env: THREE.WebGLRenderTarget | null = null;
@@ -119,7 +134,7 @@ export class World {
     cam.far = 400;
     this.#sun.shadow.bias = -0.0006;
     this.#sun.shadow.normalBias = 0.04;
-    this.#moon.position.set(-30, 50, 30);
+    this.#moon.position.copy(MOON).multiplyScalar(90);
     this.scene.add(this.#hemi, this.#sun, this.#sun.target, this.#moon);
 
     this.#sky.renderOrder = -1;
@@ -137,6 +152,7 @@ export class World {
     this.scene.add(this.contact.group);
     this.#addLandmarks();
     this.#addClouds();
+    if (quality.mist) this.#addMist();
   }
 
   /** Sun, sky, fog colour and the pub's lights for a local hour in [0, 24). */
@@ -150,18 +166,22 @@ export class World {
     this.#sun.intensity = 3.8 * this.day;
     // Warm and low near the horizon, white at noon.
     this.#sun.color.set(0xff9b5e).lerp(new THREE.Color(0xfff4e0), smooth(0.05, 0.5, elevation));
-    this.#moon.intensity = 0.8 * (1 - this.day);
-    this.#hemi.intensity = 0.15 + 0.45 * this.day;
-
     const dusk = 1 - smooth(0, 0.35, Math.abs(elevation));
+    this.#moon.intensity = 1.6 * (1 - this.day);
+    // A low sun leaves the forest dark, so dawn and dusk get extra sky fill.
+    const fill = (1 - smooth(0.1, 0.6, elevation)) * this.day;
+    this.#hemi.intensity = 0.3 + 0.4 * this.day + 0.5 * fill;
+    this.scene.environmentIntensity = 1 + 1.0 * fill;
     this.horizon.set(0x0a1022).lerp(new THREE.Color(0xb7d6f0), this.day).lerp(new THREE.Color(0xf0a070), dusk * 0.55 * smooth(-0.15, 0.1, elevation));
+    this.#mist.amount.value = 0.18 + 0.3 * dusk;
 
     const u = (this.#sky.material as THREE.ShaderMaterial).uniforms;
     u.horizon!.value.copy(this.horizon);
     u.zenith!.value.set(0x03060f).lerp(new THREE.Color(0x3f84d8), this.day);
     u.sun!.value.copy(this.sunDir);
     u.glowAmount!.value = smooth(-0.12, 0.05, elevation) * (1 - smooth(0.3, 0.7, elevation) * 0.8);
-    u.ground!.value.set(0x1c2a45).lerp(new THREE.Color(0x56733f), this.day);
+    u.ground!.value.set(0x1c2a45).lerp(new THREE.Color(0x6f7f55), this.day);
+    u.night!.value = 1 - this.day;
 
     atmosphere.sunDir.value.copy(this.sunDir);
     atmosphere.sunTint.value.copy(this.#sun.color).lerp(this.horizon, 0.25).multiplyScalar(this.day);
@@ -184,7 +204,6 @@ export class World {
     this.#env?.dispose();
     this.#env = next;
     this.scene.environment = next.texture;
-    this.scene.environmentIntensity = 1;
   }
 
   /** Aim the sun's shadow box at what the camera looks at; `span` is how much ground matters (the camera's distance from it). */
@@ -217,6 +236,7 @@ export class World {
   }
 
   update(dt: number): void {
+    this.#mist.time.value += dt;
     for (const c of this.#clouds) {
       c.position.x += dt * 0.9;
       if (c.position.x > HALF_X + 25) c.position.x = -HALF_X - 25;
@@ -457,6 +477,35 @@ export class World {
     this.#solid(new THREE.CylinderGeometry(0.1, 0.12, 2.2, 6), 0x5a3d22, [TRAILHEAD.x - 3, th + 1.1, TRAILHEAD.z + 2]);
     this.#solid(new RoundedBoxGeometry(1.8, 0.8, 0.14, 2, 0.03), 0x8b5a2b, [TRAILHEAD.x - 3, th + 2.1, TRAILHEAD.z + 2]);
     this.#label('TRAILHEAD', new THREE.Vector3(TRAILHEAD.x - 3, th + 3.6, TRAILHEAD.z + 2));
+  }
+
+  /** A big transparent plane just above the valley floor; the hill's slopes rise through it. */
+  #addMist(): void {
+    const material = new THREE.ShaderMaterial({
+      transparent: true,
+      depthWrite: false,
+      side: THREE.DoubleSide,
+      fog: false,
+      uniforms: this.#mist,
+      vertexShader: 'varying vec3 vW; void main(){ vec4 w = modelMatrix * vec4(position, 1.0); vW = w.xyz; gl_Position = projectionMatrix * viewMatrix * w; }',
+      fragmentShader: `
+        uniform float time; uniform float amount; uniform vec3 tint;
+        varying vec3 vW;
+        float h(vec2 p) { p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
+        float vn(vec2 p) { vec2 i = floor(p); vec2 f = fract(p); f = f * f * (3.0 - 2.0 * f);
+          return mix(mix(h(i), h(i + vec2(1.0, 0.0)), f.x), mix(h(i + vec2(0.0, 1.0)), h(i + vec2(1.0, 1.0)), f.x), f.y); }
+        void main() {
+          vec2 p = vW.xz * 0.012 + vec2(time * 0.01, time * 0.004);
+          float n = vn(p) * 0.6 + vn(p * 2.3 + 9.0) * 0.4;
+          float d = distance(vW, cameraPosition);
+          float a = smoothstep(0.35, 0.75, n) * amount * smoothstep(25.0, 110.0, d) * (1.0 - smoothstep(380.0, 700.0, d));
+          gl_FragColor = vec4(mix(tint, vec3(1.0), 0.35), a);
+        }`,
+    });
+    const mist = new THREE.Mesh(new THREE.PlaneGeometry(1600, 1600).rotateX(-Math.PI / 2), material);
+    mist.position.y = 1.6;
+    mist.renderOrder = 2;
+    this.scene.add(mist);
   }
 
   #addClouds(): void {

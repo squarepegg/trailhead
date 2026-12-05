@@ -20,6 +20,8 @@ export interface Settings {
   readonly envStep: number;
   /** Fraction of triangles kept in trees, bushes, grass and flowers (1 keeps them all). */
   readonly detail: number;
+  /** Low-lying mist over the valley. */
+  readonly mist: boolean;
 }
 
 /**
@@ -32,9 +34,9 @@ interface Tuning extends Settings {
 }
 
 export const TIERS: Record<Tier, Tuning> = {
-  low: { dpr: 1, samples: 0, shadow: 1024, trees: 250, cover: 800, bloom: false, tilt: false, grade: false, octaves: 2, envStep: 0.06, detail: 0.35, cost: 5 },
-  med: { dpr: 1.5, samples: 4, shadow: 2048, trees: 450, cover: 1700, bloom: false, tilt: true, grade: true, octaves: 3, envStep: 0.03, detail: 0.5, cost: 13 },
-  high: { dpr: 2, samples: 4, shadow: 4096, trees: 620, cover: 2600, bloom: true, tilt: true, grade: true, octaves: 4, envStep: 0.015, detail: 0.7, cost: 25 },
+  low: { dpr: 1, samples: 0, shadow: 1024, trees: 250, cover: 800, bloom: false, tilt: false, grade: false, octaves: 2, envStep: 0.06, detail: 0.35, mist: false, cost: 5 },
+  med: { dpr: 1.5, samples: 4, shadow: 2048, trees: 450, cover: 1700, bloom: false, tilt: true, grade: true, octaves: 3, envStep: 0.03, detail: 0.5, mist: true, cost: 13 },
+  high: { dpr: 2, samples: 4, shadow: 4096, trees: 620, cover: 2600, bloom: true, tilt: true, grade: true, octaves: 4, envStep: 0.015, detail: 0.7, mist: true, cost: 25 },
 };
 
 /** A frame must fit in this many GPU milliseconds: 60 fps with headroom for the CPU and the compositor. */
@@ -71,5 +73,6 @@ export function settingsFor(tier: Tier, params: URLSearchParams): Settings {
     octaves: num('octaves', t.octaves),
     envStep: num('envStep', t.envStep),
     detail: num('detail', t.detail),
+    mist: flag('mist', t.mist),
   };
 }
