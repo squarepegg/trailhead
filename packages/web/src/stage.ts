@@ -206,6 +206,7 @@ export function createStage(app: HTMLElement, world: World, params: URLSearchPar
       grade.uniforms.warmth!.value = world.day;
       const focus = driven ? lookAt : controls.target;
       world.focus(focus, camera.position.distanceTo(focus));
+      world.lod(camera.position);
       renderer.toneMappingExposure = 0.95
       const blur = driven ? 0 : 1.6 * smoothDistance(camera.position.distanceTo(controls.target));
       tiltX.uniforms.amount!.value = blur;

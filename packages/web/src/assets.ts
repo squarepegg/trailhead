@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { KTX2Loader } from 'three/addons/loaders/KTX2Loader.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
+import { simplifierReady } from './lod.ts';
 
 /** The CC0 models from tevy.dev and Quaternius, and the CC BY enduro from vinish.dev (see public/models/CREDITS.md). */
 export interface Assets {
@@ -75,6 +76,7 @@ export async function loadAssets(renderer: THREE.WebGLRenderer): Promise<Assets>
     loader.loadAsync(`${base}models/scenery.glb`),
   ]);
   ktx2.dispose();
+  await simplifierReady;
   // The bundle is a flat list of RootNode > <mesh name>; index each prop by that name.
   const props = new Map<string, THREE.Object3D>();
   for (const root of scenery.scene.children) {

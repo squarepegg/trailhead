@@ -11,7 +11,7 @@ Done and visually checked in headless WebKit (never on a real GPU):
 - Contact shadows: instanced blobs under trees/rocks/buildings/stations and every rider (`contact.ts`, `World.contact`, fed in `main.ts`).
 
 Known gaps / caveats:
-- **Frame rate is heavy.** Measured only on an Apple M3 Max (step 0): 1080p DPR 1 overview GPU 11-27 ms in `high`, ~8 `med`, ~3 `low`; ~2.9k draw calls and ~3.0M triangles even in `low` (not tier-gated; cause not profiled, likely riders, lifts and one instanced mesh per material, doubled by the shadow pass). Integrated GPUs unmeasured, so the 60 fps budget there is unproven and probably missed. Next perf lever: cut draw calls/triangles, shadow cost, MSAA.
+- **Frame rate is heavy.** Measured only on an Apple M3 Max: 1080p DPR 1 overview GPU 11-27 ms in `high`, ~8 `med`, ~3 `low`. The perf pass cut `high` overview from 2954 calls / 6.4M triangles to 2106 / 2.8M (descent 1419 / 5.5M to 1266 / 3.6M) with distance LOD for scattered props and riders (`lod.ts`, `Scatter`, `Rider.setDistance`); GPU ms did not visibly move on the M3 Max. Integrated GPUs unmeasured, so the 60 fps budget there is unproven. Remaining levers: one draw call per rider part near the camera (merge or share materials), shadow cost, MSAA, near-camera tree triangles.
 - Riders on a lift are hidden (only the bike hangs on the cabin rack); not drawn seated.
 - Lift towers cross the east end of the jump line; riders spawning at the same progress overlap until gap logic separates them.
 - Recording (`● rec`) unverified. Pedalling legs checked only visually from two frames.

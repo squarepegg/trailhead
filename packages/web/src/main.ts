@@ -293,6 +293,7 @@ function frame(): void {
     }
   }
   for (const r of riders.values()) {
+    r.setDistance(stage.camera.position.distanceTo(r.root.position));
     const at = r.update(dt, now, world);
     if (at) puff(at);
   }

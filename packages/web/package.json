@@ -9,9 +9,10 @@
     "test": "vitest run"
   },
   "dependencies": {
+    "@viz/bindings": "workspace:*",
     "@viz/core": "workspace:*",
-    "three": "^0.180.0",
-    "@viz/bindings": "workspace:*"
+    "meshoptimizer": "^1.3.0",
+    "three": "^0.180.0"
   },
   "devDependencies": {
     "@types/three": "^0.180.0",

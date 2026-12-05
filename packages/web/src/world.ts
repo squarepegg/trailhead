@@ -1,11 +1,12 @@
 import * as THREE from 'three';
 import { CSS2DObject } from 'three/addons/renderers/CSS2DRenderer.js';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
-import { instance, prepareFoliage, type Spot } from './scenery.ts';
+import { instance, prepareFoliage, Scatter, type InstanceOptions, type Spot } from './scenery.ts';
 import { atmosphere } from './atmosphere.ts';
 import { ContactShadows, type Contact } from './contact.ts';
 import { withGroundDetail } from './terrain-material.ts';
 import { quality } from './quality.ts';
+import { simplify } from './lod.ts';
 import { buildCourse, LIFT_COLORS, type Course, type Route, type RouteName } from './course.ts';
 import { buildDirt } from './dirt.ts';
 import { Lift } from './lift.ts';
@@ -22,6 +23,8 @@ const PALETTE = {
   dirt: new THREE.Color(0xa87649),
   dirtDark: new THREE.Color(0x86593a),
 };
+/** A spot within this many world units of the camera draws the full prop; farther ones draw the light copy. */
+const NEAR = 85;
 
 export class World {
   readonly scene = new THREE.Scene();
@@ -85,6 +88,7 @@ export class World {
   /** Where things meet the ground, for soft contact shadows. */
   readonly #contacts: Contact[] = [];
   readonly contact = new ContactShadows(256);
+  readonly #scatters: Scatter[] = [];
 
   constructor() {
     this.course = buildCourse();
@@ -199,6 +203,19 @@ export class World {
     this.#sun.position.copy(p).addScaledVector(this.sunDir, 90);
   }
 
+  /** Sort the scattered props into near and far copies for a camera at `at`; call once a frame before rendering. */
+  lod(at: THREE.Vector3): void {
+    for (const s of this.#scatters) s.update(at, NEAR);
+  }
+
+  /** Scatter a prop over `spots`: `quality.detail` thins every copy, and the far copy, drawn from a distance, loses most of what is left. */
+  #scatter(root: THREE.Object3D, height: number, spots: readonly Spot[], opts: InstanceOptions): void {
+    const keep = (ratio: number) => (g: THREE.BufferGeometry) => (ratio < 1 ? simplify(g, ratio, 0.15) : g);
+    const scatter = new Scatter(root, height, spots, opts, { near: keep(quality.detail), far: keep(quality.detail * 0.4) });
+    this.#scatters.push(scatter);
+    this.scene.add(scatter.group);
+  }
+
   update(dt: number): void {
     for (const c of this.#clouds) {
       c.position.x += dt * 0.9;
@@ -310,7 +327,7 @@ export class World {
       if (rand() < (h < 3 ? 0.55 : 0.2)) broadleaf[n % 2]!.push(spot);
       else pines[n % 3]!.push(spot);
     }
-    const add = (name: string, height: number, spots: Spot[]) => this.scene.add(instance(prop(name), height, spots, { brightness: 1.45 }));
+    const add = (name: string, height: number, spots: Spot[]) => this.#scatter(prop(name), height, spots, { brightness: 1.45 });
     ['Pine_4', 'Pine_1', 'Pine_5'].forEach((name, i) => add(name, 4.6, pines[i]!));
     ['CommonTree_1', 'CommonTree_3'].forEach((name, i) => add(name, 3.8, broadleaf[i]!));
   }
@@ -343,7 +360,7 @@ export class World {
       kind.spots.push({ p: new THREE.Vector3(x, h, z), yaw: rand() * Math.PI * 2, scale: 0.7 + rand() * 0.7, tint: rand() });
       n++;
     }
-    for (const k of Object.values(kinds)) this.scene.add(instance(prop(k.name), k.height, k.spots, { castShadow: k.shadow, brightness: 1.2 }));
+    for (const k of Object.values(kinds)) this.#scatter(prop(k.name), k.height, k.spots, { castShadow: k.shadow, brightness: 1.2 });
     for (const s of kinds.bushFlowers.spots) this.#contacts.push({ x: s.p.x, z: s.p.z, rx: s.scale * 0.8, rz: s.scale * 0.8 });
 
     const pebbles = { round: [] as Spot[], square: [] as Spot[] };

@@ -7,6 +7,7 @@ import { JUMP, LANDING_HEIGHT, LIFT_COLORS, type Leg, type Route, type RouteName
 import { CABIN_SPEED, createCabin, RACK } from './lift.ts';
 import { COURSE, groundTop, YARD, yardSlot } from './terrain.ts';
 import { addTripleCrown } from './triple-crown.ts';
+import { simplify } from './lod.ts';
 import type { World } from './world.ts';
 
 const DAY = 86_400_000;
@@ -38,6 +39,10 @@ const SPEED: Record<Leg, number> = { return: 4.2, climb: 2.7, lift: 0, flow: 4.6
 /** Busy repos hustle, dormant ones plod. */
 const PACE = { summit: 1.15, climb: 1.0, descent: 0.9, pub: 0.75 } as const;
 const MODEL_SCALE = 1.7; // metres to world units: big enough to read from the overview
+/** Beyond this many world units from the camera a rider draws light geometry and skips parts smaller than `TINY`; it comes back at `FAR_FROM - FAR_BAND`. */
+const FAR_FROM = 40;
+const FAR_BAND = 8;
+const TINY = 0.4;
 const PERSON_SCALE = 1.06; // the cyclist is a touch short for this bike
 const SIDE = -0.95; // where the rider stands beside the parked bike (model space, -x faces the camera)
 const PARK_LEAN = 0.32;
@@ -197,6 +202,9 @@ export class Rider {
   #spin = 0;
   #pedal = 0;
   #dustClock = 0;
+  /** Meshes with a light version for when the rider is far from the camera. */
+  readonly #detail: { mesh: THREE.Mesh; near: THREE.BufferGeometry; far: THREE.BufferGeometry; tiny: boolean }[] = [];
+  #far = false;
   #air_: { lip: number; trick: Trick } | null = null;
   #laps = 0;
   #leg: Leg = 'climb';
@@ -305,10 +313,18 @@ export class Rider {
     this.#mug.visible = false;
     this.root.add(this.#mug);
 
+    const size = new THREE.Vector3();
     this.root.traverse((o) => {
       if (o instanceof THREE.Mesh) {
         o.castShadow = true;
         o.receiveShadow = true;
+        const heavy = o.geometry.index !== null && o.geometry.index.count > 450;
+        this.#detail.push({
+          mesh: o,
+          near: o.geometry,
+          far: heavy ? simplify(o.geometry, 0.1, 0.3) : o.geometry,
+          tiny: new THREE.Box3().setFromObject(o).getSize(size).length() < TINY,
+        });
       }
     });
 
@@ -330,6 +346,17 @@ export class Rider {
   setView(view: ProjectView): void {
     this.view = view;
     this.#applyText();
+  }
+
+  /** Call each frame with the camera's distance: far riders swap to light geometry (shared between riders on the same model). */
+  setDistance(metres: number): void {
+    const far = metres > (this.#far ? FAR_FROM - FAR_BAND : FAR_FROM);
+    if (far === this.#far) return;
+    this.#far = far;
+    for (const d of this.#detail) {
+      d.mesh.geometry = far ? d.far : d.near;
+      d.mesh.visible = !(far && d.tiny);
+    }
   }
 
   // --- what the ride cam needs ---------------------------------------------
