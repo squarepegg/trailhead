@@ -15,7 +15,7 @@ Known gaps / caveats:
 - Riders on a lift are hidden (only the bike hangs on the cabin rack); not drawn seated.
 - Lift towers cross the east end of the jump line; riders spawning at the same progress overlap until gap logic separates them.
 - Recording (`● rec`) unverified. Pedalling legs checked only visually from two frames.
-- Foliage is still low-poly Quaternius cards.
+- Foliage cards are still alpha-cut Quaternius cards (now the full-detail MegaKit trees); no impostors.
 - Village is just the Inn + yard; summit has only flag, cairn, FLOW/A-LINE signs.
 - Early-morning forest (`?hour=7.2&cam=descent`) is still dark under the pines; the overview horizon is less milky but still hazy.
 - The built-in GTAO/SSAO passes were rejected: their normal pass renders cut-out foliage as solid cards.
@@ -44,9 +44,8 @@ Known gaps / caveats:
 - Trees do not sway.
 
 ### 3. Vegetation and props
-- Replace low-poly trees with higher-detail pines/aspens (alpha-cut leaf cards + LODs + impostors). Source must be CC0/permissive; check poly.pizza, Quaternius, Kenney first; otherwise author. Keep `prepareFoliage` outward-normal behaviour.
-- Trailside detail: logs, stumps, mossy boulders, fences, signs, lanterns.
-- Contact blobs auto-follow if added through `World.#contacts`.
+- Done: the earlier trees were decimated copies of the MegaKit models. Now `nature.glb` holds the full-detail originals (5 pines, 5 broadleaf, 2 dead trees, CC0), each at its own height; dead trees are about 4% of the forest. Tier `detail` thins them at load (`lod.ts`) and the `Scatter` far copy thins them further, so tris stay near the previous level (overview high 2.8M to 3.1M, descent high 3.6M to 4.3M).
+- Not done: impostors for the far forest, trailside detail (logs, stumps, mossy boulders, fences, signs, lanterns), aspens (the pack has none). Contact blobs follow trees automatically.
 
 ### 4. Whistler village and park buildings
 - Timber lodges (Fantasy House x3 BH2XHWUNmF/dcPho4SUA3/he3p42mUTH, Bell Tower ux44tbeQvj, Stable qhNQSOGGbi, Market Stand hts7l0NZxW/DGIM5HGISb, Well QlqncKYxXb from poly.pizza Medieval Village Pack, CC0). Rebuild `scenery.glb` with a gltf-transform script (`/tmp/gt/build.mjs` is gone in a new session: recreate from `packages/web/public/models/scenery.glb` + sources) and add to `World.#addPub`-style layout around `VILLAGE`/`YARD` (`terrain.ts`), keep `#keepClear` circles in sync.

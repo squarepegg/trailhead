@@ -62,11 +62,11 @@ const wheelRadius = (scene: THREE.Object3D, names: string[]): number => {
 
 const base = import.meta.env.BASE_URL;
 
-/** The riders ship meshopt geometry and Basis (KTX2) textures; the scenery ships meshopt geometry and WebP textures. */
+/** The riders ship meshopt geometry and Basis (KTX2) textures; the scenery and the trees ship meshopt geometry and WebP textures. */
 export async function loadAssets(renderer: THREE.WebGLRenderer): Promise<Assets> {
   const ktx2 = new KTX2Loader().setTranscoderPath(`${base}basis/`).detectSupport(renderer);
   const loader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder).setKTX2Loader(ktx2);
-  const [trail, enduro, hardtail, bmx, ebike, people, scenery] = await Promise.all([
+  const [trail, enduro, hardtail, bmx, ebike, people, scenery, trees] = await Promise.all([
     loader.loadAsync(`${base}models/mountain-bicycle-lod1.glb`),
     loader.loadAsync(`${base}models/enduro-bike-lod1.glb`),
     loader.loadAsync(`${base}models/mountain-bike-lod1.glb`),
@@ -74,12 +74,13 @@ export async function loadAssets(renderer: THREE.WebGLRenderer): Promise<Assets>
     loader.loadAsync(`${base}models/electric-bike-lod1.glb`),
     Promise.all(PEOPLE.map((name) => loader.loadAsync(`${base}models/${name}-lod1.glb`))),
     loader.loadAsync(`${base}models/scenery.glb`),
+    loader.loadAsync(`${base}models/nature.glb`),
   ]);
   ktx2.dispose();
   await simplifierReady;
-  // The bundle is a flat list of RootNode > <mesh name>; index each prop by that name.
+  // The bundles are flat lists of RootNode > <mesh name>; index each prop by that name.
   const props = new Map<string, THREE.Object3D>();
-  for (const root of scenery.scene.children) {
+  for (const root of [...scenery.scene.children, ...trees.scene.children]) {
     const prop = root.children[0] ?? root;
     props.set(prop.name, root);
   }

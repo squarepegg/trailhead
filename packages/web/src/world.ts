@@ -25,6 +25,11 @@ const PALETTE = {
 };
 /** A spot within this many world units of the camera draws the full prop; farther ones draw the light copy. */
 const NEAR = 85;
+/** The Stylized Nature MegaKit trees, each with its own height in world units (about 0.45 of the model's own height, so the variants keep their proportions). */
+const PINES = [{ name: 'Pine_1', height: 3.3 }, { name: 'Pine_2', height: 3.3 }, { name: 'Pine_3', height: 3.4 }, { name: 'Pine_4', height: 4.6 }, { name: 'Pine_5', height: 3.9 }] as const;
+const BROADLEAF = [{ name: 'CommonTree_1', height: 3.8 }, { name: 'CommonTree_2', height: 4 }, { name: 'CommonTree_3', height: 4.9 }, { name: 'CommonTree_4', height: 4.9 }, { name: 'CommonTree_5', height: 3.6 }] as const;
+/** Dead trees, a few among the living. */
+const SNAGS = [{ name: 'DeadTree_1', height: 3.3 }, { name: 'DeadTree_5', height: 5.7 }] as const;
 /** Direction to the moon: behind the hill from the overview camera, so the night sky has something in it. */
 const MOON = new THREE.Vector3(0.35, 0.5, -0.8).normalize();
 
@@ -330,8 +335,9 @@ export class World {
 
   #addForest(prop: Prop, trail: readonly THREE.Vector3[]): void {
     const rand = rng(7);
-    const pines: Spot[][] = [[], [], []];
-    const broadleaf: Spot[][] = [[], []];
+    const pines: Spot[][] = PINES.map(() => []);
+    const broadleaf: Spot[][] = BROADLEAF.map(() => []);
+    const snags: Spot[][] = SNAGS.map(() => []);
     let n = 0;
     for (let attempt = 0; attempt < 16000 && n < quality.trees; attempt++) {
       const x = (rand() - 0.5) * 2 * (HALF_X - 6);
@@ -346,12 +352,16 @@ export class World {
       const spot: Spot = { p: new THREE.Vector3(x, h, z), yaw: rand() * Math.PI * 2, scale: 0.8 + rand() * 0.7, tint: rand() };
       n++;
       this.#contacts.push({ x, z, rx: spot.scale * 1.3, rz: spot.scale * 1.3 });
-      if (rand() < (h < 3 ? 0.55 : 0.2)) broadleaf[n % 2]!.push(spot);
-      else pines[n % 3]!.push(spot);
+      const kind = rand();
+      if (kind < 0.04) snags[n % SNAGS.length]!.push(spot);
+      else if (kind < (h < 3 ? 0.55 : 0.22)) broadleaf[n % BROADLEAF.length]!.push(spot);
+      else pines[n % PINES.length]!.push(spot);
     }
-    const add = (name: string, height: number, spots: Spot[]) => this.#scatter(prop(name), height, spots, { brightness: 1.45 });
-    ['Pine_4', 'Pine_1', 'Pine_5'].forEach((name, i) => add(name, 4.6, pines[i]!));
-    ['CommonTree_1', 'CommonTree_3'].forEach((name, i) => add(name, 3.8, broadleaf[i]!));
+    const add = (kinds: readonly { name: string; height: number }[], spots: Spot[][]) =>
+      kinds.forEach(({ name, height }, i) => this.#scatter(prop(name), height, spots[i]!, { brightness: 1.45 }));
+    add(PINES, pines);
+    add(BROADLEAF, broadleaf);
+    add(SNAGS, snags);
   }
 
   /** Grass, flowers, bushes and ferns scattered on the open ground, and pebbles strewn along the trail edge. */
