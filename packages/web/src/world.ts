@@ -1,6 +1,9 @@
 import * as THREE from 'three';
 import { CSS2DObject } from 'three/addons/renderers/CSS2DRenderer.js';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
+import { instance, prepareFoliage, type Spot } from './scenery.ts';
+
+type Prop = (name: string) => THREE.Object3D;
 
 /** World extent: x in [-HALF_X, HALF_X], z in [-HALF_Z, HALF_Z]. Far beyond the trails, fog and distance hide the edge. */
 const HALF_X = 60;
@@ -255,9 +258,6 @@ export class World {
 
     const trail = this.circuit.points();
     this.#addTerrain(trail);
-    this.#addTrees(trail);
-    this.#addRocks(trail);
-    this.#addPub();
     this.#addLandmarks();
     this.#addKickers();
     this.#addClouds();
@@ -349,10 +349,27 @@ export class World {
     return this.#distToTrail(x, z, trail) > margin;
   }
 
-  #addTrees(trail: readonly THREE.Vector3[]): void {
+  /** Trees, ground cover, rocks and the pub, from the CC0 Quaternius scenery bundle. Call once after the assets load. */
+  dress(scenery: ReadonlyMap<string, THREE.Object3D>): void {
+    const prop: Prop = (name) => {
+      const found = scenery.get(name);
+      if (!found) throw new Error(`scenery.glb has no "${name}"`);
+      return found;
+    };
+    for (const root of scenery.values()) prepareFoliage(root);
+    const trail = this.circuit.points();
+    this.#addForest(prop, trail);
+    this.#addGroundCover(prop, trail);
+    this.#addRocks(prop, trail);
+    this.#addPub(prop);
+  }
+
+  #addForest(prop: Prop, trail: readonly THREE.Vector3[]): void {
     const rand = rng(7);
-    const spots: { p: THREE.Vector3; s: number; tint: number }[] = [];
-    for (let attempt = 0; attempt < 4000 && spots.length < 280; attempt++) {
+    const pines: Spot[][] = [[], [], []];
+    const broadleaf: Spot[][] = [[], []];
+    let n = 0;
+    for (let attempt = 0; attempt < 4000 && n < 280; attempt++) {
       const x = (rand() - 0.5) * 2 * (HALF_X - 6);
       const z = (rand() - 0.5) * 2 * (HALF_Z - 4);
       const h = groundTop(x, z);
@@ -360,58 +377,74 @@ export class World {
       // Thicker forest on the slopes than on the valley floor.
       if (h < 1.2 && rand() < 0.5) continue;
       if (z > 17 && rand() < 0.75) continue; // keep the foreground open so the trail reads
-      spots.push({ p: new THREE.Vector3(x, h, z), s: 0.8 + rand() * 0.9, tint: rand() });
+      const spot: Spot = { p: new THREE.Vector3(x, h, z), yaw: rand() * Math.PI * 2, scale: 0.8 + rand() * 0.7, tint: rand() };
+      n++;
+      if (rand() < (h < 3 ? 0.55 : 0.2)) broadleaf[n % 2]!.push(spot);
+      else pines[n % 3]!.push(spot);
     }
-    const trunkGeo = new THREE.CylinderGeometry(0.1, 0.16, 1.1, 6);
-    const cones = [
-      new THREE.ConeGeometry(1.1, 1.7, 7).translate(0, 1.5, 0),
-      new THREE.ConeGeometry(0.85, 1.5, 7).translate(0, 2.4, 0),
-      new THREE.ConeGeometry(0.6, 1.3, 7).translate(0, 3.2, 0),
-    ];
-    const trunks = new THREE.InstancedMesh(trunkGeo.translate(0, 0.55, 0), new THREE.MeshStandardMaterial({ color: 0x5a3d22, roughness: 1 }), spots.length);
-    const crowns = cones.map((g) => new THREE.InstancedMesh(g, new THREE.MeshStandardMaterial({ roughness: 0.9, flatShading: true }), spots.length));
-    const m = new THREE.Matrix4();
-    const q = new THREE.Quaternion();
-    const col = new THREE.Color();
-    spots.forEach((t, i) => {
-      q.setFromEuler(new THREE.Euler(0, t.tint * 6.28, 0));
-      m.compose(t.p, q, new THREE.Vector3(t.s, t.s * (0.9 + t.tint * 0.3), t.s));
-      trunks.setMatrixAt(i, m);
-      col.setHSL(0.33 + t.tint * 0.07, 0.55, 0.15 + t.tint * 0.09);
-      for (const crown of crowns) {
-        crown.setMatrixAt(i, m);
-        crown.setColorAt(i, col);
-      }
-    });
-    for (const mesh of [trunks, ...crowns]) {
-      mesh.castShadow = true;
-      mesh.receiveShadow = true;
-      this.scene.add(mesh);
-    }
+    const add = (name: string, height: number, spots: Spot[]) => this.scene.add(instance(prop(name), height, spots, { brightness: 1.45 }));
+    ['Pine_4', 'Pine_1', 'Pine_5'].forEach((name, i) => add(name, 4.6, pines[i]!));
+    ['CommonTree_1', 'CommonTree_3'].forEach((name, i) => add(name, 3.8, broadleaf[i]!));
   }
 
-  #addRocks(trail: readonly THREE.Vector3[]): void {
+  /** Grass, flowers, bushes and ferns scattered on the open ground, and pebbles strewn along the trail edge. */
+  #addGroundCover(prop: Prop, trail: readonly THREE.Vector3[]): void {
+    const rand = rng(31);
+    const kinds = {
+      grassShort: { name: 'Grass_Common_Short', height: 0.5, spots: [] as Spot[], shadow: false },
+      grassTall: { name: 'Grass_Common_Tall', height: 0.8, spots: [] as Spot[], shadow: false },
+      flowers: { name: 'Flower_4_Group', height: 0.55, spots: [] as Spot[], shadow: false },
+      bushFlowers: { name: 'Bush_Common_Flowers', height: 0.9, spots: [] as Spot[], shadow: true },
+      fern: { name: 'Fern_1', height: 0.45, spots: [] as Spot[], shadow: false },
+    };
+    let n = 0;
+    for (let attempt = 0; attempt < 9000 && n < 1500; attempt++) {
+      const x = (rand() - 0.5) * 2 * (HALF_X - 4);
+      const z = (rand() - 0.5) * 2 * (HALF_Z - 3);
+      const h = groundTop(x, z);
+      if (h > 7.5 || !this.#clear(x, z, trail, 1.5)) continue;
+      const r = rand();
+      const kind =
+        r < 0.42 ? kinds.grassShort
+        : r < 0.64 ? kinds.grassTall
+        : r < 0.72 ? (h < 4 ? kinds.flowers : kinds.grassShort)
+        : r < 0.8 ? kinds.bushFlowers
+        : h > 1.2 ? kinds.fern
+        : kinds.grassTall;
+      kind.spots.push({ p: new THREE.Vector3(x, h, z), yaw: rand() * Math.PI * 2, scale: 0.7 + rand() * 0.7, tint: rand() });
+      n++;
+    }
+    for (const k of Object.values(kinds)) this.scene.add(instance(prop(k.name), k.height, k.spots, { castShadow: k.shadow, brightness: 1.2 }));
+
+    const pebbles = { round: [] as Spot[], square: [] as Spot[] };
+    for (let attempt = 0; attempt < 6000 && pebbles.round.length + pebbles.square.length < 160; attempt++) {
+      const x = (rand() - 0.5) * 2 * (HALF_X - 4);
+      const z = (rand() - 0.5) * 2 * (HALF_Z - 3);
+      if (!this.#clear(x, z, trail, 1) || this.#distToTrail(x, z, trail) > 2.6) continue;
+      const spot: Spot = { p: new THREE.Vector3(x, groundTop(x, z), z), yaw: rand() * Math.PI * 2, scale: 0.5 + rand() * 0.9, tint: rand() };
+      (rand() < 0.5 ? pebbles.round : pebbles.square).push(spot);
+    }
+    this.scene.add(instance(prop('Pebble_Round_1'), 0.1, pebbles.round, { castShadow: false }));
+    this.scene.add(instance(prop('Pebble_Square_1'), 0.1, pebbles.square, { castShadow: false }));
+  }
+
+  #addRocks(prop: Prop, trail: readonly THREE.Vector3[]): void {
     const rand = rng(23);
-    const spots: THREE.Vector3[] = [];
-    for (let attempt = 0; attempt < 1500 && spots.length < 60; attempt++) {
+    const variants: Spot[][] = [[], [], []];
+    for (let attempt = 0, n = 0; attempt < 1500 && n < 60; attempt++) {
       const x = (rand() - 0.5) * 80;
       const z = (rand() - 0.5) * 50;
       const h = groundTop(x, z);
       if (h < 1.5 || !this.#clear(x, z, trail, 1.9)) continue;
-      spots.push(new THREE.Vector3(x, h, z));
+      const scale = 0.6 + rand() * 1;
+      variants[n++ % 3]!.push({ p: new THREE.Vector3(x, h - 0.06 * scale, z), yaw: rand() * Math.PI * 2, scale, tint: rand() });
     }
-    const rocks = new THREE.InstancedMesh(new THREE.IcosahedronGeometry(0.6, 0), new THREE.MeshStandardMaterial({ color: 0x8a8782, roughness: 0.95, flatShading: true }), spots.length);
-    const m = new THREE.Matrix4();
-    const q = new THREE.Quaternion();
-    spots.forEach((p, i) => {
-      q.setFromEuler(new THREE.Euler(rand() * 3, rand() * 3, rand() * 3));
-      const s = 0.5 + rand() * 1.1;
-      m.compose(p.clone().setY(p.y + 0.1), q, new THREE.Vector3(s * 1.2, s * 0.8, s));
-      rocks.setMatrixAt(i, m);
-    });
-    rocks.castShadow = true;
-    rocks.receiveShadow = true;
-    this.scene.add(rocks);
+    ['Rock_Medium_1', 'Rock_Medium_2', 'Rock_Medium_3'].forEach((name, i) => this.scene.add(instance(prop(name), 1, variants[i]!, { brightness: 1.7 })));
+    // The summit cairn: three stacked rocks under the flag.
+    const top = groundTop(0, 0);
+    for (const [name, height, y, yaw] of [['Rock_Medium_1', 1.1, -0.1, 0.4], ['Rock_Medium_2', 0.8, 0.8, 2], ['Rock_Medium_3', 0.55, 1.4, 4]] as const) {
+      this.scene.add(instance(prop(name), height, [{ p: new THREE.Vector3(0, top + y, 1.4), yaw, scale: 1, tint: 0.6 }], { brightness: 1.7 }));
+    }
   }
 
   #label(text: string, at: THREE.Vector3): void {
@@ -433,28 +466,19 @@ export class World {
     return mesh;
   }
 
-  #addPub(): void {
-    const base = GROUND;
-    const pub = new THREE.Group();
-    pub.position.set(33.5, base, 9);
-    this.scene.add(pub);
-    const wood = 0x8b5a2b;
-    this.#solid(new RoundedBoxGeometry(6.2, 3.2, 7.6, 3, 0.1), wood, [0, 1.6, 0], pub);
-    this.#solid(new RoundedBoxGeometry(6.6, 0.25, 8, 2, 0.05), 0x5a3a1c, [0, 0.12, 0], pub); // plinth
-    // Pitched roof: two slabs meeting at the ridge, which runs along z.
-    for (const side of [-1, 1]) {
-      const slab = this.#solid(new RoundedBoxGeometry(3.9, 0.22, 8.4, 2, 0.05), 0x9c2f2f, [side * 1.55, 4.1, 0], pub);
-      slab.rotation.z = -side * 0.5;
-    }
-    this.#solid(new THREE.CylinderGeometry(0.18, 0.22, 1.6, 8), 0x666666, [1.6, 4.9, -2.2], pub); // chimney
-    this.#solid(new RoundedBoxGeometry(0.2, 2.2, 1.3, 2, 0.04), 0x2b1a0c, [-3.12, 1.2, 0], pub); // door facing the trail
-    for (const z of [-2.6, 2.6]) this.#solid(new RoundedBoxGeometry(0.2, 1.1, 1.3, 2, 0.04), this.#windows, [-3.12, 1.9, z], pub);
-    for (const x of [-1.5, 1.5]) this.#solid(new RoundedBoxGeometry(1.3, 1.1, 0.2, 2, 0.04), this.#windows, [x, 1.9, 3.85], pub);
-    for (const [bx, bz] of [[-4.2, -2.2], [-4.2, -1.2], [-4.6, -1.7]] as const) this.#solid(new THREE.CylinderGeometry(0.4, 0.4, 0.8, 12), 0x6b4423, [bx, 0.4, bz], pub);
-    this.#solid(new RoundedBoxGeometry(0.2, 2.4, 0.2, 1, 0.03), 0x4a3320, [-3.5, 1.2, 4.1], pub); // sign post
-    this.#lantern.position.set(-4.6, 3.1, 1.2);
-    pub.add(this.#lantern);
-    this.#label('PUB', new THREE.Vector3(33.5, 7.8, 9));
+  /** The Quaternius Fantasy Inn with its yard props. The door faces the trail (-x), where riders park. */
+  #addPub(prop: Prop): void {
+    const at = (x: number, z: number, yaw = 0, scale = 1, tint = 0.5): Spot => ({ p: new THREE.Vector3(x, groundTop(x, z), z), yaw, scale, tint });
+    // The windows share one material so they can glow at night.
+    this.scene.add(instance(prop('Inn'), 5.4, [at(34, 9, -Math.PI / 2)], { material: (m) => (m.name === 'Windows' ? this.#windows : m), tint: false }));
+    this.scene.add(instance(prop('Barrel'), 0.95, [at(31.6, 5.2), at(32.5, 4.8, 1), at(31.3, 4.3, 2)]));
+    this.scene.add(instance(prop('Bench_1'), 0.55, [at(29.8, 6.4, Math.PI / 2), at(29.8, 11.8, Math.PI / 2)], { tint: false }));
+    this.scene.add(instance(prop('Crate'), 0.7, [at(31.8, 13.6, 0.3), at(32.8, 13.2, 1.2)]));
+    this.scene.add(instance(prop('Hay'), 0.8, [at(33.6, 14.6, 0.5)]));
+    this.scene.add(instance(prop('Bonfire'), 0.8, [at(26, 15.4)], { tint: false }));
+    this.#lantern.position.set(30.2, 3.2, 10.6);
+    this.scene.add(this.#lantern);
+    this.#label('PUB', new THREE.Vector3(34, 7.8, 9));
   }
 
   /** Dirt wedges on the descent: everyone rolls over them, the newest repos send them. */
@@ -475,10 +499,7 @@ export class World {
 
   #addLandmarks(): void {
     const top = groundTop(0, 0);
-    // Summit cairn and flag.
-    for (const [r, y, ox] of [[0.7, 0.35, 0], [0.55, 0.95, 0.05], [0.4, 1.4, -0.05]] as const) {
-      this.#solid(new THREE.IcosahedronGeometry(r, 0), 0x9a968f, [ox, top + y, 1.4]);
-    }
+    // Summit flag (the cairn is in #addRocks).
     this.#solid(new THREE.CylinderGeometry(0.04, 0.04, 3.4, 6), 0xdddddd, [0, top + 2.2, 1.4]);
     this.#solid(new THREE.BoxGeometry(1.1, 0.7, 0.04), 0xd23b3b, [0.55, top + 3.4, 1.4]);
     this.#label('SUMMIT', new THREE.Vector3(0, top + 5.4, 1.4));

@@ -67,4 +67,4 @@ flowchart LR
 
 ## Credits
 
-The bike and rider are CC0 models from [tevy.dev](https://tevy.dev): [Mountain Bicycle](https://tevy.dev/models/mountain-bicycle) and [Cyclist](https://tevy.dev/models/cyclist). See `packages/web/public/models/CREDITS.md`.
+The bike and rider are CC0 models from [tevy.dev](https://tevy.dev): [Mountain Bicycle](https://tevy.dev/models/mountain-bicycle) and [Cyclist](https://tevy.dev/models/cyclist). The trees, rocks, plants and the pub are CC0 models by [Quaternius](https://quaternius.com). See `packages/web/public/models/CREDITS.md`.

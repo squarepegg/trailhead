@@ -19,6 +19,7 @@ const hud = document.getElementById('hud')!;
 const world = new World();
 const stage = createStage(app, world, params);
 const assets = await loadAssets(stage.renderer);
+world.dress(assets.scenery);
 
 // --- dust ---------------------------------------------------------------
 const DUST = 320;

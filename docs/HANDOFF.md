@@ -14,7 +14,7 @@ pnpm workspace, TypeScript, Node 26 native TS (no bun).
 - `packages/web`: Vite + three.js. `world.ts` (terrain, `Circuit`, kickers, pub, sky), `rider.ts` (glTF bike + cyclist, two-bone IK, state machine), `stage.ts` (camera/orbit, bloom, tilt-shift), `assets.ts` (meshopt + KTX2), `github.ts`/`demo.ts`/`live.ts` (data sources), `main.ts`.
 - `scripts/dev.mjs`: `pnpm dev` starts loopback-only SpacetimeDB (127.0.0.1:3000), publishes, runs collector + web.
 - Hosted build: `VITE_DEMO=1` reads GitHub directly (no DB). `.github/workflows/pages.yml` tests, builds, deploys on push to main.
-- Models: CC0 from tevy.dev in `packages/web/public/models` (+ Basis transcoder in `public/basis`).
+- Models: CC0 in `packages/web/public/models` (+ Basis transcoder in `public/basis`). Riders from tevy.dev; `scenery.glb` is a Quaternius bundle (nature + Fantasy Inn + props) built with glTF-Transform, looked up by mesh name in `assets.ts` and drawn by `scenery.ts` `instance()` via `World.dress()`.
 
 ## Verify
 `pnpm typecheck && pnpm test && pnpm build`. Visual debug URLs: `?demo`, `?hour=21`, `?cam=summit|descent|climb|pub`, `?follow=<repo>&start=0.6`.
