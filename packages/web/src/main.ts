@@ -259,6 +259,7 @@ frame();
 
 function frame(): void {
   requestAnimationFrame(frame);
+  stage.perf?.begin();
   const dt = Math.min(0.1, clock.getDelta());
   const now = clock.elapsedTime;
   if (now - lastHourSet > 1) {
@@ -323,4 +324,5 @@ function frame(): void {
     }
   }
   stage.render(dt);
+  stage.perf?.end();
 }

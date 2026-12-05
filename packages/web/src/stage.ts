@@ -8,6 +8,8 @@ import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { COURSE } from './terrain.ts';
 import type { World } from './world.ts';
+import { Perf } from './perf.ts';
+import { quality } from './quality.ts';
 import type { CamPose } from './ride-cam.ts';
 
 /** The original (smaller) course's coordinates, grown to the current course and its taller hill. */
@@ -74,6 +76,8 @@ function smoothDistance(d: number): number {
 
 export interface Stage {
   readonly renderer: THREE.WebGLRenderer;
+  /** The `?perf` overlay, when asked for. */
+  readonly perf: Perf | null;
   readonly camera: THREE.PerspectiveCamera;
   readonly labels: CSS2DRenderer;
   render(dt: number): void;
@@ -87,8 +91,8 @@ export interface Stage {
 
 export function createStage(app: HTMLElement, world: World, params: URLSearchParams): Stage {
   const renderer = new THREE.WebGLRenderer({ antialias: false, powerPreference: 'high-performance' });
-  renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
-  renderer.shadowMap.enabled = true;
+  renderer.setPixelRatio(Math.min(devicePixelRatio, quality.dpr));
+  renderer.shadowMap.enabled = quality.shadow > 0;
   renderer.shadowMap.type = THREE.PCFSoftShadowMap;
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
   app.append(renderer.domElement);
@@ -109,19 +113,22 @@ export function createStage(app: HTMLElement, world: World, params: URLSearchPar
   controls.maxPolarAngle = Math.PI * 0.47; // never under the ground
   controls.update();
 
-  // Post: MSAA scene, soft bloom (lit windows at night), tilt-shift, then tone mapping.
-  const target = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, samples: 4 });
+  // Post: MSAA scene, soft bloom (lit windows at night), tilt-shift, then tone mapping and the grade. Tiers switch passes off.
+  const target = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, samples: quality.samples });
   const composer = new EffectComposer(renderer, target);
   composer.addPass(new RenderPass(world.scene, camera));
   const bloom = new UnrealBloomPass(new THREE.Vector2(1, 1), 0.35, 0.6, 0.92);
+  bloom.enabled = quality.bloom;
   composer.addPass(bloom);
   const tiltX = new ShaderPass(TiltShift);
   const tiltY = new ShaderPass(TiltShift);
   tiltY.uniforms.direction!.value.set(0, 1);
+  tiltX.enabled = tiltY.enabled = quality.tilt;
   composer.addPass(tiltX);
   composer.addPass(tiltY);
   composer.addPass(new OutputPass());
   const grade = new ShaderPass(Grade);
+  grade.enabled = quality.grade;
   composer.addPass(grade);
 
   function resize(): void {
@@ -146,8 +153,11 @@ export function createStage(app: HTMLElement, world: World, params: URLSearchPar
   const lookAt = new THREE.Vector3();
   const before = { fov: camera.fov, near: camera.near, position: new THREE.Vector3(), target: new THREE.Vector3() };
 
+  const perf = params.has('perf') ? new Perf(renderer, quality) : null;
+
   return {
     renderer,
+    perf,
     camera,
     labels,
     follow(p, snap) {
@@ -200,7 +210,8 @@ export function createStage(app: HTMLElement, world: World, params: URLSearchPar
       const blur = driven ? 0 : 1.6 * smoothDistance(camera.position.distanceTo(controls.target));
       tiltX.uniforms.amount!.value = blur;
       tiltY.uniforms.amount!.value = blur;
-      composer.render();
+      if (perf) perf.gpu(() => composer.render());
+      else composer.render();
       labels.render(world.scene, camera);
     },
   };

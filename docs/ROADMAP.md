@@ -11,7 +11,7 @@ Done and visually checked in headless WebKit (never on a real GPU):
 - Contact shadows: instanced blobs under trees/rocks/buildings/stations and every rider (`contact.ts`, `World.contact`, fed in `main.ts`).
 
 Known gaps / caveats:
-- **Frame rate never measured on a real GPU.** ~700 trees, 2.6k grass tufts, 87k-vertex terrain, 4096 shadow map, per-pixel noise in the terrain shader, PMREM bakes. Do this first.
+- **Frame rate is heavy.** Measured only on an Apple M3 Max (step 0): 1080p DPR 1 overview GPU 11-27 ms in `high`, ~8 `med`, ~3 `low`; ~2.9k draw calls and ~3.0M triangles even in `low` (not tier-gated; cause not profiled, likely riders, lifts and one instanced mesh per material, doubled by the shadow pass). Integrated GPUs unmeasured, so the 60 fps budget there is unproven and probably missed. Next perf lever: cut draw calls/triangles, shadow cost, MSAA.
 - Riders on a lift are hidden (only the bike hangs on the cabin rack); not drawn seated.
 - Lift towers cross the east end of the jump line; riders spawning at the same progress overlap until gap logic separates them.
 - Recording (`● rec`) unverified. Pedalling legs checked only visually from two frames.
@@ -28,10 +28,10 @@ Known gaps / caveats:
 
 ## Work, in order
 
-### 0. Measure and set quality tiers (blocker for everything else)
-- Add an FPS/frame-time overlay (`?perf`) using `renderer.info` + rolling average. Test on a real GPU (laptop and a weak one) at 1080p and DPR 2.
-- Add `?q=low|med|high` (auto-pick from a short startup benchmark). Tiers control: DPR cap, shadow map size (1024/2048/4096), grass/tree counts, bloom/tilt-shift/grade on/off, terrain detail octaves, env re-bake rate.
-- Budget: 60 fps at 1080p on integrated GPU in `med`. Profile before adding anything below.
+### 0. Measure and set quality tiers: done (see below), but the budget is not met
+- Done: `?perf` overlay (`perf.ts`), `?q=low|med|high` + per-setting overrides (`tiers.ts`), auto-pick from a startup benchmark (`quality.ts`), tiers gate DPR cap, shadow map size (or off), tree/cover counts, MSAA, bloom, tilt-shift, grade, terrain octaves and env re-bake rate.
+- Measured on a real GPU (M3 Max) only. Weak GPU: unmeasured. Tier `cost` constants and `BUDGET_MS` are extrapolations; recalibrate with `?perf` on other hardware (benchmark ms/layer is shown in the overlay).
+- Budget: 60 fps at 1080p on integrated GPU in `med`. Not demonstrated. Profile before adding anything below.
 
 ### 1. Lighting follow-ups
 - Tune: milky overview horizon, dark/green early-morning forest, night ground, sunrise/sunset colours across `?hour=5..21`. Fog density and ambient are judgement-tuned from few screenshots.

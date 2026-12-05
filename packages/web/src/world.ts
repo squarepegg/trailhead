@@ -5,6 +5,7 @@ import { instance, prepareFoliage, type Spot } from './scenery.ts';
 import { atmosphere } from './atmosphere.ts';
 import { ContactShadows, type Contact } from './contact.ts';
 import { withGroundDetail } from './terrain-material.ts';
+import { quality } from './quality.ts';
 import { buildCourse, LIFT_COLORS, type Course, type Route, type RouteName } from './course.ts';
 import { buildDirt } from './dirt.ts';
 import { Lift } from './lift.ts';
@@ -103,8 +104,8 @@ export class World {
     this.#trail.push(...this.routes.pedal.points(), ...this.routes.flow.points(), ...this.routes.jump.points());
     this.#envScene.add(new THREE.Mesh(this.#sky.geometry, this.#sky.material));
 
-    this.#sun.castShadow = true;
-    this.#sun.shadow.mapSize.set(4096, 4096);
+    this.#sun.castShadow = quality.shadow > 0;
+    this.#sun.shadow.mapSize.set(quality.shadow, quality.shadow);
     const cam = this.#sun.shadow.camera;
     cam.left = -48;
     cam.right = 48;
@@ -160,7 +161,7 @@ export class World {
 
     atmosphere.sunDir.value.copy(this.sunDir);
     atmosphere.sunTint.value.copy(this.#sun.color).lerp(this.horizon, 0.25).multiplyScalar(this.day);
-    if (Math.abs(elevation - this.#envElevation) > 0.015) {
+    if (Math.abs(elevation - this.#envElevation) > quality.envStep) {
       this.#envElevation = elevation;
       this.#envStale = true;
     }
@@ -293,7 +294,7 @@ export class World {
     const pines: Spot[][] = [[], [], []];
     const broadleaf: Spot[][] = [[], []];
     let n = 0;
-    for (let attempt = 0; attempt < 16000 && n < 620; attempt++) {
+    for (let attempt = 0; attempt < 16000 && n < quality.trees; attempt++) {
       const x = (rand() - 0.5) * 2 * (HALF_X - 6);
       const z = (rand() - 0.5) * 2 * (HALF_Z - 4);
       const h = groundTop(x, z);
@@ -325,7 +326,7 @@ export class World {
       fern: { name: 'Fern_1', height: 0.45, spots: [] as Spot[], shadow: false },
     };
     let n = 0;
-    for (let attempt = 0; attempt < 22000 && n < 2600; attempt++) {
+    for (let attempt = 0; attempt < 22000 && n < quality.cover; attempt++) {
       const x = (rand() - 0.5) * 2 * (HALF_X - 4);
       const z = (rand() - 0.5) * 2 * (HALF_Z - 3);
       const h = groundTop(x, z);
