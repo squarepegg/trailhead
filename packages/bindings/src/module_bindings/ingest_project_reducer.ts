@@ -17,6 +17,7 @@ import {
 export default {
   path: __t.string(),
   name: __t.string(),
+  url: __t.string(),
   firstSeen: __t.f64(),
   events: __t.u32(),
   get buckets() {

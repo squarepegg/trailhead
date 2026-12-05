@@ -1,10 +1,14 @@
 import * as THREE from 'three';
 import { CSS2DRenderer } from 'three/addons/renderers/CSS2DRenderer.js';
-import type { ProjectView, Stage } from '@viz/core';
+import { buildViews, type ProjectInput, type ProjectView, type Stage } from '@viz/core';
 import { Demo } from './demo.ts';
+import { fetchGithubProjects } from './github.ts';
 import { connectLive } from './live.ts';
 import { Rider } from './rider.ts';
 import { World } from './world.ts';
+
+/** The GitHub Pages build has no database; it shows a GitHub user's public repos instead. */
+const HOSTED = import.meta.env.VITE_DEMO === '1';
 
 /** Each rendered pixel is PIXEL screen pixels; this is most of the voxel look. */
 const PIXEL = 3;
@@ -22,7 +26,10 @@ app.append(labels.domElement);
 
 const world = new World();
 const camera = new THREE.OrthographicCamera(-1, 1, 1, -1, -300, 600);
-const target = new THREE.Vector3(2, 6, 4);
+// ?zoom=3&look=x,y,z for close-ups.
+const [lx = 2, ly = 6, lz = 4] = (params.get('look') ?? '').split(',').map(Number).filter(Number.isFinite);
+const zoom = Number(params.get('zoom') ?? 1) || 1;
+const target = new THREE.Vector3(lx, ly, lz);
 camera.position.copy(target).add(new THREE.Vector3(16, 44, 56));
 camera.lookAt(target);
 
@@ -32,7 +39,7 @@ function resize(): void {
   renderer.setSize(Math.ceil(w / PIXEL), Math.ceil(h / PIXEL), false);
   labels.setSize(w, h);
   const aspect = w / h;
-  const viewHeight = Math.max(62, 104 / aspect);
+  const viewHeight = Math.max(62, 104 / aspect) / zoom;
   camera.left = (-viewHeight * aspect) / 2;
   camera.right = (viewHeight * aspect) / 2;
   camera.top = viewHeight / 2;
@@ -105,16 +112,46 @@ function renderHud(): void {
 }
 
 // --- data ---------------------------------------------------------------
+/** Simulated projects across every stage. */
 function startDemo(): void {
   const demo = new Demo();
-  status = 'demo data';
+  status = 'simulated projects';
   apply(demo.snapshot());
   setInterval(() => apply(demo.snapshot()), 5_000);
   setInterval(() => demo.poke(), 12_000);
 }
 
-// The hosted build (VITE_DEMO=1) has no database to talk to.
-if (params.has('demo') || import.meta.env.VITE_DEMO === '1') startDemo();
+/** A GitHub user's real public repos, refreshed every few minutes; falls back to simulated data if the API refuses us. */
+function startGithub(user: string): void {
+  let inputs: ProjectInput[] = [];
+  let fellBack = false;
+  const render = (): void => {
+    if (!fellBack && inputs.length > 0) apply(buildViews(inputs, Date.now()));
+  };
+  const refresh = (): void => {
+    fetchGithubProjects(user)
+      .then((next) => {
+        inputs = next;
+        status = `live · github.com/${user}`;
+        render();
+      })
+      .catch(() => {
+        if (inputs.length === 0 && !fellBack) {
+          fellBack = true;
+          startDemo();
+        } else {
+          status = 'github unavailable, showing last data';
+          renderHud();
+        }
+      });
+  };
+  refresh();
+  setInterval(refresh, 5 * 60_000);
+  setInterval(render, 5_000);
+}
+
+if (params.has('demo')) startDemo();
+else if (HOSTED) startGithub(params.get('user') ?? 'squarepegg');
 else {
   connectLive({
     onViews: apply,

@@ -2,7 +2,7 @@
 
 ![Trailhead: projects as mountain bikers on a voxel hill](docs/screenshot.png)
 
-**[Live demo](https://squarepegg.github.io/trailhead/)** (simulated projects; the real thing reads your repos and Claude sessions).
+**[Live demo](https://squarepegg.github.io/trailhead/)**: the real public GitHub repos of `squarepegg`, refreshed every 5 minutes. Add `?user=<github-name>` to see someone else's. Click a rider to open its repo.
 
 Your projects as mountain bikers on a voxel hill. Instead of a Kanban board:
 
@@ -20,8 +20,8 @@ pnpm dev    # starts SpacetimeDB (if not running), publishes the module, then th
 
 Ctrl-C stops everything `pnpm dev` started. `pnpm stdb:start` / `pnpm stdb:publish` run those steps on their own.
 
-Open the web URL. `?demo` uses fake data (also the fallback when the database isn't running),
-`?hour=21` forces the time of day. Click a rider to open its folder in VS Code; hover a dot for its name.
+Open the web URL. (`?demo` is also the fallback when the database isn't running),
+`?hour=21` forces the time of day. Click a rider to open its repo on GitHub (riders for repos without a remote don't click); hover a dot for its name. `?demo` shows simulated projects, `?zoom=5&look=x,y,z` gives a close-up.
 
 Needs the `spacetime` CLI (`curl -sSf https://install.spacetimedb.com | sh`).
 The server must listen on `127.0.0.1` only (`pnpm dev` and `stdb:start` do); the CLI default listens on every interface.

@@ -35,7 +35,25 @@ export async function findRepos(root: string, maxDepth = 4): Promise<string[]> {
   return found.sort();
 }
 
+/**
+ * Turn a git remote into a browsable https URL, dropping any credentials.
+ * `git@github.com:o/r.git`, `ssh://git@host/o/r` and `https://user:token@host/o/r.git` all become `https://host/o/r`.
+ */
+export function browsableUrl(remote: string): string {
+  const scp = /^[\w.-]+@([\w.-]+):(.+?)(?:\.git)?\/?$/.exec(remote.trim());
+  if (scp) return `https://${scp[1]}/${scp[2]}`;
+  try {
+    const u = new URL(remote.trim());
+    if (!['http:', 'https:', 'ssh:', 'git:'].includes(u.protocol)) return '';
+    return `https://${u.hostname}${u.pathname.replace(/\.git\/?$/, '').replace(/\/$/, '')}`;
+  } catch {
+    return '';
+  }
+}
+
 export interface RepoHistory {
+  /** Browsable URL of `origin`, or '' if there is none. */
+  url: string;
   /** Epoch ms of the earliest root commit. */
   firstSeen: number;
   /** Epoch ms of each commit in the window. */
@@ -53,13 +71,14 @@ const secs = (out: string): number[] =>
 /** Returns null for repos with no commits or unreadable history. */
 export async function repoHistory(repo: string, windowDays: number): Promise<RepoHistory | null> {
   try {
-    const [roots, recent] = await Promise.all([
+    const [roots, recent, remote] = await Promise.all([
       git(repo, ['log', '--max-parents=0', '--format=%ct']),
       git(repo, ['log', `--since=${windowDays}.days.ago`, '--format=%ct']),
+      git(repo, ['config', '--get', 'remote.origin.url']).catch(() => ''),
     ]);
     const rootTimes = secs(roots);
     if (rootTimes.length === 0) return null;
-    return { firstSeen: Math.min(...rootTimes), commits: secs(recent) };
+    return { url: browsableUrl(remote), firstSeen: Math.min(...rootTimes), commits: secs(recent) };
   } catch {
     return null;
   }

@@ -41,6 +41,7 @@ export const Project = __t.object("Project", {
   hue: __t.u32(),
   size: __t.f64(),
   events: __t.u32(),
+  url: __t.string(),
 });
 export type Project = __Infer<typeof Project>;
 

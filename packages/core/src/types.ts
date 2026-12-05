@@ -12,6 +12,8 @@ export interface ProjectInput {
   name: string;
   firstSeen: number;
   activity: readonly Activity[];
+  /** Browsable home of the project (https), or '' when it has none. */
+  url?: string;
 }
 
 export interface Config {
@@ -40,6 +42,8 @@ export interface ProjectView extends Placement {
   name: string;
   firstSeen: number;
   lastTouched: number;
+  /** Where a click should go; '' when the project has no remote. */
+  url: string;
   /** 0..359, stable per path. */
   hue: number;
   /** Rider scale, 0.8..1.3. */

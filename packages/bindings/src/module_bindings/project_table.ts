@@ -21,4 +21,5 @@ export default __t.row({
   hue: __t.u32(),
   size: __t.f64(),
   events: __t.u32(),
+  url: __t.string(),
 });

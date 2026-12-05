@@ -24,6 +24,7 @@ export function connectLive(handlers: LiveHandlers, uri = DEFAULT_URI, database 
           (p): ProjectView => ({
             path: p.path,
             name: p.name,
+            url: p.url,
             firstSeen: p.firstSeen,
             lastTouched: p.lastTouched,
             heat: p.heat,

@@ -23,6 +23,7 @@ export function buildViews(
       ...placements[i]!,
       path: p.path,
       name: p.name,
+      url: p.url ?? '',
       firstSeen: p.firstSeen,
       lastTouched: lastTouched(p),
       hue: hash32(p.path) % 360,

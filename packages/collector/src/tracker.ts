@@ -7,8 +7,6 @@ import { findRepos, repoHistory, type RepoHistory } from './repos.ts';
 const WINDOW_DAYS = 180;
 const COMMIT_WEIGHT = 3;
 const PROMPT_WEIGHT = 0.3;
-/** A cwd with fewer prompts than this is a one-off, not a project. */
-const MIN_PROMPTS_FOR_NON_REPO = 3;
 const NOISE = ['/tmp', '/private/tmp', '/var/folders', '/private/var/folders'];
 
 const isUnder = (path: string, dir: string): boolean => path === dir || path.startsWith(dir + '/');
@@ -40,45 +38,34 @@ export class Tracker {
     await this.#claude.poll(now);
   }
 
-  /** The project a working directory belongs to: deepest enclosing repo, else the directory itself. */
-  #projectFor(cwd: string): string {
+  /** The repo a working directory belongs to (deepest wins), or undefined for scratch directories. */
+  #repoFor(cwd: string): string | undefined {
     let best: string | undefined;
     for (const repo of this.#repos.keys()) {
       if (isUnder(cwd, repo) && (!best || repo.length > best.length)) best = repo;
     }
-    return best ?? cwd;
+    return best;
   }
 
   /** Every project worth showing, with its raw activity. Placement is the database's job. */
   inputs(now: number): ProjectInput[] {
     const cutoff = now - WINDOW_DAYS * 86_400_000;
     const home = homedir();
-    const acc = new Map<string, { firstSeen: number; activity: Activity[]; prompts: number }>();
-    const entry = (path: string, firstSeen: number) => {
-      let e = acc.get(path);
-      if (!e) acc.set(path, (e = { firstSeen, activity: [], prompts: 0 }));
-      e.firstSeen = Math.min(e.firstSeen, firstSeen);
-      return e;
-    };
-
-    for (const [path, h] of this.#repos) {
-      const e = entry(path, h.firstSeen);
-      for (const ts of h.commits) e.activity.push({ ts, weight: COMMIT_WEIGHT });
-    }
+    // Only git repos are projects; prompts from scratch directories count for nothing.
+    const acc = new Map<string, Activity[]>();
+    for (const [path, h] of this.#repos) acc.set(path, h.commits.map((ts) => ({ ts, weight: COMMIT_WEIGHT })));
     for (const ev of this.#claude.events()) {
       if (ev.ts < cutoff || ev.cwd === home || NOISE.some((n) => isUnder(ev.cwd, n))) continue;
-      const e = entry(this.#projectFor(ev.cwd), ev.ts);
-      e.activity.push({ ts: ev.ts, weight: PROMPT_WEIGHT });
-      e.prompts++;
+      const repo = this.#repoFor(ev.cwd);
+      if (repo) acc.get(repo)!.push({ ts: ev.ts, weight: PROMPT_WEIGHT });
     }
 
     const items: ProjectInput[] = [];
-    for (const [path, e] of acc) {
-      const isRepo = this.#repos.has(path);
-      if (!isRepo && e.prompts < MIN_PROMPTS_FOR_NON_REPO) continue;
+    for (const [path, activity] of acc) {
+      const { firstSeen, url } = this.#repos.get(path)!;
       // Dormant beyond the window: it left the pub long ago.
-      if (e.activity.length === 0 && e.firstSeen < cutoff) continue;
-      items.push({ path, name: basename(path), firstSeen: e.firstSeen, activity: e.activity });
+      if (activity.length === 0 && firstSeen < cutoff) continue;
+      items.push({ path, name: basename(path), url, firstSeen, activity });
     }
     return items;
   }

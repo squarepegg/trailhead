@@ -51,6 +51,7 @@ export async function connect(uri: string, database: string): Promise<Uplink> {
         const args = {
           path: p.path,
           name: p.name,
+          url: p.url ?? '',
           firstSeen: p.firstSeen,
           events: p.activity.length,
           buckets: toBuckets(p.activity),

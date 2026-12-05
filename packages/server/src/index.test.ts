@@ -17,6 +17,7 @@ function harness() {
 const project = (path: string, buckets: { hour: number; weight: number }[], firstSeenDaysAgo = 100) => ({
   path,
   name: path.split('/').pop()!,
+  url: `https://example.com${path}`,
   firstSeen: (NOW_HOUR - firstSeenDaysAgo * 24) * HOUR,
   events: buckets.length,
   buckets,

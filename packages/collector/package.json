@@ -6,7 +6,8 @@
     "dev": "node --watch src/main.ts",
     "start": "node src/main.ts",
     "once": "node src/main.ts --once",
-    "typecheck": "tsc -p ."
+    "typecheck": "tsc -p .",
+    "test": "node --test src/*.test.ts"
   },
   "dependencies": {
     "@viz/core": "workspace:*",

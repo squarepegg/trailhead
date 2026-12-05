@@ -21,6 +21,8 @@ const project = table(
     hue: t.u32(),
     size: t.f64(),
     events: t.u32(),
+    /** Browsable remote, '' when the repo has none. Appended last so existing databases migrate in place. */
+    url: t.string().default(''),
   },
 );
 
@@ -104,18 +106,19 @@ export const ingestProject = spacetimedb.reducer(
   {
     path: t.string(),
     name: t.string(),
+    url: t.string(),
     firstSeen: t.f64(),
     events: t.u32(),
     buckets: t.array(BucketArg),
   },
-  (ctx, { path, name, firstSeen, events, buckets }) => {
+  (ctx, { path, name, url, firstSeen, events, buckets }) => {
     requireOwner(ctx);
     for (const old of [...ctx.db.activityBucket.path.filter(path)]) ctx.db.activityBucket.id.delete(old.id);
     for (const b of buckets) ctx.db.activityBucket.insert({ id: 0n, path, hour: b.hour, weight: b.weight });
 
     const existing = ctx.db.project.path.find(path);
-    if (existing) ctx.db.project.path.update({ ...existing, name, firstSeen, events });
-    else ctx.db.project.insert({ path, name, firstSeen, events, lastTouched: firstSeen, heat: 0, stage: 'climb', progress: 0, hue: 0, size: 1 });
+    if (existing) ctx.db.project.path.update({ ...existing, name, url, firstSeen, events });
+    else ctx.db.project.insert({ path, name, url, firstSeen, events, lastTouched: firstSeen, heat: 0, stage: 'climb', progress: 0, hue: 0, size: 1 });
     replaceAll(ctx);
   },
 );

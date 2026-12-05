@@ -5,7 +5,7 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: #87ceeb; }
 #labels { position: absolute; inset: 0; pointer-events: none; }
 
 .rider {
-  pointer-events: auto; cursor: pointer; user-select: none; white-space: nowrap;
+  pointer-events: auto; cursor: default; user-select: none; white-space: nowrap;
   font-size: 11px; line-height: 1; padding: 2px 5px; border-radius: 3px;
   color: #fff; background: hsl(var(--hue) 55% 30% / 0.88); border: 1px solid hsl(var(--hue) 70% 65%);
   text-shadow: 0 1px 0 #0006;
@@ -20,3 +20,4 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: #87ceeb; }
   background: #0b1026cc; font-size: 12px; line-height: 1.7; pointer-events: none; }
 #hud h1 { margin: 0 0 4px; font-size: 14px; letter-spacing: 0.15em; }
 #hud .status { opacity: 0.6; }
+.rider.has-url { cursor: pointer; }
