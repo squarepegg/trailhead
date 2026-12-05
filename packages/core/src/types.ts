@@ -1,0 +1,49 @@
+/** Where a project is on the mountain. Mutually exclusive. */
+export type Stage = 'climb' | 'summit' | 'descent' | 'pub';
+
+/** One unit of attention: a commit, a Claude prompt, ... `ts` is epoch ms. */
+export interface Activity {
+  ts: number;
+  weight: number;
+}
+
+export interface ProjectInput {
+  path: string;
+  name: string;
+  firstSeen: number;
+  activity: readonly Activity[];
+}
+
+export interface Config {
+  /** Attention halves every this many days. */
+  halfLifeDays: number;
+  /** Heat needed to earn a summit spot. */
+  summitHeat: number;
+  /** Max riders admiring the view; the rest ride down. */
+  summitCapacity: number;
+  /** Projects younger than this are still pedalling up the fire road. */
+  newDays: number;
+  /** Idle this long and the project is at the pub. */
+  pubAfterDays: number;
+}
+
+export interface Placement {
+  stage: Stage;
+  /** 0..1 along the trail; see SEGMENTS. */
+  progress: number;
+  heat: number;
+}
+
+/** What the collector serves and the scene renders. */
+export interface ProjectView extends Placement {
+  path: string;
+  name: string;
+  firstSeen: number;
+  lastTouched: number;
+  /** 0..359, stable per path. */
+  hue: number;
+  /** Rider scale, 0.8..1.3. */
+  size: number;
+  /** Total activity events seen. */
+  events: number;
+}
