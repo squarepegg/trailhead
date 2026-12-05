@@ -29,6 +29,8 @@ Open the web URL. (`?demo` is also the fallback when the database isn't running)
 
 **Performance.** `?perf` shows an overlay (fps, 99th-percentile frame time, CPU and GPU ms, draw calls). The scene picks a quality tier from a short GPU benchmark at startup; `?q=low|med|high` forces one. A tier sets pixel ratio, shadow size, tree and grass counts, vegetation detail, MSAA, bloom, tilt-shift and grade, and terrain detail. Any of them can be overridden, e.g. `?q=med&trees=0&bloom=1&shadow=0` (`dpr`, `samples`, `shadow`, `trees`, `cover`, `detail`, `octaves`, `bloom`, `tilt`, `grade`).
 
+**Sound.** Ambient sound (wind, birds, cable hum near the lifts, pub murmur, tyres on the ride cam) is synthesised in the browser and starts at your first click or key press. `M` or the button in the panel mutes it.
+
 **Ride cam.** Press `R` (or open `?ride` / `?ride=<repo>`) to ride along as one repo, Red Bull Rampage style:
 a helmet cam down the descent, a chase cam elsewhere, a drone shot from above the trees when the rider throws a trick, and a slow orbit when they park.
 `←` `→` switch rider, `V` locks the helmet or chase cam (`?shot=pov|chase` starts locked), `Esc` exits, and `● rec` records the canvas to a video file.

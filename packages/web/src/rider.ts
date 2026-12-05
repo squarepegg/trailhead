@@ -48,6 +48,8 @@ const TINY = 0.4;
 const PERSON_SCALE = 1.06; // the cyclist is a touch short for this bike
 const SIDE = -0.95; // where the rider stands beside the parked bike (model space, -x faces the camera)
 const PARK_LEAN = 0.32;
+/** A glyph in each label for what the rider is doing, since position in the park no longer says. */
+const BADGE = { climb: '🚵', summit: '⛰', descent: '🚴', pub: '🍺' } as const;
 const DISMOUNT_SECONDS = 1.6;
 /** Walking pace with a bike, in world units per second. */
 const WALK_SPEED = 5;
@@ -861,7 +863,7 @@ export class Rider {
   #applyText(): void {
     const v = this.view;
     const [name, small] = this.element.children as unknown as [HTMLElement, HTMLElement];
-    name.textContent = v.name;
+    name.textContent = `${BADGE[v.stage]} ${v.name}`;
     small.textContent = v.stage === 'summit' ? `${v.heat.toFixed(0)}` : ago(Date.now() - v.lastTouched);
     this.element.className = `rider stage-${v.stage}${v.url ? ' has-url' : ''}`;
     this.element.title = `${v.url || v.path}\nheat ${v.heat.toFixed(1)} · ${v.events} events · last touched ${ago(Date.now() - v.lastTouched)} ago`;

@@ -8,6 +8,8 @@ import { Rider } from './rider.ts';
 import { RideCam } from './ride-cam.ts';
 import { createStage } from './stage.ts';
 import { World } from './world.ts';
+import { Ambience } from './audio.ts';
+import { atPub } from './terrain.ts';
 
 /** The GitHub Pages build has no database; it shows a GitHub user's public repos instead. */
 const HOSTED = import.meta.env.VITE_DEMO === '1';
@@ -128,13 +130,27 @@ function spreadStart(added: ReadonlySet<Rider>): void {
 }
 
 let status = 'connecting…';
+const STAGES = [['summit', 'at the summit'], ['climb', 'climbing'], ['descent', 'descending'], ['pub', 'at the pub']] as const;
 function renderHud(): void {
   const counts: Record<StageName, number> = { climb: 0, summit: 0, descent: 0, pub: 0 };
   for (const r of riders.values()) counts[r.view.stage]++;
-  hud.innerHTML = `<h1>TRAILHEAD</h1>
-    ⛰ summit ${counts.summit}<br>🚵 climbing ${counts.climb}<br>🚴 descending ${counts.descent}<br>🍺 at the pub ${counts.pub}
-    <div class="status">${status}</div>`;
+  hud.innerHTML = `<header><h1>TRAILHEAD</h1><span class="status">${status}</span></header>
+    <ul>${STAGES.map(([key, label]) => `<li class="s-${key}"><i></i>${label}<b>${counts[key]}</b></li>`).join('')}</ul>
+    <button type="button" title="Sound on or off (M)">${ambience.on ? '🔊 sound on' : '🔇 sound off'}</button>`;
 }
+
+// --- sound --------------------------------------------------------------
+const ambience = new Ambience();
+// Points along the two lifts, for how close the camera is to a cable.
+const liftPoints = [world.routes.gondola, world.routes.express].flatMap((r) => Array.from({ length: Math.ceil(r.length / 15) + 1 }, (_, i) => r.at(Math.min(r.length, i * 15)).pos));
+const pubAt = atPub(34, 9);
+// Browsers start audio only after a click or key press.
+for (const type of ['pointerdown', 'keydown'] as const) addEventListener(type, () => ambience.start(), { once: true });
+hud.addEventListener('click', (e) => {
+  if (!(e.target as Element).closest('button')) return;
+  ambience.toggle();
+  renderHud();
+});
 
 // --- ride cam -----------------------------------------------------------
 // ?ride[=repo] (or R) puts the camera on a rider: helmet cam down the descent, chase cam elsewhere,
@@ -209,6 +225,11 @@ function stopRecording(): void {
 recButton.addEventListener('click', () => (recorder ? stopRecording() : startRecording()));
 addEventListener('keydown', (e) => {
   if (e.metaKey || e.ctrlKey || e.altKey) return;
+  if (e.key === 'm' || e.key === 'M') {
+    ambience.toggle();
+    renderHud();
+    return;
+  }
   const order = rideOrder();
   if (e.key === 'r' || e.key === 'R') {
     if (riding) stopRide();
@@ -282,6 +303,7 @@ else {
 // --- loop ---------------------------------------------------------------
 const clock = new THREE.Clock();
 let snapped = false;
+let ready = false;
 let lastHourSet = -Infinity;
 const fixedHour = params.has('hour') ? Number(params.get('hour')) : null;
 frame();
@@ -355,6 +377,17 @@ function frame(): void {
       snapped = true;
     }
   }
+  const cam = stage.camera.position;
+  ambience.update(dt, {
+    lift: Math.sqrt(Math.min(...liftPoints.map((p) => p.distanceToSquared(cam)))),
+    pub: Math.hypot(cam.x - pubAt.x, cam.z - pubAt.z),
+    day: world.day,
+    ride: riding && riding.leg !== 'lift' ? { speed: riding.speed } : null,
+  });
   stage.render(dt);
+  if (!ready) {
+    ready = true;
+    document.getElementById('loading')?.classList.add('done');
+  }
   stage.perf?.end();
 }

@@ -13,7 +13,7 @@ Done and visually checked in headless WebKit (never on a real GPU):
 Known gaps / caveats:
 - **Frame rate is heavy.** Measured only on an Apple M3 Max: 1080p DPR 1 overview GPU 11-27 ms in `high`, ~8 `med`, ~3 `low`. The perf pass cut `high` overview from 2954 calls / 6.4M triangles to 2106 / 2.8M (descent 1419 / 5.5M to 1266 / 3.6M) with distance LOD for scattered props and riders (`lod.ts`, `Scatter`, `Rider.setDistance`); GPU ms did not visibly move on the M3 Max. Integrated GPUs unmeasured, so the 60 fps budget there is unproven. Remaining levers: one draw call per rider part near the camera (merge or share materials), shadow cost, MSAA, near-camera tree triangles.
 - Cabin riders are seated by IK (`Rider.#sitInCabin`); checked by screenshot on one rider only, not across rider sizes (head clearance under the cabin roof is unverified).
-- Recording (`● rec`) unverified. Pedalling legs checked only visually from two frames.
+- Recording (`● rec`) works in headless Chromium only (see HANDOFF). Pedalling legs checked only visually from two frames.
 - Foliage cards are still alpha-cut Quaternius cards (now the full-detail MegaKit trees); no impostors.
 - Village is the Inn, a bell tower, two houses, a stable, two market stands and a well; summit has only flag, cairn, FLOW/A-LINE signs.
 - Early-morning forest (`?hour=7.2&cam=descent`) is still dark under the pines; the overview horizon is less milky but still hazy.
@@ -55,10 +55,9 @@ Known gaps / caveats:
 - Not verified: the landing squash and spray were not isolated in a screenshot (only that the code runs with 0 errors and a trick frame renders); the spawn spread was not compared with the old spacing (on a flow trail the 25 demo riders were at least 5 apart after 3.5 s, which also includes the existing gap logic).
 - Not possible with the assets: hair and cloth motion (the rig has no hair or cloth bones, only head, jaw, eyes, spine, limbs and fingers); a real downhill bike (none under a usable licence; downhill = enduro + `triple-crown.ts`); extra wheel, chain and disc detail (the bikes already show spokes and disc brakes and have rotating cranks and wheels; rear-shock travel would need per-bike node rigging).
 
-### 6. Sound and UI polish (dashboard-appropriate)
-- Ambient audio (wind, birds, cable hum, gondola clunk, pub murmur) with a mute toggle; tyre/dirt loops for the ride cam only.
-- Designed HUD instead of debug-like panel; state badges in rider labels (position no longer encodes state after riders loop); proper loading screen.
-- Verify `● rec` recording.
+### 6. Sound and UI polish: done, sound unheard
+- Done: synthesised ambient sound with a mute toggle (`audio.ts`; wind, birds/crickets, cable hum and clunks, pub murmur, ride-cam tyres, distance-faded) and `M` key plus HUD button; designed HUD (stage rows with colour dots and counts, status chip, sound button); state glyphs in rider labels; loading screen that fades when the first frame renders; `● rec` verified in Chromium.
+- Not verified: nobody has listened to the sound (it measured non-silent in each layer and silent when muted, through an analyser tap); levels and the clunk are guesses. No tyre/dirt variation by ground type. Loading screen has no real progress, only an animated bar.
 
 ### 7. Camera
 - Speed FOV, landing shake, smoother director transitions in `ride-cam.ts`; depth of field (Bokeh) only when `driven`; keep tilt-shift as optional overview mode.

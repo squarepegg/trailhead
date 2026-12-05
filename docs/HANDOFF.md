@@ -28,10 +28,10 @@ pnpm workspace, TypeScript, Node 26 native TS (no bun).
 - Visual proof: headless WebKit and headless Chromium (Apple M3 Max, ANGLE Metal). Performance: `?perf` overlay; GPU time needs Chromium (`EXT_disjoint_timer_query_webgl2`), WebKit shows fps only. M3 Max GPU timings vary 2x between identical runs (vsync-capped, clocks ramp), so repeat before trusting a difference.
 
 ## Known issues / next ideas
-- Ride cam is only checked in headless WebKit screenshots. Not verified: the `● rec` recording (MediaRecorder), frame rate with the close camera on any GPU, and crashes (no CI/failure signal yet, so no wipeouts).
+- Ride cam is checked in headless WebKit and Chromium screenshots. `● rec` works in headless Chromium (3 s gave a valid 960x540 VP9 webm, 2.5 MB, but no duration metadata, as MediaRecorder writes none); other browsers unchecked. Frame rate with the close camera is unmeasured on any GPU; no crash signal yet.
 - No real DH/triple-crown bike model exists under a usable licence (checked tevy, poly.pizza, Kenney, Quaternius, vinish, grab3d, mint); the downhill bike is the enduro with procedural crowns. Other bikes on tevy (road, dirt, city) and vinish (road...) would need a spec entry and a check of their node names.
 - The course is `COURSE` = 1.8 times the first layout; the terrain is 87k vertices. Startup cost: terrain colouring does a brute-force nearest-trail search per vertex.
-- Position in the park no longer encodes state after riders loop; consider a state badge in labels.
+- Sound (`audio.ts`) is synthesised with Web Audio (no assets): wind, birds by day and crickets at night, cable hum and station clunks near the lifts, pub murmur, tyres for the ride cam. It starts on the first click or key, `M` or the HUD button toggles it, and the choice is stored in localStorage. Rider labels carry a state glyph.
 - Lift riders sit on the cabin bench opposite the rack (`Rider.#sitInCabin`) with the bike on the rack. Riders carry a suspension spring (`#sag`) and kick up dirt on landings; new riders are spread by `spreadStart` in `main.ts`. Village houses are in; per-route signs beyond the summit trail signs are not done.
 - Not every trick type was seen in screenshots; pub beer pose only checked at a few angles.
 - Pub bike lean and pub yard crowding with many repos untested at scale.
