@@ -11,7 +11,7 @@ up by pedalling the fire road or by one of two gondolas, a stop at the summit vi
 What a rider *does* on the loop tells you its state:
 
 - **Newest repos** (under 10 days old) take the jump line and send the big stuff off the jumps: spins, tabletops, backflips, whips, side flips, corks. They ride downhill rigs with a triple-crown fork and a race number plate. Everyone else mostly rides the flow trail (or pops over the jumps) on trail, enduro, hardtail, e-bike or BMX bikes.
-- **Busy repos** (the summit) have earned it: at the pub they park the bike and stand there with a beer before starting the next lap. Everyone else only stops for a breather.
+- Every rider that reaches the pub rolls the bike into a free slot in the yard, leans it over, walks to the bar for a beer, then walks back, mounts and rolls out to the lift. At the summit they park at the viewpoint and look around. Busy repos linger longer.
 - **Dormant repos** ride slower, and busy ones faster.
 - A rider starts the page where its data puts it in the park (new ones climbing, idle ones at the pub), then keeps going.
 

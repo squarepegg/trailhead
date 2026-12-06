@@ -5,7 +5,8 @@ import { hash32, SEGMENTS, type ProjectView } from '@viz/core';
 import type { Assets, BikeKind } from './assets.ts';
 import { JUMP, LANDING_HEIGHT, LIFT_COLORS, type Leg, type Route, type RouteName } from './course.ts';
 import { CABIN_SPEED, createCabin, RACK } from './lift.ts';
-import { COURSE, groundTop, YARD, yardSlot } from './terrain.ts';
+import { COURSE, groundTop, PUB_DOOR, pubSpot, yardSlot } from './terrain.ts';
+import { BERM_RIDE, bermAt, bermProfile } from './dirt.ts';
 import { addTripleCrown } from './triple-crown.ts';
 import { simplify } from './lod.ts';
 import type { World } from './world.ts';
@@ -53,11 +54,34 @@ const BADGE = { climb: '🚵', summit: '⛰', descent: '🚴', pub: '🍺' } as 
 const DISMOUNT_SECONDS = 1.6;
 /** Walking pace with a bike, in world units per second. */
 const WALK_SPEED = 5;
-const walkSeconds = (a: { x: number; z: number }, b: { x: number; z: number }): number => Math.max(DISMOUNT_SECONDS, Math.hypot(a.x - b.x, a.z - b.z) / WALK_SPEED);
+/** A bike rolling along a cubic curve between two stops: into a parking slot, or out of one onto a route. */
+interface Roll {
+  p: [THREE.Vector3, THREE.Vector3, THREE.Vector3, THREE.Vector3];
+  time: number;
+  t: number;
+  ease: (x: number) => number;
+  /** The heading to settle on at the end, or null to follow the curve all the way. */
+  yawEnd: number | null;
+  /** Heights above the ground at either end (a lift station's platform stands above the ground). */
+  liftFrom: number;
+  liftTo: number;
+}
+const EASE = { out: (x: number) => 1 - (1 - x) ** 2, in: (x: number) => x * x, inOut: (x: number) => x * x * (3 - 2 * x) };
 
-type Mode = 'ride' | 'dismount' | 'stand' | 'mount';
+function cubic(p: readonly THREE.Vector3[], u: number, out: THREE.Vector3): THREE.Vector3 {
+  const v = 1 - u;
+  return out.set(0, 0, 0).addScaledVector(p[0]!, v * v * v).addScaledVector(p[1]!, 3 * v * v * u).addScaledVector(p[2]!, 3 * v * u * u).addScaledVector(p[3]!, u * u * u);
+}
+
+function cubicTangent(p: readonly THREE.Vector3[], u: number, out: THREE.Vector3): THREE.Vector3 {
+  const v = 1 - u;
+  return out.set(0, 0, 0).addScaledVector(p[0]!, -3 * v * v).addScaledVector(p[1]!, 3 * v * v - 6 * v * u).addScaledVector(p[2]!, 6 * v * u - 3 * u * u).addScaledVector(p[3]!, 3 * u * u);
+}
+
+/** `arrive` and `depart` roll the bike to and from its parking slot with the rider on it; the rest is on foot beside the parked bike (`goto` and `return` walk to and from the pub's door). */
+type Mode = 'ride' | 'arrive' | 'dismount' | 'goto' | 'stand' | 'return' | 'mount' | 'depart';
 type Spot = 'summit' | 'pub';
-type Rest = 'view' | 'beer' | 'breather';
+type Rest = 'view' | 'beer';
 type Trick = 'hop' | 'spin' | 'tabletop' | 'backflip' | 'whip' | 'sideflip' | 'cork';
 
 const TRICKS: Trick[] = ['spin', 'tabletop', 'backflip', 'whip', 'sideflip', 'cork'];
@@ -203,6 +227,17 @@ export class Rider {
   /** Where the summit rest grid is anchored, and the way it faces. */
   readonly #summit: { pos: THREE.Vector3; dir: THREE.Vector3 };
   #walk = DISMOUNT_SECONDS;
+  /** The bike rolling in or out, once it has somewhere to go; where it is now. */
+  #roll: Roll | null = null;
+  readonly #rollPose = { pos: new THREE.Vector3(), yaw: 0, lift: 0 };
+  /** Where the bike stands while its rider is off it. */
+  #park: { pos: THREE.Vector3; yaw: number } | null = null;
+  /** Where the rider walks (in the world) from the bike to the bar and back; both ends the same once there. */
+  #stroll: { from: THREE.Vector3; to: THREE.Vector3 } | null = null;
+  #personYaw = 0;
+  /** Sideways offset from the trail's centre (eased, so changing lane or entering a berm never snaps) and the speed (eased, so the field's gaps never jerk the bike). */
+  #laneNow = 0;
+  #vel = 0;
   #spin = 0;
   #pedal = 0;
   #dustClock = 0;
@@ -478,9 +513,9 @@ export class Rider {
   }
 
   #beginStand(extra = 0): void {
-    this.#rest_ = this.#spot === 'summit' ? 'view' : this.view.stage === 'summit' ? 'beer' : 'breather';
-    const base = { view: 2.5, beer: 10, breather: 1.5 }[this.#rest_];
-    this.#timer = base + extra + unit(this.view.path + this.#laps) * (this.#rest_ === 'beer' ? 3 : 1) + unit(this.view.path + this.#laps + 'wait') * 9;
+    this.#rest_ = this.#spot === 'summit' ? 'view' : 'beer';
+    const base = { view: 2.5, beer: 9 }[this.#rest_];
+    this.#timer = base + extra + unit(this.view.path + this.#laps) * (this.#rest_ === 'beer' ? 3 : 1) + unit(this.view.path + this.#laps + 'wait') * 9 + (this.#rest_ === 'beer' && this.view.stage === 'summit' ? 6 : 0);
   }
 
   #play(name: string): void {
@@ -504,10 +539,13 @@ export class Rider {
       if (leg === 'lift') {
         // Cabins can't slow down: wait in the station until the cabin ahead is well clear.
         speed = this.#s < 8 && this.gapAhead < 16 ? 0 : CABIN_SPEED;
+        this.#vel = speed;
       } else {
         // Riders ahead set the pace: no one rides up the back of the rider in front, so the field spreads out.
         const room = Math.min(1, Math.max(0.15, (this.gapAhead - 5) / 11));
-        speed = SPEED[leg] * COURSE * PACE[stage] * this.#pace * (this.#showOff && leg === 'jump' ? 1.08 : 1) * room;
+        const pace = SPEED[leg] * COURSE * PACE[stage] * this.#pace * (this.#showOff && leg === 'jump' ? 1.08 : 1) * room;
+        this.#vel += (pace - this.#vel) * Math.min(1, dt * 2.5);
+        speed = this.#vel;
       }
       const prev = this.#s;
       this.#s += speed * dt;
@@ -518,9 +556,11 @@ export class Rider {
         this.#updateAir(prev, route);
       }
       lift = this.#airHeight(route);
+    } else if (this.#mode === 'arrive' || this.#mode === 'depart') {
+      speed = this.#stepRoll(dt);
+      lift = this.#rollPose.lift;
     } else {
       this.#advanceRest(dt, world);
-      lift = this.#route.lift(this.#s);
     }
 
     this.#speed = speed;
@@ -593,27 +633,133 @@ export class Rider {
     this.#spot = spot;
     this.slot = -1;
     this.#air_ = null;
-    this.#mode = 'dismount';
-    this.#walk = walkSeconds(this.#route.at(this.#route.length).pos, spot === 'pub' ? YARD : this.#summit.pos);
-    this.#phase = 0;
+    this.#mode = 'arrive';
+    this.#roll = null;
+    this.#park = null;
+    this.#stroll = null;
     this.#beginStand();
-    this.#play('walk');
+  }
+
+  /** Where the bike parks: a slot in the yard, or at the viewpoint. */
+  #slotPos(): THREE.Vector3 {
+    const slot = this.#spot === 'pub' ? yardSlot(this.slot) : summitSlot(this.slot, this.#summit.pos, this.#summit.dir);
+    return new THREE.Vector3(slot.x, 0, slot.z);
+  }
+
+  /** Roll between two stops on a curve that leaves along `yawFrom` and arrives along `arriveHeading`. */
+  #rollBetween(from: THREE.Vector3, yawFrom: number, to: THREE.Vector3, arriveHeading: number, yawEnd: number | null, ease: keyof typeof EASE, liftFrom: number, liftTo: number): void {
+    const length = Math.hypot(to.x - from.x, to.z - from.z);
+    const k = Math.min(8, Math.max(2, length * 0.4));
+    const f = new THREE.Vector3(Math.cos(yawFrom), 0, -Math.sin(yawFrom));
+    const e = new THREE.Vector3(Math.cos(arriveHeading), 0, -Math.sin(arriveHeading));
+    const a = from.clone();
+    const d = to.clone();
+    this.#roll = {
+      p: [a, a.clone().addScaledVector(f, k), d.clone().addScaledVector(e, -k), d],
+      time: ease === 'out' ? Math.max(1.6, length / 3) : ease === 'in' ? Math.max(1.8, length / 4) : Math.max(2, length / 3.5),
+      t: 0,
+      ease: EASE[ease],
+      yawEnd,
+      liftFrom,
+      liftTo,
+    };
+  }
+
+  /** Roll the bike along its curve; returns its speed. Waits at the end of the route until it has a slot to roll to. */
+  #stepRoll(dt: number): number {
+    const route = this.#route;
+    if (!this.#roll) {
+      if (this.#mode === 'arrive') {
+        const end = route.at(route.length);
+        const yaw = -Math.atan2(end.dir.z, end.dir.x);
+        if (this.slot < 0) {
+          this.#rollPose.pos.copy(end.pos);
+          this.#rollPose.yaw = yaw;
+          this.#rollPose.lift = route.lift(route.length);
+          return 0;
+        }
+        const yawEnd = this.#spot === 'pub' ? 0 : yaw; // the yard faces the pub
+        this.#rollBetween(end.pos, yaw, this.#slotPos(), yawEnd, yawEnd, 'out', route.lift(route.length), 0);
+      } else {
+        const start = route.at(0);
+        const ease = route.up && route.legAt(0) === 'lift' ? 'inOut' : 'in';
+        this.#rollBetween(this.#park!.pos, this.#park!.yaw, start.pos, -Math.atan2(start.dir.z, start.dir.x), null, ease, 0, route.lift(0));
+      }
+    }
+    const roll = this.#roll!;
+    const before = this.#rollPose.pos.clone();
+    roll.t = Math.min(roll.time, roll.t + dt);
+    const u = roll.ease(roll.t / roll.time);
+    cubic(roll.p, u, this.#rollPose.pos);
+    const tangent = cubicTangent(roll.p, u, new THREE.Vector3());
+    let yaw = -Math.atan2(tangent.z, tangent.x);
+    if (roll.yawEnd !== null) yaw += shortest(yaw, roll.yawEnd) * smooth(0.8, 1, u);
+    this.#rollPose.yaw = yaw;
+    this.#rollPose.lift = roll.liftFrom + (roll.liftTo - roll.liftFrom) * u;
+    const speed = dt > 0 ? this.#rollPose.pos.distanceTo(before) / dt : 0;
+    if (roll.t >= roll.time) {
+      this.#roll = null;
+      if (this.#mode === 'arrive') {
+        this.#park = { pos: roll.p[3].clone(), yaw: roll.yawEnd ?? yaw };
+        this.#mode = 'dismount';
+        this.#walk = DISMOUNT_SECONDS;
+        this.#phase = 0;
+        this.#play('walk');
+      } else {
+        this.#mode = 'ride';
+        this.#s = 0;
+        this.#vel = speed;
+        this.#laneNow = 0;
+        this.#park = null;
+        this.#mixer.stopAllAction();
+        this.#current = null;
+      }
+    }
+    return speed;
+  }
+
+  /** Park the bike in its slot (for riders that start the page already resting) and, at the pub, put the rider at the bar. */
+  #parkInSlot(): void {
+    const end = this.#route.at(this.#route.length);
+    this.#park = { pos: this.#slotPos(), yaw: this.#spot === 'pub' ? 0 : -Math.atan2(end.dir.z, end.dir.x) };
+    if (this.#spot === 'pub') {
+      const at = pubSpot(this.slot);
+      this.#stroll = { from: new THREE.Vector3(at.x, 0, at.z), to: new THREE.Vector3(at.x, 0, at.z) };
+    }
   }
 
   #advanceRest(dt: number, world: World): void {
-    if (this.#mode === 'dismount' || this.#mode === 'mount') {
+    if (!this.#park && this.slot >= 0) this.#parkInSlot();
+    const mode = this.#mode;
+    if (mode === 'dismount' || mode === 'goto' || mode === 'return' || mode === 'mount') {
       this.#phase = Math.min(1, this.#phase + dt / this.#walk);
-      if (this.#phase >= 1) {
-        if (this.#mode === 'dismount') {
-          this.#mode = 'stand';
-          this.#play(this.#rest_ === 'view' ? 'look_around' : 'idle');
+      if (this.#phase < 1) return;
+      this.#phase = 0;
+      if (mode === 'dismount') {
+        if (this.#spot === 'pub') {
+          // On to the pub for a beer.
+          const to = pubSpot(this.slot);
+          const from = this.#model.localToWorld(new THREE.Vector3(SIDE, 0, 0));
+          this.#stroll = { from, to: new THREE.Vector3(to.x, 0, to.z) };
+          this.#walk = Math.max(DISMOUNT_SECONDS, Math.hypot(to.x - from.x, to.z - from.z) / WALK_SPEED);
+          this.#mode = 'goto';
         } else {
-          this.#mode = 'ride';
-          this.#mixer.stopAllAction();
-          this.#current = null;
+          this.#mode = 'stand';
+          this.#play('look_around');
         }
+      } else if (mode === 'goto') {
+        this.#mode = 'stand';
+        this.#play('idle');
+      } else if (mode === 'return') {
+        this.#walk = DISMOUNT_SECONDS;
+        this.#mode = 'mount';
+      } else {
+        // On the bike again: roll out to the start of the next route.
+        this.#mode = 'depart';
+        this.#mixer.stopAllAction();
+        this.#current = null;
       }
-    } else if (this.#mode === 'stand') {
+    } else if (mode === 'stand') {
       if (this.#timer === 0) this.#play(this.#rest_ === 'view' ? 'look_around' : 'idle');
       this.#timer -= dt;
       if (this.#timer <= 0) {
@@ -622,10 +768,18 @@ export class Rider {
         if (goingUp) this.#laps++;
         this.#route = this.#choose(world, goingUp);
         this.#s = 0;
-        this.#mode = 'mount';
-        this.#walk = walkSeconds(goingUp ? YARD : this.#summit.pos, this.#route.at(0).pos);
         this.#phase = 0;
         this.#play('walk');
+        if (goingUp && this.#stroll) {
+          // Back from the bar to the bike.
+          const bike = this.#model.localToWorld(new THREE.Vector3(SIDE, 0, 0));
+          this.#stroll = { from: bike, to: this.#stroll.to };
+          this.#walk = Math.max(DISMOUNT_SECONDS, Math.hypot(this.#stroll.to.x - bike.x, this.#stroll.to.z - bike.z) / WALK_SPEED);
+          this.#mode = 'return';
+        } else {
+          this.#walk = DISMOUNT_SECONDS;
+          this.#mode = 'mount';
+        }
       }
     }
   }
@@ -665,20 +819,38 @@ export class Rider {
 
   #place(dt: number, lift: number): void {
     const route = this.#route;
-    const { pos, dir } = route.at(this.#s);
-    const resting = this.#mode !== 'ride';
-    let yaw = -Math.atan2(dir.z, dir.x);
-    const lane = resting || this.#leg === 'lift' ? 0 : this.#lane;
-    pos.x += -dir.z * lane;
-    pos.z += dir.x * lane;
-
-    if (resting) {
-      // Walk the bike to its slot on the way in, and back to the start of the next route on the way out.
-      const slot = this.#spot === 'pub' ? yardSlot(Math.max(0, this.slot)) : summitSlot(Math.max(0, this.slot), this.#summit.pos, this.#summit.dir);
-      if (this.#spot === 'pub') yaw = 0; // facing the pub
-      const f = this.#mode === 'dismount' ? smooth(0, 1, this.#phase) : this.#mode === 'mount' ? 1 - smooth(0, 1, this.#phase) : 1;
-      pos.x += (slot.x - pos.x) * f;
-      pos.z += (slot.z - pos.z) * f;
+    const mode = this.#mode;
+    const riding = mode === 'ride';
+    const rolling = mode === 'arrive' || mode === 'depart';
+    let pos: THREE.Vector3;
+    let yaw: number;
+    let bank = 0;
+    if (riding) {
+      pos = route.at(this.#s).pos;
+      // Heading from the chord across a few units of path, not the segment under the wheels, so the bike turns smoothly.
+      const ahead = route.at(this.#s + 2).pos;
+      const behind = route.at(this.#s - 2).pos;
+      yaw = -Math.atan2(ahead.z - behind.z, ahead.x - behind.x);
+      // Ride the wall of a berm through its turn: out towards the crest, up its face, banked into the turn.
+      const wall = route.name === 'flow' || route.name === 'jump' ? bermAt(route, this.#s) : { along: 0, side: 1 as const };
+      let target = this.#leg === 'lift' ? 0 : this.#lane;
+      target += (wall.side * BERM_RIDE - target) * wall.along;
+      this.#laneNow += (target - this.#laneNow) * Math.min(1, dt * 3);
+      pos.x += Math.sin(yaw) * this.#laneNow;
+      pos.z += Math.cos(yaw) * this.#laneNow;
+      const up = this.#laneNow * wall.side;
+      if (wall.along > 0 && up > 0) {
+        lift += bermProfile(up) * wall.along;
+        bank = -wall.side * Math.atan2(bermProfile(up + 0.1) - bermProfile(up - 0.1), 0.2) * wall.along;
+      }
+    } else if (rolling) {
+      pos = this.#rollPose.pos.clone();
+      yaw = this.#rollPose.yaw;
+    } else {
+      const park = this.#park;
+      const end = route.at(route.length);
+      pos = park ? park.pos.clone() : end.pos;
+      yaw = park ? park.yaw : -Math.atan2(end.dir.z, end.dir.x);
     }
 
     const ground = groundTop(pos.x, pos.z);
@@ -689,23 +861,30 @@ export class Rider {
       this.#yaw = yaw;
     }
     const before = this.#yaw;
-    this.#yaw += shortest(this.#yaw, yaw) * Math.min(1, dt * 6);
+    this.#yaw = riding ? this.#yaw + shortest(this.#yaw, yaw) * Math.min(1, dt * 8) : yaw;
     this.root.rotation.y = this.#yaw;
 
     // Pitch with the slope and the ramp under it; in the air keep the last attitude.
     if (!this.#air_) {
-      const ahead = route.at(this.#s + 1);
-      const behind = route.at(this.#s - 1);
-      const rise = groundTop(ahead.pos.x, ahead.pos.z) + route.lift(this.#s + 1) - (groundTop(behind.pos.x, behind.pos.z) + route.lift(this.#s - 1));
+      let rise = 0;
+      if (riding) {
+        const ahead = route.at(this.#s + 1);
+        const behind = route.at(this.#s - 1);
+        rise = groundTop(ahead.pos.x, ahead.pos.z) + route.lift(this.#s + 1) - (groundTop(behind.pos.x, behind.pos.z) + route.lift(this.#s - 1));
+      } else if (rolling) {
+        const f = new THREE.Vector3(Math.cos(this.#yaw), 0, -Math.sin(this.#yaw));
+        rise = groundTop(pos.x + f.x, pos.z + f.z) - groundTop(pos.x - f.x, pos.z - f.z);
+      }
       const pitch = this.#pitch + (Math.atan2(rise, 2) - this.#pitch) * Math.min(1, dt * 8);
       // Rolling from a steep into a flat (the pitch rising) squashes the suspension; the opposite lets it out.
-      this.#sagVel += (pitch - this.#pitch) * 40;
+      if (riding) this.#sagVel += (pitch - this.#pitch) * 40;
       this.#pitch = pitch;
     }
-    this.root.rotation.z = resting ? 0 : this.#pitch;
-    // Lean into the turn.
+    this.root.rotation.z = riding || rolling ? this.#pitch : 0;
+    // Lean into the turn, and bank along a berm's wall.
     const turn = dt > 0 ? shortest(before, this.#yaw) / dt : 0;
-    this.#lean += ((resting || this.#air_ || this.#leg === 'lift' ? 0 : Math.max(-0.4, Math.min(0.4, -turn * 0.07 * Math.min(1, this.#speed / 3)))) - this.#lean) * Math.min(1, dt * 6);
+    const lean = riding && !this.#air_ && this.#leg !== 'lift' ? Math.max(-0.4, Math.min(0.4, -turn * 0.07 * Math.min(1, this.#speed / 3))) + bank : 0;
+    this.#lean += (lean - this.#lean) * Math.min(1, dt * 6);
     this.root.rotation.x = this.#lean;
 
     // Jump attitude: pivot about the rider's middle.
@@ -728,13 +907,35 @@ export class Rider {
       this.#air.rotation.x = 0.7 * Math.sin(PI * t);
     }
 
-    // Parked: the bike leans over and the rider stands beside it.
-    const park = this.#mode === 'stand' ? 1 : this.#mode === 'dismount' ? smooth(0, 1, this.#phase) : this.#mode === 'mount' ? 1 - smooth(0, 1, this.#phase) : 0;
-    this.#bike.rotation.z += PARK_LEAN * park;
-    this.#person.position.set(SIDE * park, 0, 0);
-    // Walk out facing the side they are heading to, then turn back to face the way the bike points.
-    const walking = this.#mode === 'dismount' || this.#mode === 'mount';
-    this.#person.rotation.y = walking ? (-PI / 2) * smooth(0, 0.15, this.#phase) * (1 - smooth(0.85, 1, this.#phase)) : 0;
+    // Parked: the bike leans over on its side while its rider is off it.
+    const parked = mode === 'stand' || mode === 'goto' || mode === 'return' ? 1 : mode === 'dismount' ? smooth(0, 1, this.#phase) : mode === 'mount' ? 1 - smooth(0, 1, this.#phase) : 0;
+    this.#bike.rotation.z += PARK_LEAN * parked;
+  }
+
+  /** Put the rider off the bike: stepping off or on beside it, or (at the pub) walking between the bike and the door. Needs this frame's matrices. */
+  #placePerson(dt: number): void {
+    const mode = this.#mode;
+    const stroll = this.#stroll;
+    if (this.#spot === 'pub' && stroll && (mode === 'goto' || mode === 'stand' || mode === 'return')) {
+      const f = mode === 'goto' || mode === 'return' ? smooth(0, 1, this.#phase) : 1;
+      const at = stroll.from.clone().lerp(stroll.to, mode === 'return' ? 1 - f : f);
+      at.y = groundTop(at.x, at.z);
+      // Face where they are heading; at the bar, the door.
+      const heading = mode === 'stand' ? new THREE.Vector3(PUB_DOOR.x - at.x, 0, PUB_DOOR.z - at.z) : stroll.to.clone().sub(stroll.from).setY(0);
+      if (mode === 'return') heading.negate();
+      const here = this.#model.worldToLocal(at.clone());
+      const ahead = this.#model.worldToLocal(at.clone().add(heading.normalize()));
+      this.#person.position.copy(here);
+      this.#personYaw += shortest(this.#personYaw, Math.atan2(ahead.x - here.x, ahead.z - here.z)) * Math.min(1, dt * 8);
+      this.#person.rotation.y = this.#personYaw;
+    } else {
+      const park = mode === 'stand' ? 1 : mode === 'dismount' ? smooth(0, 1, this.#phase) : mode === 'mount' ? 1 - smooth(0, 1, this.#phase) : 0;
+      this.#person.position.set(SIDE * park, 0, 0);
+      // Step out facing the side they are heading to, then turn back to face the way the bike points.
+      const stepping = mode === 'dismount' || mode === 'mount';
+      this.#person.rotation.y = stepping ? (-PI / 2) * smooth(0, 0.15, this.#phase) * (1 - smooth(0.85, 1, this.#phase)) : 0;
+      this.#personYaw = this.#person.rotation.y;
+    }
   }
 
   #animateBike(dt: number, speed: number, leg: Leg): void {
@@ -743,18 +944,22 @@ export class Rider {
     for (const w of this.#wheelNodes.rear) w.rotation.x = this.#spin;
     for (const w of this.#wheelNodes.front) w.rotation.x = this.#spin;
     // Pedal on the flat and uphill; coast down the steeps with the cranks level.
+    const rolling = this.#mode === 'arrive' || this.#mode === 'depart';
     const pedalling = this.#mode === 'ride' && (leg === 'climb' || leg === 'return' || (leg === 'flow' && this.#pitch > -0.1));
     if (pedalling) this.#pedal += (speed / radius / 1.2) * dt;
-    this.#cranks.rotation.x = pedalling || this.#mode !== 'ride' ? this.#pedal : 0;
+    this.#cranks.rotation.x = pedalling || (this.#mode !== 'ride' && !rolling) ? this.#pedal : 0;
     this.#pedals[0].rotation.x = -this.#cranks.rotation.x;
     this.#pedals[1].rotation.x = -this.#cranks.rotation.x;
   }
 
   #animatePerson(dt: number, time: number): void {
-    if (this.#mode === 'ride') {
+    if (this.#mode === 'ride' || this.#mode === 'arrive' || this.#mode === 'depart') {
       this.#mixer.stopAllAction();
+      this.#person.position.set(0, 0, 0);
+      this.#person.rotation.y = 0;
       this.#poseOnBike(time);
     } else {
+      this.#placePerson(dt);
       this.#mixer.update(dt);
       this.#person.updateWorldMatrix(true, true);
       this.#mug.visible = this.#rest_ === 'beer' && this.#mode === 'stand';
@@ -766,7 +971,7 @@ export class Rider {
   #poseOnBike(time: number): void {
     this.#mug.visible = false;
     for (const [bone, q] of this.#rest) bone.quaternion.copy(q);
-    const standing = this.#leg === 'jump' || (this.#leg === 'flow' && this.#pitch < -0.12);
+    const standing = this.#mode === 'ride' && (this.#leg === 'jump' || (this.#leg === 'flow' && this.#pitch < -0.12));
     const pose = standing ? POSES.standing : POSES.seated;
     const bob = standing ? Math.sin(time * 6 + this.#seed) * 0.025 : 0;
     const hips = this.#b('hips');

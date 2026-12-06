@@ -194,11 +194,23 @@ export function bermsOf(route: Route): Berm[] {
 }
 
 /** Height of the wall above the ground `d` units off the path centre, on the outside of the turn. */
-function bermProfile(d: number): number {
+export function bermProfile(d: number): number {
   if (d <= BERM.edge || d >= BERM.end) return 0;
   if (d <= BERM.crest) return BERM.height * smooth(BERM.edge, BERM.crest, d);
   return BERM.height * (1 - smooth(BERM.crest, BERM.end, d));
 }
+
+/** How much of a berm's wall stands at distance `s` along the route (0 to 1, easing in and out of the turn) and on which side of travel; none (0) outside the berms. */
+export function bermAt(route: Route, s: number): { along: number; side: 1 | -1 } {
+  for (const b of bermsOf(route)) {
+    const along = smooth(b.from - BERM.ease, b.from + 1, s) * (1 - smooth(b.to - 1, b.to + BERM.ease, s));
+    if (along > 0) return { along, side: b.side };
+  }
+  return { along: 0, side: 1 };
+}
+
+/** The lateral offset from the trail's centre where a rider rides the wall of a berm: part way up its face. */
+export const BERM_RIDE = 1.95;
 
 function addBerm(m: Mesh3, route: Route, berm: Berm): void {
   const { ease } = BERM;

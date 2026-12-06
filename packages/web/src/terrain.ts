@@ -34,6 +34,14 @@ export function yardSlot(i: number): XZ {
   return { x: VILLAGE.x + 17 - col * 3.4, z: VILLAGE.z - 6 + row * 2.8 };
 }
 
+/** Where the `i`th rider stands with a beer, in the open in front of the pub's door (clear of the bikes, which park west of it). */
+export function pubSpot(i: number): XZ {
+  return atPub(25.4 + (i % 4) * 1.65, 3.2 + (Math.floor(i / 4) % 10) * 1.5);
+}
+
+/** The pub's door, which riders face while they drink. */
+export const PUB_DOOR = atPub(31, 9);
+
 const cellNoise = (ix: number, iz: number): number => {
   const s = Math.sin(ix * 127.1 + iz * 311.7) * 43758.5453;
   return s - Math.floor(s);

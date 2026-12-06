@@ -92,7 +92,7 @@ export class Route {
     this.#cable = null;
     if (cable) {
       // Towers at an even spacing, as high as the ground and the clearance below the cable need, with the cable strung between them.
-      const n = Math.max(2, Math.round(total / cable.spacing) + 1);
+      const n = Math.max(3, Math.round(total / cable.spacing) + 1);
       const tops: Tower[] = [];
       for (let i = 0; i < n; i++) {
         const s = (total * i) / (n - 1);
@@ -237,7 +237,7 @@ export function buildCourse(): Course {
   const flat = (xz: XZ[], kind: Leg): Leg3 => ({ kind, pts: sampleCurve(xz) });
   const gondola = [P(28.5, 2.5), P(4, -2)];
   const express = [P(34, -3), P(2, -9)];
-  const cable = { spacing: 34, clearance: 6, endHeight: 4.5 };
+  const cable = { spacing: 34, clearance: 7, endHeight: 4.5 };
   const jump = new Route('jump', false, [flat(JUMP_LINE, 'jump')], [0.16, 0.44, 0.72]);
   const flow = new Route('flow', false, [flat(FLOW, 'flow')]);
   const avoid = [...jump.points(), ...flow.points()];
