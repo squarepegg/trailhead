@@ -1,6 +1,6 @@
 # Trailhead handoff
 
-Repo: `~/projects/me/viz` (github.com/squarepegg/trailhead, public). Live demo: https://squarepegg.github.io/trailhead/. Last commit at handoff: `95005c5`, tree clean, Pages deploy green.
+Repo: `~/projects/me/viz` (github.com/squarepegg/trailhead, public). Live demo: https://squarepegg.github.io/trailhead/. Last commit: `411aa93`. **The working tree has uncommitted work** (the 3D play mode and the 2.5x hill; see below).
 
 ## R0 + R1 built (2026-12-10), awaiting the owner's replay gate
 
@@ -34,7 +34,7 @@ pnpm workspace, TypeScript, Node 26 native TS (no bun).
 ## Known issues / next ideas
 - Ride cam is checked in headless WebKit and Chromium screenshots. `● rec` works in headless Chromium (3 s gave a valid 960x540 VP9 webm, 2.5 MB, but no duration metadata, as MediaRecorder writes none); other browsers unchecked. Frame rate with the close camera is unmeasured on any GPU; no crash signal yet.
 - No real DH/triple-crown bike model exists under a usable licence (checked tevy, poly.pizza, Kenney, Quaternius, vinish, grab3d, mint); the downhill bike is the enduro with procedural crowns. Other bikes on tevy (road, dirt, city) and vinish (road...) would need a spec entry and a check of their node names.
-- The course is `COURSE` = 1.8 times the first layout; the terrain is 87k vertices. Startup cost: terrain colouring does a brute-force nearest-trail search per vertex.
+- The course is `COURSE` = 4.5 times the first layout (`SCALE` = 2.5 over the old 1.8; rider speeds use `RIDER_SCALE` = 1.8 so they do not grow with it); the terrain is ~195k vertices. Startup cost: terrain colouring does a brute-force nearest-trail search per vertex.
 - Sound (`audio.ts`) is synthesised with Web Audio (no assets): wind, birds by day and crickets at night, cable hum and station clunks near the lifts, pub murmur, tyres for the ride cam. It starts on the first click or key, `M` or the HUD button toggles it, and the choice is stored in localStorage. Rider labels carry a state glyph.
 - Lift riders sit on the cabin bench opposite the rack (`Rider.#sitInCabin`) with the bike on the rack. Riders carry a suspension spring (`#sag`) and kick up dirt on landings; new riders are spread by `spreadStart` in `main.ts`. Village houses are in; per-route signs beyond the summit trail signs are not done.
 - Not every trick type was seen in screenshots; pub beer pose only checked at a few angles.
