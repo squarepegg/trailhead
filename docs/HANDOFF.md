@@ -6,6 +6,14 @@ Repo: `~/projects/me/viz` (github.com/squarepegg/trailhead, public). Live demo: 
 
 `packages/ride` (`pnpm --filter @viz/ride dev`, port 5200): pure `sim.ts` (one `TUNING` object, `?tune` sliders), `terrain.ts`, `hills.ts` (repo to hill: oldest left, width from age span, height from heat, hue from `hue`; `HILL.descent` is decoration), canvas `render.ts`, `main.ts`. URLs: default = live GitHub (`?user=`), `?demo` simulated repos, `?fake` the R0 sine toy, `?tune`. Hover a hill in the overview for its repo numbers; `O` toggles overview. `Demo` and `fetchGithubProjects` moved from `packages/web` into `packages/core`. Gate: the owner replays it 3 times in a row on fake and on real data; feel numbers (gravity, drag, hill sizes) are first guesses, tune with `?tune`.
 
+### S0 status (juice and camera): built, awaiting owner replays (gate: 3 replays)
+
+- `feel.ts` `FEEL`: every camera, effect and sound tunable, shown by `?tune` under TUNING. `camera.ts` (pure): bike about 120 px long at 14 m/s (900 px tall window), pulls back to 90 px at speed and in to 150 px when slow, 0.35 s look-ahead, trauma shake (landing impact, crash) plus a speed buzz. `fx.ts` (pure, seeded): dust at speed, wood chips on decks, tyre scrub smoke on brake, landing burst and squash scaled by impact, speed lines above 15 m/s. `audio.ts`: Web Audio, no assets: wind by speed, tyre voice per surface (dirt hiss, wood hum, brake squeal, silent in air), landing thud by impact, combo chime rising a pentatonic step per combo, crash. Starts on the first key; `M` mutes (localStorage `trailhead.ride2.mute`).
+- Sim additions: `Bike.impact`/`impactSeq` (normal speed at each touchdown), `Bike.surface` (`air|dirt|wood`), `Ground.surfaceAt`.
+- Restart: `R` (or `Enter`) restarts at any time with no menu; the finish card accepts ↑/Space/Enter/R after 350 ms. Crashes respawn at the last billboard as before.
+- Evidence: 72 ride tests, workspace typecheck and tests green, build green; headless Chromium screenshots (1440x900, 1365x768) show the bike at about 125 px, dust, brake smoke and R restart; 0 page errors. Not measured: frame rate with the larger camera, and how any of it sounds or feels (headless cannot judge).
+- Seen, not changed (older than S0): a pedal-only rider started at `?at=300` stopped dead in a gap pit at 0 m/s and never crashed (fallDepth 12 is deeper than the pit), so no respawn.
+
 ## What it is
 Projects shown as mountain bikers on a low-poly hill instead of a Kanban board. Every repo rides routes through a bike park: up (pedal fire road, `gondola`, `express`) to the summit stop, down (`flow` gentle with berms, `jump` three jumps), then the village/pub and up again. Behaviour encodes state: newest (<10d, stage `climb`) do tricks, busy (stage `summit`) stand with a beer at the pub, dormant ride slower.
 

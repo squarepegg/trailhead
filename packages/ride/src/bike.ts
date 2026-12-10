@@ -127,10 +127,14 @@ export class Bike {
   combo = 0;
   points = 0;
   totalAir = 0;
+  /** Normal speed (m/s) of the last touchdown, and a counter so audio and effects notice a new one. Every touchdown counts, hops included. */
+  impact = 0;
+  impactSeq = 0;
   #hopHeld = false;
   #hopAt = -Infinity;
   #pending: { at: number; landing: Landing } | null = null;
   #wasAir = false;
+  #approach = 0;
 
   constructor(ground: Ground, tuning: Tuning = TUNING, x = 2, speed = 10) {
     this.ground = ground;
@@ -153,6 +157,11 @@ export class Bike {
 
   get speed(): number {
     return Math.hypot(this.vx, this.vy);
+  }
+
+  /** What the wheels are on, for sound and dust. */
+  get surface(): 'air' | 'dirt' | 'wood' {
+    return this.grounded ? this.ground.surfaceAt(this.x, this.y) : 'air';
   }
 
   get grounded(): boolean {
@@ -228,6 +237,7 @@ export class Bike {
         const vcx = this.vx - this.w * ry;
         const vcy = this.vy + this.w * rx;
         const vn = vcx * nx + vcy * ny;
+        if (!this.rearOn && !this.frontOn && vn < 0) this.#approach = Math.max(this.#approach, -vn);
         const fn = Math.max(0, t.spring * pen - (vn < 0 ? t.damper : t.reboundDamper) * vn);
         const tx = ny;
         const ty = -nx;
@@ -305,6 +315,9 @@ export class Bike {
     }
     if (this.#wasAir) {
       this.#wasAir = false;
+      this.impact = this.#approach;
+      this.impactSeq++;
+      this.#approach = 0;
       if (this.airTime >= t.minAir) {
         const misalign = Math.abs(wrap(this.angle - Math.atan(this.ground.slope(this.x))));
         const flips = Math.floor(Math.abs(this.airRot) / TAU + 0.2);
@@ -312,7 +325,7 @@ export class Bike {
       }
       this.airTime = 0;
       this.airRot = 0;
-    }
+    } else this.#approach = 0;
     this.#resolve();
   }
 

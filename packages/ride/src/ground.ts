@@ -71,6 +71,18 @@ export class Ground {
     return this.height(x);
   }
 
+  /** What a chassis centred at (x, y) rides on: `wood` when a deck is 0.3 to 1.1 m below it (a rider on a deck sits about 0.7 m above it), else `dirt`. */
+  surfaceAt(x: number, y: number): 'dirt' | 'wood' {
+    for (const d of this.decks) {
+      if (x < d.xs[0]! || x > d.xs[d.xs.length - 1]!) continue;
+      const i = segIndex(d.xs, x);
+      const t = (x - d.xs[i]!) / (d.xs[i + 1]! - d.xs[i]!);
+      const dy = y - (d.ys[i]! + (d.ys[i + 1]! - d.ys[i]!) * t);
+      if (dy > 0.3 && dy < 1.1) return 'wood';
+    }
+    return 'dirt';
+  }
+
   /**
    * Nearest surface point to (px, py) within `reach`, and the surface's upward normal there.
    * `below` is true when the point is under the ground (tunnelled), so callers can push it back out.

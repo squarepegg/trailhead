@@ -1,5 +1,7 @@
 import type { Bike } from './bike.ts';
 import { stretchAt } from './course.ts';
+import { FEEL } from './feel.ts';
+import { lineStrength, type Fx } from './fx.ts';
 import type { Run } from './run.ts';
 
 export interface View {
@@ -14,19 +16,15 @@ export interface View {
   camX: number;
   camY: number;
   scale: number;
+  /** Screen shake offset (px) and a clock (s), both presentation only. */
+  shakeX: number;
+  shakeY: number;
+  time: number;
+  fx: Fx;
 }
 
-const sx = (v: View, x: number) => (x - v.camX) * v.scale + v.W * 0.35;
-const sy = (v: View, y: number) => v.H * 0.62 - (y - v.camY) * v.scale;
-
-export function frameCamera(v: View, dt: number): void {
-  const b = v.run.bike;
-  const targetScale = v.H / (20 + b.speed * 0.6);
-  v.scale += (targetScale - v.scale) * Math.min(1, dt * 1.5);
-  const lookAhead = b.vx * 0.35;
-  v.camX += (b.x + lookAhead - v.camX) * Math.min(1, dt * 6);
-  v.camY += (Math.max(b.y, v.run.course.ground.height(b.x)) - v.camY) * Math.min(1, dt * 3);
-}
+const sx = (v: View, x: number) => (x - v.camX) * v.scale + v.W * FEEL.anchorX;
+const sy = (v: View, y: number) => v.H * FEEL.anchorY - (y - v.camY) * v.scale;
 
 export function draw(v: View): void {
   const { ctx, W, H, run } = v;
@@ -34,11 +32,13 @@ export function draw(v: View): void {
   const sky = ctx.createLinearGradient(0, 0, 0, H);
   sky.addColorStop(0, '#cfe3ee');
   sky.addColorStop(1, '#f5efe2');
+  ctx.save();
+  ctx.translate(v.shakeX, v.shakeY);
   ctx.fillStyle = sky;
-  ctx.fillRect(0, 0, W, H);
+  ctx.fillRect(-40, -40, W + 80, H + 80);
 
-  const left = v.camX - (v.W * 0.35) / v.scale - 2;
-  const right = v.camX + (v.W * 0.65) / v.scale + 2;
+  const left = v.camX - (v.W * FEEL.anchorX + 40) / v.scale - 2;
+  const right = v.camX + (v.W * (1 - FEEL.anchorX) + 40) / v.scale + 2;
   drawBackground(v, left, right);
 
   // Ground, one strip per stretch so each repo has its own colour.
@@ -48,12 +48,12 @@ export function draw(v: View): void {
     const b = Math.min(s.x1, right);
     if (b <= a) continue;
     ctx.beginPath();
-    ctx.moveTo(sx(v, a), H);
+    ctx.moveTo(sx(v, a), H + 40);
     let i = g.seg(a);
     ctx.lineTo(sx(v, a), sy(v, g.height(a)));
     for (i++; i < g.xs.length && g.xs[i]! < b; i++) ctx.lineTo(sx(v, g.xs[i]!), sy(v, g.ys[i]!));
     ctx.lineTo(sx(v, b), sy(v, g.height(b)));
-    ctx.lineTo(sx(v, b), H);
+    ctx.lineTo(sx(v, b), H + 40);
     ctx.closePath();
     ctx.fillStyle = s.hue < 0 ? '#7d6a52' : `hsl(${s.hue} 22% 34%)`;
     ctx.fill();
@@ -64,7 +64,10 @@ export function draw(v: View): void {
 
   drawFeatures(v, left, right);
   for (const r of run.rivals) if (r.x > left && r.x < right) drawGhost(v, r.x, r.hue, r.name);
+  drawParticles(v);
   drawBike(v, run.bike);
+  ctx.restore();
+  drawSpeedLines(v);
   drawHud(v);
 }
 
@@ -91,13 +94,13 @@ function drawBackground(v: View, left: number, right: number): void {
   for (const [i, color, amp, par] of [[0, '#b9c9d3', 0.22, 0.08], [1, '#98adb8', 0.16, 0.16]] as const) {
     ctx.fillStyle = color;
     ctx.beginPath();
-    ctx.moveTo(0, H);
-    for (let px = 0; px <= W; px += 12) {
+    ctx.moveTo(-24, H + 40);
+    for (let px = -24; px <= W + 24; px += 12) {
       const wx = (px + v.camX * v.scale * par) / (H * 0.9);
       const y = H * 0.5 - H * amp * (0.55 + 0.45 * Math.sin(wx * 2.1 + i) * Math.sin(wx * 0.9 + i * 3)) - Math.abs(Math.sin(wx * 5 + i)) * H * 0.03;
       ctx.lineTo(px, y);
     }
-    ctx.lineTo(W, H);
+    ctx.lineTo(W + 24, H + 40);
     ctx.closePath();
     ctx.fill();
   }
@@ -250,12 +253,18 @@ function drawFeatures(v: View, left: number, right: number): void {
   }
 }
 
-function drawBikeShape(v: View, b: { x: number; y: number; angle: number }, color: string, spin: number): void {
+function drawBikeShape(v: View, b: { x: number; y: number; angle: number }, color: string, spin: number, squash = 0): void {
   const { ctx } = v;
   const k = v.scale;
   ctx.save();
   ctx.translate(sx(v, b.x), sy(v, b.y));
   ctx.rotate(-b.angle);
+  if (squash > 0) {
+    // Squash about the tyre contact so the rider sinks into the landing.
+    ctx.translate(0, 0.7 * k);
+    ctx.scale(1 + squash * 0.5, 1 - squash);
+    ctx.translate(0, -0.7 * k);
+  }
   ctx.strokeStyle = color;
   ctx.fillStyle = color;
   ctx.lineWidth = Math.max(1.5, 0.1 * k);
@@ -289,7 +298,49 @@ function drawBikeShape(v: View, b: { x: number; y: number; angle: number }, colo
 }
 
 function drawBike(v: View, b: Bike): void {
-  drawBikeShape(v, b, b.crashed ? '#c33' : '#222', b.spinRear);
+  drawBikeShape(v, b, b.crashed ? '#c33' : '#222', b.spinRear, v.fx.squash);
+}
+
+const PARTICLE_COLOR = { dust: '196 170 128', chip: '150 105 60', scrub: '70 70 70' } as const;
+
+/** Dust, wood chips and tyre smoke: soft discs that grow and fade. */
+function drawParticles(v: View): void {
+  const { ctx } = v;
+  for (const p of v.fx.particles) {
+    const u = p.age / p.life;
+    ctx.fillStyle = `rgb(${PARTICLE_COLOR[p.kind]} / ${(0.55 * (1 - u)).toFixed(3)})`;
+    ctx.beginPath();
+    ctx.arc(sx(v, p.x), sy(v, p.y), Math.max(1.5, p.size * (p.kind === 'chip' ? 1 : 1 + 1.6 * u) * v.scale), 0, Math.PI * 2);
+    ctx.fill();
+  }
+}
+
+/** Streaks that rush past once you are fast, pointing along the direction of travel. Screen space, not world. */
+function drawSpeedLines(v: View): void {
+  const b = v.run.bike;
+  const s = lineStrength(b.speed);
+  if (s <= 0) return;
+  const { ctx, W, H } = v;
+  const dir = { x: b.vx / b.speed, y: -b.vy / b.speed };
+  const len = (60 + 5 * b.speed) * s;
+  ctx.lineCap = 'round';
+  ctx.lineWidth = 2;
+  ctx.strokeStyle = `rgb(255 255 255 / ${(0.55 * s).toFixed(3)})`;
+  ctx.beginPath();
+  for (let i = 0; i < 16; i++) {
+    const r1 = Math.abs((Math.sin(i * 91.7) * 43758.5453) % 1);
+    const r2 = Math.abs((Math.sin(i * 12.9 + 4) * 24634.6345) % 1);
+    // Progress along the travel axis, wrapped: lines stream from ahead to behind.
+    const p = (((r1 - v.time * (1.2 + r2)) % 1) + 1) % 1;
+    const along = (p - 0.5) * (W + len);
+    const across = (r2 - 0.5) * H;
+    const x = W / 2 + dir.x * along - dir.y * across;
+    const y = H / 2 + dir.y * along + dir.x * across;
+    ctx.moveTo(x, y);
+    ctx.lineTo(x - dir.x * len, y - dir.y * len);
+  }
+  ctx.stroke();
+  ctx.lineCap = 'butt';
 }
 
 function drawGhost(v: View, x: number, hue: number, name: string): void {
@@ -374,7 +425,7 @@ function drawHud(v: View): void {
   ctx.fillStyle = '#222';
   if (v.phase === 'ready') {
     ctx.font = '600 20px system-ui, sans-serif';
-    ctx.fillText('Press ↑ / W / Space to start', W / 2, H * 0.2);
+    ctx.fillText('Press ↑ / W / Space to start · R restarts · M sound', W / 2, H * 0.2);
     ctx.font = '13px system-ui, sans-serif';
     ctx.fillText('↑ pedal · ↓ brake · Space hop · ← lean back · → lean forward · land on the slope for combos · flip for more', W / 2, H * 0.2 + 24);
   }
@@ -389,6 +440,6 @@ function drawHud(v: View): void {
     ctx.fillText(`${run.score} points${run.score >= v.best ? ' · new best' : ` · best ${v.best}`}`, W / 2, H * 0.14 + 54);
     ctx.fillText(`${b.clean} clean · ${b.sketchy} sketchy · ${b.flips} flips · ${run.crashes} crashes`, W / 2, H * 0.14 + 76);
     ctx.fillText(`rank ${run.rank}/${run.rivals.length + 1} · ${run.passes} repos passed`, W / 2, H * 0.14 + 98);
-    ctx.fillText('Press ↑ to ride again', W / 2, H * 0.14 + 130);
+    ctx.fillText('Press ↑ / R to ride again', W / 2, H * 0.14 + 130);
   }
 }

@@ -1,12 +1,19 @@
 import { Demo, fetchGithubProjects, buildViews, type ProjectView } from '@viz/core';
+import { Sound } from './audio.ts';
 import { TUNING, type Controls } from './bike.ts';
+import { Camera } from './camera.ts';
 import { buildCourse, type Course } from './course.ts';
-import { frameCamera, draw, type View } from './render.ts';
+import { FEEL } from './feel.ts';
+import { Fx } from './fx.ts';
+import { draw, type View } from './render.ts';
 import { Run } from './run.ts';
 import { mountTune } from './tune.ts';
 
 const params = new URLSearchParams(location.search);
 const BEST_KEY = 'trailhead.ride2.best';
+const MUTE_KEY = 'trailhead.ride2.mute';
+/** A finished run's card ignores key presses for this long so a mashed key does not skip it. */
+const CARD_LOCK_MS = 350;
 const canvas = document.querySelector<HTMLCanvasElement>('#c')!;
 const ctx = canvas.getContext('2d')!;
 
@@ -20,10 +27,23 @@ const keys = new Set<string>();
 let overAt = 0;
 let seenLandings = 0;
 let seenCrash = 0;
+let seenImpact = 0;
+const camera = new Camera();
+const sound = new Sound(localStorage.getItem(MUTE_KEY) === '1');
 const toasts: View['toasts'] = [];
-const view: View = { ctx, W: 0, H: 0, run: null as unknown as Run, best, status, toasts, phase, camX: 0, camY: 0, scale: 30 };
+const view: View = { ctx, W: 0, H: 0, run: null as unknown as Run, best, status, toasts, phase, camX: 0, camY: 0, scale: 30, shakeX: 0, shakeY: 0, time: 0, fx: null as unknown as Fx };
 
-if (params.has('tune')) mountTune(TUNING);
+if (params.has('tune')) mountTune(TUNING, FEEL);
+
+/** A fresh run: camera, effects and event counters start from it. */
+function newRun(c: Course): Run {
+  const r = new Run(c, TUNING, Number(params.get('at') ?? 2));
+  camera.snap(r.bike, c.ground.height(r.bike.x), innerHeight);
+  view.fx = new Fx(r.bike);
+  seenLandings = seenCrash = 0;
+  seenImpact = r.bike.impactSeq;
+  return r;
+}
 
 function apply(c: Course, why: string): void {
   if (phase === 'run') {
@@ -32,7 +52,7 @@ function apply(c: Course, why: string): void {
   }
   course = c;
   status = why;
-  run = new Run(course, TUNING, Number(params.get('at') ?? 2));
+  run = newRun(course);
   phase = 'ready';
 }
 
@@ -60,27 +80,32 @@ function controls(): Controls {
   };
 }
 
-function start(): void {
-  if (phase === 'run') return;
-  if (phase === 'over' && performance.now() - overAt < 600) return;
+/** Start a run; `force` (the R key) also abandons one in progress. */
+function start(force = false): void {
+  if (phase === 'run' && !force) return;
+  if (phase === 'over' && !force && performance.now() - overAt < CARD_LOCK_MS) return;
   if (pending) {
     course = pending.course;
     status = pending.why;
     pending = null;
   }
   if (!course) return;
-  run = new Run(course, TUNING, Number(params.get('at') ?? 2));
-  seenLandings = seenCrash = 0;
+  run = newRun(course);
   phase = 'run';
 }
 
-const GAME_KEYS = new Set(['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space', 'KeyW', 'KeyA', 'KeyS', 'KeyD']);
+const GAME_KEYS = new Set(['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space', 'KeyW', 'KeyA', 'KeyS', 'KeyD', 'KeyR', 'KeyM', 'Enter']);
 addEventListener('keydown', (e) => {
   if ((e.target as Element).closest?.('#tune')) return;
   if (!GAME_KEYS.has(e.code)) return;
   e.preventDefault();
   keys.add(e.code);
-  if (e.code === 'ArrowUp' || e.code === 'KeyW' || e.code === 'Space') start();
+  sound.unlock();
+  if (e.code === 'KeyM') {
+    sound.setMuted(!sound.muted);
+    localStorage.setItem(MUTE_KEY, sound.muted ? '1' : '0');
+  } else if (e.code === 'KeyR') start(true);
+  else if (e.code === 'ArrowUp' || e.code === 'KeyW' || e.code === 'Space' || e.code === 'Enter') start();
 });
 addEventListener('keyup', (e) => keys.delete(e.code));
 addEventListener('blur', () => keys.clear());
@@ -107,14 +132,25 @@ function frame(now: number): void {
         acc -= 1 / 120;
       }
       const b = run.bike;
+      view.fx.update(dt, b, controls().brake);
+      if (b.impactSeq !== seenImpact) {
+        seenImpact = b.impactSeq;
+        if (b.impact >= FEEL.landMin) {
+          sound.thud(b.impact, b.surface);
+          camera.kick(b.impact * FEEL.shakeLanding);
+        }
+      }
       if (b.landings !== seenLandings && b.last) {
         seenLandings = b.landings;
         const l = b.last;
+        if (l.clean) sound.chime(b.combo);
         toasts.push(l.clean ? { text: `${l.flips ? `${l.flips} FLIP${l.flips > 1 ? 'S' : ''} · ` : ''}CLEAN +${l.points}`, age: 0, color: '#2a7a3b' } : { text: 'SKETCHY', age: 0, color: '#b36b00' });
       }
       if (run.crashSeq !== seenCrash) {
         seenCrash = run.crashSeq;
         toasts.push({ text: 'CRASH', age: 0, color: '#c33' });
+        sound.crash();
+        camera.kick(FEEL.shakeCrash);
       }
       if (run.over) {
         phase = 'over';
@@ -125,6 +161,16 @@ function frame(now: number): void {
         }
       }
     }
+    const b = run.bike;
+    sound.update(phase === 'run' ? { speed: b.speed, surface: b.surface, brake: controls().brake } : { speed: 0, surface: 'air', brake: false });
+    camera.follow(dt, b, run.course.ground.height(b.x), innerHeight);
+    const shake = camera.shake(b.speed);
+    view.shakeX = shake.x;
+    view.shakeY = shake.y;
+    view.time += dt;
+    view.camX = camera.x;
+    view.camY = camera.y;
+    view.scale = camera.scale;
     for (const t of toasts) t.age += dt;
     while (toasts.length && toasts[0]!.age > 1.6) toasts.shift();
     view.W = innerWidth;
@@ -133,7 +179,6 @@ function frame(now: number): void {
     view.best = best;
     view.status = status;
     view.phase = phase;
-    frameCamera(view, dt);
     draw(view);
   }
   requestAnimationFrame(frame);
