@@ -1,6 +1,6 @@
 import { DAY_MS, type ProjectView } from '@viz/core';
 import { describe, expect, it } from 'vitest';
-import { buildCourse, HILL, hillAt, hillHeight, hillWidth, riddenHills } from './hills.ts';
+import { bugsFor, buildCourse, HILL, kickersFor, hillAt, hillHeight, hillWidth, riddenHills } from './hills.ts';
 
 const now = 1_800_000_000_000;
 const view = (name: string, ageDays: number, idleDays: number, heat: number): ProjectView => ({
@@ -37,5 +37,36 @@ describe('hills', () => {
     expect(hillAt(hills, 1)).toBeNull();
     expect(hillAt(hills, hills[1]!.x0 + 1)?.view.name).toBe('b');
     expect(riddenHills(hills, hills[0]!.x0 + 1).map((h) => h.view.name)).toEqual(['a']);
+  });
+
+  it('more events means more kickers, capped, and they never overlap or reach the valley', () => {
+    const counts = [0, 3, 15, 500].map((events) => {
+      const { hills } = buildCourse([{ ...view('a', 200, 0, 5), events }]);
+      const ks = kickersFor(hills[0]!);
+      for (let i = 0; i < ks.length; i++) {
+        expect(ks[i]!.x).toBeGreaterThan((hills[0]!.x0 + hills[0]!.x1) / 2);
+        expect(ks[i]!.x + ks[i]!.width).toBeLessThanOrEqual(hills[0]!.x1);
+        if (i) expect(ks[i]!.x).toBeGreaterThanOrEqual(ks[i - 1]!.x + ks[i - 1]!.width);
+      }
+      return ks.length;
+    });
+    expect(counts[0]).toBe(1);
+    expect(counts[3]).toBeGreaterThan(1);
+    expect(counts[3]).toBeLessThanOrEqual(HILL.maxKickers);
+    expect([...counts].sort((a, b) => a - b)).toEqual(counts);
+  });
+
+  it('gentle hills get taller kickers than steep ones', () => {
+    const kick = (heat: number) => kickersFor(buildCourse([view('a', 100, 0, heat)]).hills[0]!)[0]!.height;
+    expect(kick(0)).toBeGreaterThan(kick(40));
+  });
+
+  it('bugs are deterministic per repo and sit on the climb side', () => {
+    const { hills, bugs } = buildCourse([view('a', 100, 0, 3), view('b', 50, 0, 3)]);
+    expect(buildCourse([view('a', 100, 0, 3), view('b', 50, 0, 3)]).bugs).toEqual(bugs);
+    for (const h of hills) for (const x of bugsFor(h)) {
+      expect(x).toBeGreaterThan(h.x0);
+      expect(x).toBeLessThan((h.x0 + h.x1) / 2);
+    }
   });
 });

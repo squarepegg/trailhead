@@ -43,6 +43,49 @@ export function fromPoints(points: readonly (readonly [number, number])[]): Heig
   };
 }
 
+/** A kicker: a smooth bump of `height` metres over `width` metres starting at `x`, zero height and slope at both ends. */
+export interface Bump {
+  x: number;
+  width: number;
+  height: number;
+}
+
+/** `base` plus non-overlapping bumps (any order). Extra features reuse the same analytic interface, so the sim needs no special case. */
+export function withBumps(base: Heightfield, bumps: readonly Bump[]): Heightfield {
+  const sorted = [...bumps].sort((a, b) => a.x - b.x);
+  for (let i = 1; i < sorted.length; i++) {
+    if (sorted[i]!.x < sorted[i - 1]!.x + sorted[i - 1]!.width) throw new Error('bumps overlap');
+  }
+  /** The bump covering x and its phase 2*pi*t, or null. */
+  const find = (x: number) => {
+    let lo = 0;
+    let hi = sorted.length - 1;
+    while (lo <= hi) {
+      const mid = (lo + hi) >> 1;
+      const b = sorted[mid]!;
+      if (x < b.x) hi = mid - 1;
+      else if (x >= b.x + b.width) lo = mid + 1;
+      else return { b, a: (2 * Math.PI * (x - b.x)) / b.width };
+    }
+    return null;
+  };
+  return {
+    length: base.length,
+    height(x) {
+      const f = find(x);
+      return base.height(x) + (f ? (f.b.height * (1 - Math.cos(f.a))) / 2 : 0);
+    },
+    slope(x) {
+      const f = find(x);
+      return base.slope(x) + (f ? (f.b.height * Math.PI * Math.sin(f.a)) / f.b.width : 0);
+    },
+    curve(x) {
+      const f = find(x);
+      return base.curve(x) + (f ? (f.b.height * 2 * Math.PI * Math.PI * Math.cos(f.a)) / (f.b.width * f.b.width) : 0);
+    },
+  };
+}
+
 /** The R0 toy ground: sines plus Gaussian bumps and a slight net descent, deterministic per seed. */
 export function fakeTerrain(seed = 7, length = 1800): Heightfield {
   const rand = mulberry(seed);

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { STEP, Sim, TUNING, type Tuning } from './sim.ts';
-import { fakeTerrain, fromPoints, type Heightfield } from './terrain.ts';
+import { fakeTerrain, fromPoints, withBumps, type Heightfield } from './terrain.ts';
 
 const flat: Heightfield = { length: 1000, height: () => 0, slope: () => 0, curve: () => 0 };
 const descent: Heightfield = { length: 1000, height: (x) => 100 - 0.3 * x, slope: () => -0.3, curve: () => 0 };
@@ -123,5 +123,37 @@ describe('sim', () => {
     const s = new Sim(g);
     for (let i = 0; i < 120 * 30 && !s.over; i++) s.step(false);
     expect(s.over).toBe(true);
+  });
+
+  it('a kicker launches a fast rider with no input', () => {
+    const g = withBumps(flat, [{ x: 100, width: 18, height: 3 }]);
+    const s = new Sim(g);
+    s.speed = 25;
+    let flew = false;
+    for (let i = 0; i < 120 * 10 && !s.over; i++) {
+      s.step(false);
+      if (!s.grounded) flew = true;
+    }
+    expect(flew).toBe(true);
+    expect(s.landings).toBeGreaterThan(0);
+  });
+
+  it('hitting a bug on the ground costs speed; jumping it scores', () => {
+    const hit = new Sim(flat, TUNING, [50]);
+    hit.speed = 20;
+    for (let i = 0; i < 120 * 4; i++) hit.step(false);
+    expect(hit.bugsHit).toBe(1);
+    expect(hit.bugsCleared).toBe(0);
+    expect(hit.speed).toBeLessThan(15);
+
+    const jump = new Sim(flat, TUNING, [50]);
+    jump.speed = 20;
+    for (let i = 0; i < 120 * 4 && !jump.over; i++) {
+      // Charge fully, then release 6 m before the bug.
+      jump.step(jump.x < 44 && jump.grounded ? jump.x > 10 : false);
+    }
+    expect(jump.bugsHit).toBe(0);
+    expect(jump.bugsCleared).toBe(1);
+    expect(jump.score).toBeGreaterThanOrEqual(Math.round(jump.x * TUNING.distScore) + TUNING.bugScore);
   });
 });

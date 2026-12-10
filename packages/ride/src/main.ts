@@ -11,9 +11,9 @@ const BEST_KEY = 'trailhead.ride.best';
 const canvas = document.querySelector<HTMLCanvasElement>('#c')!;
 const ctx = canvas.getContext('2d')!;
 
-let course: Course = { ground: fakeTerrain(), hills: [] };
+let course: Course = { ground: fakeTerrain(), hills: [], bugs: [] };
 let status = '';
-let sim = new Sim(course.ground);
+let sim = new Sim(course.ground, TUNING, course.bugs);
 let phase: Phase = 'ready';
 let best = Number(localStorage.getItem(BEST_KEY) ?? 0);
 let holding = false;
@@ -37,12 +37,12 @@ function setCourse(c: Course, why: string): void {
   }
   course = c;
   status = why;
-  sim = new Sim(course.ground);
+  sim = new Sim(course.ground, TUNING, course.bugs);
   phase = 'ready';
 }
 
 async function load(): Promise<void> {
-  if (params.has('fake')) return setCourse({ ground: fakeTerrain(), hills: [] }, 'fake terrain (R0 toy)');
+  if (params.has('fake')) return setCourse({ ground: fakeTerrain(), hills: [], bugs: [] }, 'fake terrain (R0 toy)');
   const demo = () => setCourse(buildCourse(new Demo().snapshot()), 'simulated repos');
   if (params.has('demo')) return demo();
   const user = params.get('user') ?? 'squarepegg';
@@ -63,7 +63,7 @@ function start(): void {
     status = pending.why;
     pending = null;
   }
-  sim = new Sim(course.ground);
+  sim = new Sim(course.ground, TUNING, course.bugs);
   seenLandings = 0;
   phase = 'run';
 }

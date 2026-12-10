@@ -117,8 +117,34 @@ export function draw(f: Frame): void {
     ctx.restore();
   }
 
+  drawBugs(f, left, right);
   drawRider(f);
   drawHud(f, hovered);
+}
+
+/** Bugs are decoration (see HILL.maxBugs): a body, six legs, flattened once hit. */
+function drawBugs(f: Frame, left: number, right: number): void {
+  const { ctx, sim } = f;
+  const k = f.cam.sx;
+  for (const b of sim.bugs) {
+    if (b.x < left || b.x > right) continue;
+    const x = px(f, b.x);
+    const y = py(f, sim.ground.height(b.x));
+    ctx.strokeStyle = ctx.fillStyle = b.hit ? '#7a3b3b88' : '#3b2a2a';
+    ctx.lineWidth = Math.max(1, 0.12 * k);
+    const r = (f.zoom > 0.5 ? 5 : 0.8 * k);
+    const squash = b.hit ? 0.25 : 1;
+    ctx.beginPath();
+    ctx.ellipse(x, y - r * squash, r, r * squash, 0, 0, Math.PI * 2);
+    ctx.fill();
+    if (f.zoom > 0.5 || b.hit) continue;
+    for (const d of [-0.6, 0, 0.6]) {
+      ctx.beginPath();
+      ctx.moveTo(x + d * r, y - r * 0.5);
+      ctx.lineTo(x + d * r * 1.7, y);
+      ctx.stroke();
+    }
+  }
 }
 
 function drawRider(f: Frame): void {
@@ -207,7 +233,7 @@ function drawCard(f: Frame): void {
   const lines = [
     `${sim.score} points${sim.score >= f.best ? ' · new best' : ` · best ${f.best}`}`,
     `${Math.round(sim.x)} m · ${sim.totalAir.toFixed(1)} s of air`,
-    `${sim.clean} clean · ${sim.bad} sketchy · ${sim.flips} flips`,
+    `${sim.clean} clean · ${sim.bad} sketchy · ${sim.flips} flips · ${sim.bugsCleared} bugs hopped, ${sim.bugsHit} hit`,
   ];
   if (rode.length) {
     const names = rode.map((h) => h.view.name);
