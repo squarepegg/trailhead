@@ -1,0 +1,13 @@
+{
+  "name": "@viz/ride",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vite --port 5200",
+    "build": "tsc -p . && vite build",
+    "typecheck": "tsc -p .",
+    "test": "vitest run"
+  },
+  "dependencies": { "@viz/core": "workspace:*" },
+  "devDependencies": { "vite": "^7.0.0", "vitest": "^3.2.0" }
+}

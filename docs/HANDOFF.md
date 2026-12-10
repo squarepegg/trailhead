@@ -2,6 +2,10 @@
 
 Repo: `~/projects/me/viz` (github.com/squarepegg/trailhead, public). Live demo: https://squarepegg.github.io/trailhead/. Last commit at handoff: `95005c5`, tree clean, Pages deploy green.
 
+## R0 + R1 built (2026-12-10), awaiting the owner's replay gate
+
+`packages/ride` (`pnpm --filter @viz/ride dev`, port 5200): pure `sim.ts` (one `TUNING` object, `?tune` sliders), `terrain.ts`, `hills.ts` (repo to hill: oldest left, width from age span, height from heat, hue from `hue`; `HILL.descent` is decoration), canvas `render.ts`, `main.ts`. URLs: default = live GitHub (`?user=`), `?demo` simulated repos, `?fake` the R0 sine toy, `?tune`. Hover a hill in the overview for its repo numbers; `O` toggles overview. `Demo` and `fetchGithubProjects` moved from `packages/web` into `packages/core`. Gate: the owner replays it 3 times in a row on fake and on real data; feel numbers (gravity, drag, hill sizes) are first guesses, tune with `?tune`.
+
 ## What it is
 Projects shown as mountain bikers on a low-poly hill instead of a Kanban board. Every repo rides routes through a bike park: up (pedal fire road, `gondola`, `express`) to the summit stop, down (`flow` gentle with berms, `jump` three jumps), then the village/pub and up again. Behaviour encodes state: newest (<10d, stage `climb`) do tricks, busy (stage `summit`) stand with a beer at the pub, dormant ride slower.
 

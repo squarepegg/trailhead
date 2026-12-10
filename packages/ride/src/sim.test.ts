@@ -1,0 +1,105 @@
+import { describe, expect, it } from 'vitest';
+import { STEP, Sim, TUNING, type Tuning } from './sim.ts';
+import { fakeTerrain, fromPoints, type Heightfield } from './terrain.ts';
+
+const flat: Heightfield = { length: 1000, height: () => 0, slope: () => 0, curve: () => 0 };
+const descent: Heightfield = { length: 1000, height: (x) => 100 - 0.3 * x, slope: () => -0.3, curve: () => 0 };
+const upslope: Heightfield = { length: 1000, height: (x) => 0.3 * x, slope: () => 0.3, curve: () => 0 };
+
+/** Airborne rider whose body keeps the thrown angle (no easing toward the flight direction), so the landing grade is what is under test. */
+function air(ground: Heightfield, p: { y: number; vx: number; vy: number; angle: number }): Sim {
+  const s = new Sim(ground, { ...TUNING, alignRate: 0 });
+  Object.assign(s, { grounded: false, x: 10, ...p });
+  return s;
+}
+
+function land(s: Sim): void {
+  for (let i = 0; i < 2000 && !s.grounded; i++) s.step(false);
+  expect(s.grounded).toBe(true);
+}
+
+describe('sim', () => {
+  it('never ends up below the ground, whatever the input', () => {
+    for (const seed of [1, 2, 3, 4, 5]) {
+      const ground = fakeTerrain(seed, 1500);
+      let n = seed;
+      const rnd = () => ((n = (n * 1103515245 + 12345) & 0x7fffffff) / 0x7fffffff);
+      const s = new Sim(ground);
+      let hold = false;
+      for (let i = 0; i < 120 * 90 && !s.over; i++) {
+        if (rnd() < 0.02) hold = !hold;
+        s.step(hold);
+        expect(s.y).toBeGreaterThanOrEqual(ground.height(s.x) - 1e-9);
+      }
+    }
+  });
+
+  it('gains speed going down a slope', () => {
+    const s = new Sim(descent);
+    for (let i = 0; i < 120; i++) s.step(false);
+    expect(s.speed).toBeGreaterThan(TUNING.startSpeed + 5);
+  });
+
+  it('holding dives: faster down a slope, slower up one', () => {
+    const run = (g: Heightfield, hold: boolean) => {
+      const s = new Sim(g);
+      s.speed = 20;
+      for (let i = 0; i < 30; i++) s.step(hold);
+      return s.speed;
+    };
+    expect(run(descent, true)).toBeGreaterThan(run(descent, false));
+    expect(run(upslope, true)).toBeLessThan(run(upslope, false));
+  });
+
+  it('releasing on an upslope launches; releasing on the flat does not', () => {
+    for (const [g, launches] of [[upslope, true], [flat, false]] as const) {
+      const s = new Sim(g);
+      s.step(true);
+      s.step(false);
+      expect(s.grounded).toBe(!launches);
+    }
+  });
+
+  it('a landing aligned with the slope is clean and keeps speed', () => {
+    const s = air(flat, { y: 10, vx: 20, vy: -5, angle: 0 });
+    land(s);
+    expect(s.last?.clean).toBe(true);
+    expect(s.clean).toBe(1);
+    expect(s.speed).toBeGreaterThan(19);
+  });
+
+  it('a landing flat on the back is not clean and costs speed', () => {
+    const aligned = air(flat, { y: 10, vx: 20, vy: -5, angle: 0 });
+    land(aligned);
+    for (const angle of [Math.PI, 1.4, -1.4]) {
+      const s = air(flat, { y: 10, vx: 20, vy: -5, angle });
+      land(s);
+      expect(s.last?.clean).toBe(false);
+      expect(s.bad).toBe(1);
+      expect(s.speed).toBeLessThan(aligned.speed * 0.7);
+    }
+  });
+
+  it('a full front flip held in the air scores when landed clean', () => {
+    const t: Tuning = { ...TUNING, spinRate: 14 };
+    const s = Object.assign(new Sim(descent, t), { grounded: false, x: 10, y: 117, vx: 40, vy: 0, angle: Math.atan(-0.3) });
+    for (let i = 0; i * STEP < (2 * Math.PI) / t.spinRate; i++) s.step(true);
+    land(s);
+    expect(s.last?.clean).toBe(true);
+    expect(s.flips).toBe(1);
+  });
+
+  it('a hop shorter than minAir is not graded', () => {
+    const s = air(flat, { y: 0.05, vx: 20, vy: 0, angle: 0 });
+    land(s);
+    expect(s.landings).toBe(0);
+    expect(s.score).toBe(Math.round(s.x * TUNING.distScore));
+  });
+
+  it('ends at the end of the ground', () => {
+    const g = fromPoints([[0, 0], [100, 0]]);
+    const s = new Sim(g);
+    for (let i = 0; i < 120 * 30 && !s.over; i++) s.step(false);
+    expect(s.over).toBe(true);
+  });
+});
