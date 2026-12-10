@@ -1,18 +1,54 @@
 # Trailhead handoff
 
-Repo: `~/projects/me/viz` (github.com/squarepegg/trailhead, public). Live demo: https://squarepegg.github.io/trailhead/. Last commit: `411aa93`. **The working tree has uncommitted work** (the 3D play mode and the 2.5x hill; see below).
+Repo: `~/projects/me/viz` (github.com/squarepegg/trailhead, public). Live demo: https://squarepegg.github.io/trailhead/. Ride work is committed through `f352fb6`. `packages/web` has uncommitted 3D play-mode work (frozen, not part of the ride game).
 
-## R0 + R1 built (2026-12-10), awaiting the owner's replay gate
+## Ride (packages/ride), state at 2026-12-10
 
-`packages/ride` (`pnpm --filter @viz/ride dev`, port 5200): pure `sim.ts` (one `TUNING` object, `?tune` sliders), `terrain.ts`, `hills.ts` (repo to hill: oldest left, width from age span, height from heat, hue from `hue`; `HILL.descent` is decoration), canvas `render.ts`, `main.ts`. URLs: default = live GitHub (`?user=`), `?demo` simulated repos, `?fake` the R0 sine toy, `?tune`. Hover a hill in the overview for its repo numbers; `O` toggles overview. `Demo` and `fetchGithubProjects` moved from `packages/web` into `packages/core`. Gate: the owner replays it 3 times in a row on fake and on real data; feel numbers (gravity, drag, hill sizes) are first guesses, tune with `?tune`.
+A 2D bike-park game over your repos. `pnpm --filter @viz/ride dev` (port 5200): the game at `/` (`?demo` = simulated repos, `?at=<x>` starts mid-course, `?tune` sliders), the pump-track sandbox at `/sandbox.html`. Checks: `pnpm typecheck && pnpm test && pnpm --filter @viz/ride build` (111 ride tests at last run). Commits so far: `0e7a4fa` S0 juice, `f048076` pump/consequences/doubles, `72b7261` sandbox, `866483c` lives + auto-pedal + flat sandbox, `f352fb6` air tricks. Feel is unjudged by any agent; headless runs prove mechanics, not fun.
 
-### S0 status (juice and camera): built, awaiting owner replays (gate: 3 replays)
+### How it plays now
 
-- `feel.ts` `FEEL`: every camera, effect and sound tunable, shown by `?tune` under TUNING. `camera.ts` (pure): bike about 120 px long at 14 m/s (900 px tall window), pulls back to 90 px at speed and in to 150 px when slow, 0.35 s look-ahead, trauma shake (landing impact, crash) plus a speed buzz. `fx.ts` (pure, seeded): dust at speed, wood chips on decks, tyre scrub smoke on brake, landing burst and squash scaled by impact, speed lines above 15 m/s. `audio.ts`: Web Audio, no assets: wind by speed, tyre voice per surface (dirt hiss, wood hum, brake squeal, silent in air), landing thud by impact, combo chime rising a pentatonic step per combo, crash. Starts on the first key; `M` mutes (localStorage `trailhead.ride2.mute`).
-- Sim additions: `Bike.impact`/`impactSeq` (normal speed at each touchdown), `Bike.surface` (`air|dirt|wood`), `Ground.surfaceAt`.
-- Restart: `R` (or `Enter`) restarts at any time with no menu; the finish card accepts ↑/Space/Enter/R after 350 ms. Crashes respawn at the last billboard as before.
-- Evidence: 72 ride tests, workspace typecheck and tests green, build green; headless Chromium screenshots (1440x900, 1365x768) show the bike at about 125 px, dust, brake smoke and R restart; 0 page errors. Not measured: frame rate with the larger camera, and how any of it sounds or feels (headless cannot judge).
-- Seen, not changed (older than S0): a pedal-only rider started at `?at=300` stopped dead in a gap pit at 0 m/s and never crashed (fallDepth 12 is deeper than the pit), so no respawn.
+- **Controls.** Pedalling is automatic (manual pedalling was tiring and competed with pumping). Space: hold to load, let go to push (pump on terrain, bunny hop on flat); in the air Space is superman. ↓ brake. ← → flip in the air. Z whip, X barspin, C can-can (taps); ↑ no-hander, ↓ tabletop, Space superman (holds). R or Enter restarts, M mutes, ↑/Space/Enter starts.
+- **Lives.** 3 per run (`RUN.lives`). A crash (head, hard landing, trick botch, fell into a pit, stalled) costs a life and respawns at the last billboard; the third ends the run (`Run.dead`, "Game over"), score lost, best kept in localStorage `trailhead.ride2.best`.
+- **Consequences, not rails.** A touchdown over `bailImpact` (12.5 m/s into the surface) is a crash: flat landings, casing a gap, hitting a wall. `gap` and `double` are not fair to a do-nothing rider; the other chunks still are (`chunks.test.ts`). `airDrag` 0.6, so coasting tops out near 13 m/s; speed is built by pumping. Kickers and big drops are windowed about 12 to 17 m/s.
+- **Pump** (`bike.ts`, TUNING `pumpDepth/Reach/In/Out`): `ext` moves the wheel offset and wheel-contact velocity, so the push goes through the tyres, no fake impulse. Measured on 14 m rollers: pedalling alone 12.0 m/s, well-timed pump 14.7, mistimed 9 or a crash. Logs: rolling drops 14 to about 7 m/s, a hop released about 3 m before each crest keeps about 12.
+- **Tricks** (`tricks.ts`, `TRICK`; not yet on the `?tune` panel): tap tricks must finish before touchdown (unfinished = sketchy landing, combo lost); holds must be released 0.3 s before touchdown (else crash `trick`). Hold pay per second: hands 120, tabletop 220, superman 260; taps: whip 140, barspin 90, can-can 70. Different tricks in one jump multiply by 1 + 0.5 per extra distinct trick; added before the combo multiplier. HUD shows LET GO / FINISH IT near touchdown (`Bike.timeToLand`). Poses are drawn in `render.ts`.
+- **Juice** (S0): `feel.ts` `FEEL` (on the `?tune` panel), `camera.ts` (bike about 120 px at 14 m/s, look-ahead, trauma shake), `fx.ts` (dust, chips, scrub smoke, landing squash, speed lines), `audio.ts` (Web Audio, no assets, `M` mutes).
+- **Course** (`course.ts`, `MAP`): the 6 most recently touched repos become stretches; events -> jumps, age span -> rollers, heat -> swell, touched in 7 d -> gap, dormant -> mellow, a hash picks one or two man-made features (berm, skinny, logs, whoops, bigdrop, bridge, drop, double: decoration). Rivals (`rivals.ts`) are still ghosts on the design line paced by heat (9 + 8(1 - e^(-heat/6)) m/s times a slope factor), with no physics, pits or crashes, so hot ones are faster than a human can be. Known mismatch, fix not built.
+
+### Skill ladder (`bots.ts`, `skill.test.ts`, demo course, 200 s)
+
+coast and pedal-only do not finish (pedal-only dies in lives and scores about 6.9k); a rider who only brakes before jumps finishes with 0 crashes (11.3k); plus terrain pumping 15.0k; plus popping lips and hopping logs 22.8k (over 3x pedal-only); plus whip/barspin in the air scores over 1.15x that again, still 0 crashes.
+
+### Pump-track sandbox (`sandbox.html`, `sandbox.ts`, `sandbox-main.ts`)
+
+Built to test whether the core loop is fun alone. Slope -0.03, 10 rollers of 12 m (0.8) then 8 of 9 m (0.55), starts at 6 m/s. Default mode `auto`; `hold`, `tap` (alternate ← →), `cadence` (alternate ← → at a 0.28 to 0.55 s rhythm) are kept for comparison via `?mode=` or Tab (the owner called tap tiring, so the game has none). A translucent coasting ghost and a "vs coasting" readout show what your pumping is worth; green and orange dots mark where to hold and let go (H hides); 1-5 rates the mode; E downloads the log (`telemetry.ts`: laps, pump cycles with release distance to the trough, summary and timing curve; also localStorage `trailhead.sandbox.log`). Bot lap times: coast 43 s, pedal only 25.8, pump only 30.1, pedal plus well-timed pump 22.6, mistimed pump 35.6. Caveat: a pumped lap is about 50% airborne, so it can read as hopping; lower `aAmp` or lengthen `aRoll` in `SANDBOX`. Per-cycle `gain` is a noisy energy measure (includes drag); read trends.
+
+### Owner feedback so far
+
+"It feels the same" (before S0); no pump, no gaps/doubles, "on rails"; pedalling sucks, tap especially tiring and in the way of pumping; wants a skill game you can hone like the snowboarding one (3 lives, score lost on game over, high score kept); spin in the air is weak, wants a range of tricks. The pump-track sandbox as first built was "useless" (coasting worked, pumping was a small bonus); it was rebuilt flat.
+
+### Open items
+
+1. Owner plays the game and the sandbox (`?mode=auto`) and says what is missing; judge feel only through that plus numbers.
+2. Score system around skill: flow, trick chains, a multiplier you can lose, risk lines (greedy line per feature). Whoops pumping, manuals, earned landing assist are not built.
+3. Rivals: either cap their pace to a human range or run them through the bike sim with bots (preferred: passing a repo then means riding better).
+4. Goals and loop (par times and medals per repo, best-run ghost, sector splits, named rival); variety (stretch grammar, daily seed); live data as events (new push spawns a kicker with the commit message). Keep the provenance rule: every hill, colour, label and ghost maps to a named repo field or is labelled decoration; data never decides the score.
+5. Put `TRICK` and `PEDAL` numbers on `?tune`; trick sounds and juice; more tricks.
+6. Seen, not changed: a double or gap can crash a pedal-only rider repeatedly at the same spot (it dies in 3 lives), by design.
+
+### Prompt for the next session
+
+```text
+Work in ~/projects/me/viz (Trailhead). Read docs/HANDOFF.md "Ride" first, then personal-brain/workstreams/trailhead/STATE.md. Do not touch packages/web.
+
+Goal: a skill game you can hone (3 lives, high score kept, bike-park and pump-track skills). Mechanics exist: auto-pedal, pump, bail, gaps/doubles, tricks, lives. Start by asking the owner what the latest play showed; do not guess feel. Then, in gated steps, stop after each and ask the owner to play it:
+1. Skill score: chain clean landings and tricks into a flow multiplier that is lost on a crash or sketchy landing; a greedy line per feature (higher, faster, riskier, better multiplier). Measure with the bot ladder first (extend skill.test.ts so the expert beats the safe rider by a wide margin and the do-nothing rider stays alive but slow where it can).
+2. Rivals as bots through the real bike sim (skill from a repo field), so passing them is earned.
+3. Goals and loop: par times and medals, best-run ghost, sector splits.
+
+Rules: pure sim in bike.ts/run.ts (no DOM), tests for every mechanic, every tunable on ?tune, pnpm typecheck && pnpm test && pnpm --filter @viz/ride build before each stop, screenshots from headless Chromium, commit with the eval commit helper (never git add), update docs/HANDOFF.md at each gate. Never claim it is fun; fun is the owner's call.
+```
 
 ## What it is
 Projects shown as mountain bikers on a low-poly hill instead of a Kanban board. Every repo rides routes through a bike park: up (pedal fire road, `gondola`, `express`) to the summit stop, down (`flow` gentle with berms, `jump` three jumps), then the village/pub and up again. Behaviour encodes state: newest (<10d, stage `climb`) do tricks, busy (stage `summit`) stand with a beer at the pub, dormant ride slower.
