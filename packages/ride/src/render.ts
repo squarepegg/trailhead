@@ -145,6 +145,12 @@ function drawRider(f: Frame): void {
   ctx.arc(0.3 * k, -2.3 * k, 0.5 * k, 0, Math.PI * 2);
   ctx.fill();
   ctx.restore();
+  if (f.holding && sim.grounded) {
+    // Charge meter above the rider: fuller means a bigger pop on release.
+    const w = 2.4 * k * (sim.charge / sim.tuning.chargeTime);
+    ctx.fillStyle = '#c33';
+    ctx.fillRect(px(f, sim.x) - 1.2 * k, py(f, sim.y) - 4.2 * k, w, 0.3 * k);
+  }
 }
 
 function drawHud(f: Frame, hovered: Hill | null): void {

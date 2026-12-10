@@ -51,13 +51,35 @@ describe('sim', () => {
     expect(run(upslope, true)).toBeLessThan(run(upslope, false));
   });
 
-  it('releasing on an upslope launches; releasing on the flat does not', () => {
-    for (const [g, launches] of [[upslope, true], [flat, false]] as const) {
-      const s = new Sim(g);
-      s.step(true);
+  it('releasing anywhere pops the rider off, higher the longer it was held', () => {
+    const apex = (holdSteps: number) => {
+      const s = new Sim(flat);
+      for (let i = 0; i < holdSteps; i++) s.step(true);
       s.step(false);
-      expect(s.grounded).toBe(!launches);
-    }
+      expect(s.grounded).toBe(false);
+      let top = 0;
+      while (!s.grounded) { s.step(false); top = Math.max(top, s.y); }
+      return top;
+    };
+    expect(apex(1)).toBeGreaterThan(0.2);
+    expect(apex(30)).toBeGreaterThan(apex(1) * 1.5);
+    expect(apex(500)).toBeGreaterThan(apex(30));
+  });
+
+  it('releasing in a dip pops higher than on the flat', () => {
+    const dip = fromPoints([[0, 10], [60, 0], [120, 10]]);
+    const apex = (g: Heightfield, x: number) => {
+      const s = new Sim(g);
+      s.x = x;
+      s.speed = 25;
+      for (let i = 0; i < 40; i++) s.step(true);
+      s.step(false);
+      const base = s.y;
+      let top = base;
+      while (!s.grounded) { s.step(false); top = Math.max(top, s.y); }
+      return top - base;
+    };
+    expect(apex(dip, 55)).toBeGreaterThan(apex(flat, 55) * 1.3);
   });
 
   it('a landing aligned with the slope is clean and keeps speed', () => {

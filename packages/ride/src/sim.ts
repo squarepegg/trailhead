@@ -10,10 +10,14 @@ export interface Tuning {
   /** Ground speed never falls below this (the rider keeps rolling). */
   minSpeed: number;
   startSpeed: number;
-  /** Extra speed along the surface normal when releasing on an upslope. */
-  pop: number;
-  /** Release on a slope steeper than this launches. */
-  launchSlope: number;
+  /** Pop speed along the surface normal on a tap release (no charge). */
+  popMin: number;
+  /** Pop speed after holding the full chargeTime. */
+  popMax: number;
+  /** Seconds of holding on the ground to reach popMax. */
+  chargeTime: number;
+  /** Releasing in a dip adds pop in proportion to the extra load there: 1 + loadGain * min(1, curvature * speed^2 / gravity). */
+  loadGain: number;
   /** Angular speed while holding in the air (front flip). */
   spinRate: number;
   /** How fast the body eases toward the flight direction when not holding. */
@@ -38,8 +42,10 @@ export const TUNING: Tuning = {
   drag: 0.0012,
   minSpeed: 8,
   startSpeed: 12,
-  pop: 3,
-  launchSlope: 0.05,
+  popMin: 3,
+  popMax: 12,
+  chargeTime: 0.6,
+  loadGain: 1,
   spinRate: 6.5,
   alignRate: 4,
   cleanAngle: 0.6,
@@ -89,6 +95,8 @@ export class Sim {
   last: Landing | null = null;
   /** Counts landings graded, so a renderer can notice a new one. */
   landings = 0;
+  /** Seconds held on the ground so far, for the pop. */
+  charge = 0;
   #held = false;
 
   readonly ground: Heightfield;
@@ -131,9 +139,13 @@ export class Sim {
     this.speed += (-grav * sin - t.drag * this.speed * this.speed) * STEP;
     if (this.speed < t.minSpeed) this.speed = t.minSpeed;
 
-    // Releasing on an upslope throws the rider off along the surface, plus a pop away from it.
-    if (this.#held && !hold && k > t.launchSlope) {
-      this.#launch(this.speed * cos - t.pop * sin, this.speed * sin + t.pop * cos);
+    // Release anywhere: the longer the hold, and the deeper in a dip, the bigger the pop away from the surface.
+    if (hold) this.charge = Math.min(t.chargeTime, this.charge + STEP);
+    else if (this.#held) {
+      const load = Math.min(1, Math.max(0, (g.curve(this.x) * cos * cos * cos * this.speed * this.speed) / t.gravity));
+      const pop = (t.popMin + (t.popMax - t.popMin) * (this.charge / t.chargeTime)) * (1 + t.loadGain * load);
+      this.charge = 0;
+      this.#launch(this.speed * cos - pop * sin, this.speed * sin + pop * cos);
       return;
     }
 
@@ -154,6 +166,7 @@ export class Sim {
     this.vy = vy;
     this.airTime = 0;
     this.spin = 0;
+    this.charge = 0;
   }
 
   #fly(hold: boolean): void {
