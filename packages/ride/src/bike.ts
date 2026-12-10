@@ -24,9 +24,17 @@ export interface Tuning {
   brakeTorque: number;
   /** Quadratic air drag, N per (m/s)^2. */
   airDrag: number;
-  /** Speed of a bunny hop away from the surface (m/s), and seconds before the next hop. */
-  hopSpeed: number;
-  hopCooldown: number;
+  /**
+   * Pump: holding it lowers the rider's weight (depth, m, at rate `pumpIn` m/s); letting go pushes back up to `pumpReach` times
+   * how far you got (at rate `pumpOut` m/s), then settles. The push goes through the wheels, so it launches a hop on flat ground
+   * and adds speed when timed with a dip or face. In the air it does nothing.
+   */
+  pumpDepth: number;
+  pumpReach: number;
+  pumpIn: number;
+  pumpOut: number;
+  /** A touchdown harder than this (m/s into the surface) is a crash: you land flat, case a gap, or hit a face. */
+  bailImpact: number;
   /** On the ground: lean torque (back/forward) and angular damping. */
   leanTorque: number;
   angularDamping: number;
@@ -57,9 +65,12 @@ export const TUNING: Tuning = {
   pedalTorque: 80,
   pedalSpeed: 12,
   brakeTorque: 120,
-  airDrag: 0.25,
-  hopSpeed: 3.4,
-  hopCooldown: 0.5,
+  airDrag: 0.6,
+  pumpDepth: 0.2,
+  pumpReach: 0.25,
+  pumpIn: 1.5,
+  pumpOut: 3.5,
+  bailImpact: 12.5,
   leanTorque: 330,
   angularDamping: 56,
   airSpin: 8,
@@ -77,8 +88,8 @@ export const wrap = (a: number): number => a - TAU * Math.round(a / TAU);
 export interface Controls {
   pedal: boolean;
   brake: boolean;
-  /** Bunny hop: pops off the surface on the press, if a wheel is down. */
-  hop: boolean;
+  /** Pump: hold to load, release to push (also the bunny hop). */
+  pump: boolean;
   /** +1 leans forward (nose down, front flip), -1 leans back (nose up, back flip). */
   lean: -1 | 0 | 1;
 }
@@ -93,7 +104,7 @@ export interface Landing {
   points: number;
 }
 
-export const NO_INPUT: Controls = { pedal: false, brake: false, hop: false, lean: 0 };
+export const NO_INPUT: Controls = { pedal: false, brake: false, pump: false, lean: 0 };
 
 const HEAD = { x: 0.1, y: 1.05, r: 0.22 };
 const FRAME = { x: 0, y: -0.15, r: 0.2 };
@@ -112,6 +123,10 @@ export class Bike {
   rearOn = false;
   frontOn = false;
   crashed = false;
+  /** Why the last crash happened. */
+  crashCause: 'head' | 'landing' | null = null;
+  /** Rider weight offset along the bike's up axis (m): negative loaded, positive pushed. */
+  ext = 0;
   time = 0;
   airTime = 0;
   /** Chassis rotation accumulated this jump, counter-clockwise positive. */
@@ -130,8 +145,9 @@ export class Bike {
   /** Normal speed (m/s) of the last touchdown, and a counter so audio and effects notice a new one. Every touchdown counts, hops included. */
   impact = 0;
   impactSeq = 0;
-  #hopHeld = false;
-  #hopAt = -Infinity;
+  #extVel = 0;
+  #pushTo: number | null = null;
+  #wasHeld = false;
   #pending: { at: number; landing: Landing } | null = null;
   #wasAir = false;
   #approach = 0;
@@ -181,6 +197,11 @@ export class Bike {
     this.w = 0;
     this.spinRear = this.spinFront = speed / this.tuning.wheelRadius;
     this.crashed = false;
+    this.crashCause = null;
+    this.ext = 0;
+    this.#extVel = 0;
+    this.#pushTo = null;
+    this.#wasHeld = false;
     this.combo = 0;
     this.#pending = null;
     this.airRot = 0;
@@ -190,18 +211,32 @@ export class Bike {
   }
 
   step(c: Controls): void {
-    if (c.hop && !this.#hopHeld && this.grounded && this.time - this.#hopAt >= this.tuning.hopCooldown) {
-      const k = this.ground.slope(this.x);
-      const n = Math.hypot(1, k);
-      this.vx += (-k / n) * this.tuning.hopSpeed;
-      this.vy += (1 / n) * this.tuning.hopSpeed;
-      this.#hopAt = this.time;
-    }
-    this.#hopHeld = c.hop;
+    this.#pump(c.pump);
     const dt = STEP / SUBSTEPS;
     for (let i = 0; i < SUBSTEPS; i++) this.#sub(c, dt);
     this.time += STEP;
     this.#grade();
+  }
+
+  /** Rider extension, rate limited: hold to load, release to push up by what you loaded, then settle back to neutral. */
+  #pump(held: boolean): void {
+    const t = this.tuning;
+    const before = this.ext;
+    if (held) {
+      this.#pushTo = null;
+      this.ext = Math.max(-t.pumpDepth, this.ext - t.pumpIn * STEP);
+    } else {
+      if (this.#wasHeld && this.ext < -0.01) this.#pushTo = (t.pumpReach * -this.ext) / t.pumpDepth;
+      if (this.#pushTo !== null) {
+        this.ext = Math.min(this.#pushTo, this.ext + t.pumpOut * STEP);
+        if (this.ext >= this.#pushTo) this.#pushTo = null;
+      } else {
+        const step = t.pumpIn * STEP;
+        this.ext = Math.abs(this.ext) <= step ? 0 : this.ext - Math.sign(this.ext) * step;
+      }
+    }
+    this.#wasHeld = held;
+    this.#extVel = (this.ext - before) / STEP;
   }
 
   #sub(c: Controls, dt: number): void {
@@ -221,8 +256,9 @@ export class Bike {
       { lx: t.wheelbase / 2, rear: false },
     ];
     for (const wh of wheels) {
-      const rx = wh.lx * cos + t.wheelDrop * sin;
-      const ry = wh.lx * sin - t.wheelDrop * cos;
+      const D = t.wheelDrop + this.ext;
+      const rx = wh.lx * cos + D * sin;
+      const ry = wh.lx * sin - D * cos;
       const px = this.x + rx;
       const py = this.y + ry;
       const spin = wh.rear ? this.spinRear : this.spinFront;
@@ -234,8 +270,8 @@ export class Bike {
         const nx = hit.below ? hit.nx : hit.d > 1e-6 ? (px - hit.qx) / hit.d : hit.nx;
         const ny = hit.below ? hit.ny : hit.d > 1e-6 ? (py - hit.qy) / hit.d : hit.ny;
         const pen = hit.below ? t.wheelRadius + hit.d : t.wheelRadius - hit.d;
-        const vcx = this.vx - this.w * ry;
-        const vcy = this.vy + this.w * rx;
+        const vcx = this.vx - this.w * ry + this.#extVel * sin;
+        const vcy = this.vy + this.w * rx - this.#extVel * cos;
         const vn = vcx * nx + vcy * ny;
         if (!this.rearOn && !this.frontOn && vn < 0) this.#approach = Math.max(this.#approach, -vn);
         const fn = Math.max(0, t.spring * pen - (vn < 0 ? t.damper : t.reboundDamper) * vn);
@@ -267,7 +303,10 @@ export class Bike {
       const py = this.y + ry;
       const hit = this.ground.nearest(px, py, pt.r);
       if (!hit) continue;
-      if (isHead) this.crashed = true;
+      if (isHead) {
+        if (!this.crashed) this.crashCause = 'head';
+        this.crashed = true;
+      }
       const nx = hit.below ? hit.nx : (px - hit.qx) / Math.max(hit.d, 1e-6);
       const ny = hit.below ? hit.ny : (py - hit.qy) / Math.max(hit.d, 1e-6);
       const pen = hit.below ? pt.r + hit.d : pt.r - hit.d;
@@ -318,6 +357,10 @@ export class Bike {
       this.impact = this.#approach;
       this.impactSeq++;
       this.#approach = 0;
+      if (this.impact >= t.bailImpact && !this.crashed) {
+        this.crashed = true;
+        this.crashCause = 'landing';
+      }
       if (this.airTime >= t.minAir) {
         const misalign = Math.abs(wrap(this.angle - Math.atan(this.ground.slope(this.x))));
         const flips = Math.floor(Math.abs(this.airRot) / TAU + 0.2);

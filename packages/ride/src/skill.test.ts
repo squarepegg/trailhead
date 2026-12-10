@@ -1,0 +1,69 @@
+import { Demo } from '@viz/core';
+import { describe, expect, it } from 'vitest';
+import { NO_INPUT } from './bike.ts';
+import { coastBot, expertBot, pedalBot, type Bot } from './bots.ts';
+import { buildCourse } from './course.ts';
+import { Run } from './run.ts';
+
+const course = buildCourse(new Demo().snapshot());
+
+/** Ride a bot for at most `seconds` of sim time. */
+function ride(bot: Bot, seconds: number): Run {
+  const r = new Run(course);
+  for (let i = 0; i < 120 * seconds && !r.over; i++) r.step(bot(r));
+  return r;
+}
+
+describe('what skill is worth on a whole course', () => {
+  const T = 200;
+  const pedal = ride(pedalBot, T);
+  const steady = ride(expertBot({ pumpTerrain: false, pop: false }), T);
+  const pump = ride(expertBot({ pumpTerrain: true, pop: false }), T);
+  const expert = ride(expertBot(), T);
+
+  it('a rider who does nothing, or only pedals, does not get through the course', () => {
+    expect(ride(coastBot, T).over).toBe(false);
+    expect(pedal.over).toBe(false);
+    expect(pedal.crashes).toBeGreaterThan(0);
+  });
+
+  it('a rider who only manages speed before jumps finishes without a crash, with a modest score', () => {
+    expect(steady.over).toBe(true);
+    expect(steady.crashes).toBe(0);
+  });
+
+  it('pumping the terrain adds score on top, and popping lips and hopping logs adds more', () => {
+    expect(pump.over).toBe(true);
+    expect(pump.score).toBeGreaterThan(steady.score * 1.15);
+    expect(expert.over).toBe(true);
+    expect(expert.crashes).toBe(0);
+    expect(expert.score).toBeGreaterThan(pump.score * 1.2);
+  });
+
+  it('the expert scores at least 3x the pedal-only rider', () => {
+    expect(expert.score).toBeGreaterThanOrEqual(3 * pedal.score);
+  });
+});
+
+describe('run consequences', () => {
+  it('falling into a pit is a crash that respawns at a checkpoint', () => {
+    const r = new Run(course);
+    const pit = course.ground.pits[0]!;
+    const mid = (pit.x0 + pit.x1) / 2;
+    Object.assign(r.bike, { x: mid, y: course.ground.height(mid) + 0.5, vx: 0, vy: 0 });
+    for (let i = 0; i < 120 * 3 && r.crashes === 0; i++) r.step(NO_INPUT);
+    expect(r.crashes).toBe(1);
+    expect(r.lastCrash).toBe('fell');
+    expect(r.bike.x).toBeLessThan(pit.x0);
+  });
+
+  it('being stuck for a moment is a stall crash', () => {
+    const r = new Run(course);
+    for (let i = 0; i < 120 * 3 && r.crashes === 0; i++) {
+      Object.assign(r.bike, { vx: 0, vy: 0 });
+      r.step(NO_INPUT);
+    }
+    expect(r.crashes).toBe(1);
+    expect(r.lastCrash).toBe('stalled');
+  });
+});

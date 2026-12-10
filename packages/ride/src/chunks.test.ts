@@ -24,7 +24,6 @@ const FAIR: [string, (p: PathBuilder) => void, number[]][] = [
   ['kicker', (p) => C.kicker(p), [10, 12, 14, 16]],
   ['drop', C.drop, [10, 12, 14, 16, 18]],
   ['bridge', (p) => C.bridge(p), [10, 12, 14, 18]],
-  ['gap', C.gap, [12, 14, 16]],
   ['rollers', (p) => C.rollers(p, 3), [8, 12, 16, 20]],
   ['bigDrop', C.bigDrop, [10, 12, 14, 16]],
   ['berm', C.berm, [12, 14, 16]],
@@ -45,37 +44,81 @@ describe('every chunk is fair to a rider who does nothing', () => {
     }
   }
 
-  it('jumps really are jumps: a design-speed rider gets real air and a graded clean landing', () => {
+  it('jumps really are jumps: a rider carrying speed (and popping the lip) gets real air and a graded clean landing', () => {
     for (const chunk of [C.kicker, C.drop]) {
-      const { b } = ride((p) => chunk(p), 14);
+      const { b } = rideWith((p) => chunk(p), 16, true);
       expect(b.clean).toBeGreaterThanOrEqual(1);
       expect(b.totalAir).toBeGreaterThan(0.6);
     }
   });
 
-  it('a gap needs speed: a slow rider does not clear it', () => {
-    const slow = ride(C.gap, 8);
-    expect(slow.b.crashed || slow.b.x < slow.ground.length - 5).toBe(true);
-  });
-
-  it('a bunny hop over logs keeps more speed than rolling them', () => {
+  it('hopping logs on a timed pump keeps far more speed than rolling them', () => {
     const { ground, feature } = build((p) => C.logs(p));
-    const logX: number[] = [];
-    for (let i = 1; i < ground.xs.length; i++) {
-      // Log crests: local maxima above the baseline trend.
-      if (ground.ys[i]! - ground.ys[i - 1]! > 0 && ground.ys[i + 1]! - ground.ys[i]! < 0 && ground.xs[i]! > feature.x0 && ground.xs[i]! < feature.x1) logX.push(ground.xs[i]!);
+    const crests: number[] = [];
+    for (let i = 1; i < ground.xs.length - 1; i++) {
+      if (ground.ys[i]! > ground.ys[i - 1]! && ground.ys[i + 1]! < ground.ys[i]! && ground.xs[i]! > feature.x0 && ground.xs[i]! < feature.x1) crests.push(ground.xs[i]!);
     }
+    expect(crests).toHaveLength(3);
     const speedAfter = (hop: boolean) => {
       const b = new Bike(ground, { ...TUNING }, feature.x0 - 6, 14);
       let ticks = 0;
       while (b.x < feature.x1 && !b.crashed && ticks++ < 120 * 10) {
-        const near = logX.some((x) => x - b.x > 1.2 && x - b.x < 2.6);
-        b.step({ ...NO_INPUT, hop: hop && near });
+        // Load for 1.8 m, let go 3 m before each crest.
+        const loading = crests.some((x) => x - b.x > 3 && x - b.x < 4.8);
+        b.step({ ...NO_INPUT, pedal: true, pump: hop && loading });
       }
       expect(b.crashed).toBe(false);
       return b.speed;
     };
-    expect(speedAfter(true)).toBeGreaterThan(speedAfter(false) + 1);
+    expect(speedAfter(true)).toBeGreaterThan(speedAfter(false) + 2);
+  });
+});
+
+/** Pedal held; `pop` loads the pump for the 3 m before the lip and lets go at it. */
+function rideWith(chunk: (p: PathBuilder) => void, v: number, pop: boolean) {
+  const { ground, feature } = build(chunk);
+  const b = new Bike(ground, { ...TUNING }, feature.x0 - 14, v);
+  let ticks = 0;
+  let stalled = 0;
+  while (b.x < ground.length - 5 && !b.crashed && ticks++ < 120 * 20) {
+    const d = feature.lip! - b.x;
+    b.step({ ...NO_INPUT, pedal: true, pump: pop && d > 0 && d < 3 });
+    stalled = b.speed < 1.5 && b.x > feature.lip! ? stalled + 1 : 0;
+    if (stalled > 240) break;
+  }
+  return { b, ground, cleared: !b.crashed && b.x >= ground.length - 5 };
+}
+
+describe('gaps and doubles have consequences', () => {
+  const speeds = (chunk: (p: PathBuilder) => void, vs: number[]) => vs.map((v) => [rideWith(chunk, v, false).cleared, rideWith(chunk, v, true).cleared]);
+
+  it('a gap is cleared with speed, with or without a pop', () => {
+    for (const [plain, popped] of speeds(C.gap, [13, 15, 17])) {
+      expect(plain).toBe(true);
+      expect(popped).toBe(true);
+    }
+  });
+
+  it('a slow rider falls into a gap and is not carried over', () => {
+    for (const v of [8, 10]) {
+      const r = rideWith(C.gap, v, false);
+      expect(r.cleared).toBe(false);
+      expect(r.b.y).toBeLessThan(r.ground.height(r.b.x) + 3);
+    }
+  });
+
+  it('a double is cleared with speed and lands on the table', () => {
+    for (const [plain] of speeds(C.double, [14, 16, 19])) expect(plain).toBe(true);
+    const r = rideWith(C.double, 15, false);
+    expect(r.b.clean).toBeGreaterThanOrEqual(1);
+  });
+
+  it('a rider who is short on a double hits the trough or wall hard: a crash or a stall, never a clean ride on', () => {
+    for (const v of [10, 11]) {
+      const r = rideWith(C.double, v, false);
+      expect(r.cleared).toBe(false);
+      expect(r.b.crashed || r.b.speed < 3).toBe(true);
+    }
   });
 
   it('a skinny puts the rider up on a deck, well above the ground under it', () => {

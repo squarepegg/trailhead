@@ -110,6 +110,33 @@ export const drop = (p: PathBuilder): void => jump(p, { ramp: 0, lipHeight: 0, l
 /** A big kicker over a hole: needs speed to clear. */
 export const gap = (p: PathBuilder): void => jump(p, { ramp: 9, lipHeight: 2, lipSlope: 0.7, landAt: 13, pit: true, clear: 1.2, speed: 10, landLen: 22 }, 'gap');
 
+/**
+ * A double: a kicker, a trough with steep walls, then a flat table and a drop. A rider with speed (and a pop at the lip) clears the
+ * trough and lands on the table; one who is short lands in the trough or on the wall, which is a hard hit (a case, a stall, a crash),
+ * and one who is only just short has to get out of the hole. Not fair to a rider who does nothing: that is the point.
+ */
+export function double(p: PathBuilder): void {
+  const x0 = p.x;
+  const y0 = p.y;
+  const sl = 0.65;
+  const v = 11;
+  p.spline([[x0, y0, S0], [x0 + 8, y0 + S0 * 8 + 1.3, sl]]);
+  const lx = p.x;
+  const ly = p.y;
+  const kappa = (G * (1 + sl * sl)) / (2 * v * v);
+  const uW = 13.5;
+  const top = ly + sl * uW - kappa * uW * uW - 0.9;
+  const floor = top - 2.6;
+  p.line(lx + 1.5, floor);
+  p.line(lx + uW - 1.2, floor);
+  p.line(lx + uW, top);
+  p.pits.push({ x0: lx, x1: lx + uW });
+  p.line(lx + uW + 8, top + S0 * 8);
+  jump(p, { ramp: 0, lipHeight: 0, lipSlope: 0, landAt: 12, speed: v, edge: 3 }, 'drop');
+  const tail = p.features.pop()!;
+  p.features.push({ kind: 'double', x0, x1: tail.x1, lip: lx });
+}
+
 /** Short planks with holes between them. */
 export function bridge(p: PathBuilder, gaps = 2, gapLen = 3.2, plank = 6): void {
   const x0 = p.x;

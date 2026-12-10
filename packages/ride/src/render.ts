@@ -76,6 +76,7 @@ const LABEL: Partial<Record<string, [string, string]>> = {
   drop: ['DROP', '#7a4bd1'],
   bigdrop: ['BIG DROP', '#7a4bd1'],
   gap: ['GAP', '#d33'],
+  double: ['DOUBLE', '#d33'],
   berm: ['BERM', '#2a7a3b'],
   skinny: ['SKINNY', '#a0622c'],
   bridge: ['BRIDGE', '#a0622c'],
@@ -198,7 +199,7 @@ function drawFeatures(v: View, left: number, right: number): void {
     else if (f.kind === 'logs') stroke(v, f.x0, f.x1, '#4a321c', 0.28);
     else if (f.kind === 'berm') stroke(v, f.x0, f.lip!, '#c9a77a', 0.6);
     else if (f.kind === 'whoops') stroke(v, f.x0, f.x1, '#a98a5c', 0.45);
-    else if (f.kind === 'kicker' || f.kind === 'gap') stroke(v, f.x0, f.lip!, '#a98a5c', 0.6);
+    else if (f.kind === 'kicker' || f.kind === 'gap' || f.kind === 'double') stroke(v, f.x0, f.lip!, '#a98a5c', 0.6);
     const label = LABEL[f.kind];
     if (label) sign(v, f.x0 - 3, label[0], label[1]);
     if (f.lip !== undefined) {
@@ -253,7 +254,7 @@ function drawFeatures(v: View, left: number, right: number): void {
   }
 }
 
-function drawBikeShape(v: View, b: { x: number; y: number; angle: number }, color: string, spin: number, squash = 0): void {
+function drawBikeShape(v: View, b: { x: number; y: number; angle: number }, color: string, spin: number, squash = 0, ext = 0): void {
   const { ctx } = v;
   const k = v.scale;
   ctx.save();
@@ -270,18 +271,18 @@ function drawBikeShape(v: View, b: { x: number; y: number; angle: number }, colo
   ctx.lineWidth = Math.max(1.5, 0.1 * k);
   for (const wx of [-0.55, 0.55]) {
     ctx.beginPath();
-    ctx.arc(wx * k, 0.35 * k, 0.34 * k, 0, Math.PI * 2);
+    ctx.arc(wx * k, (0.35 + ext) * k, 0.34 * k, 0, Math.PI * 2);
     ctx.stroke();
     ctx.beginPath();
-    ctx.moveTo(wx * k, 0.35 * k);
-    ctx.lineTo(wx * k + Math.cos(spin) * 0.3 * k, 0.35 * k + Math.sin(spin) * 0.3 * k);
+    ctx.moveTo(wx * k, (0.35 + ext) * k);
+    ctx.lineTo(wx * k + Math.cos(spin) * 0.3 * k, (0.35 + ext) * k + Math.sin(spin) * 0.3 * k);
     ctx.stroke();
   }
   ctx.beginPath();
-  ctx.moveTo(-0.55 * k, 0.35 * k);
+  ctx.moveTo(-0.55 * k, (0.35 + ext) * k);
   ctx.lineTo(-0.05 * k, -0.1 * k);
   ctx.lineTo(0.45 * k, -0.1 * k);
-  ctx.lineTo(0.55 * k, 0.35 * k);
+  ctx.lineTo(0.55 * k, (0.35 + ext) * k);
   ctx.moveTo(0.45 * k, -0.1 * k);
   ctx.lineTo(0.4 * k, -0.3 * k);
   ctx.stroke();
@@ -298,7 +299,7 @@ function drawBikeShape(v: View, b: { x: number; y: number; angle: number }, colo
 }
 
 function drawBike(v: View, b: Bike): void {
-  drawBikeShape(v, b, b.crashed ? '#c33' : '#222', b.spinRear, v.fx.squash);
+  drawBikeShape(v, b, b.crashed ? '#c33' : '#222', b.spinRear, v.fx.squash, b.ext);
 }
 
 const PARTICLE_COLOR = { dust: '196 170 128', chip: '150 105 60', scrub: '70 70 70' } as const;
@@ -427,7 +428,7 @@ function drawHud(v: View): void {
     ctx.font = '600 20px system-ui, sans-serif';
     ctx.fillText('Press ↑ / W / Space to start · R restarts · M sound', W / 2, H * 0.2);
     ctx.font = '13px system-ui, sans-serif';
-    ctx.fillText('↑ pedal · ↓ brake · Space hop · ← lean back · → lean forward · land on the slope for combos · flip for more', W / 2, H * 0.2 + 24);
+    ctx.fillText('↑ pedal · ↓ brake · Space: hold to load, let go to pump or hop · ← lean back · → lean forward · land on the slope for combos · flip for more', W / 2, H * 0.2 + 24);
   }
   if (v.phase === 'over') {
     const w = 360;

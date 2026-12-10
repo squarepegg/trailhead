@@ -9,6 +9,11 @@ export const RUN = {
   respawnSpeed: 9,
   /** Falling this far below the surface is a crash (pits). */
   fallDepth: 12,
+  /** Sinking this far below the line across a pit (a gap you did not clear) is a crash. */
+  pitDepth: 3.5,
+  /** Rolling slower than this (m/s) for this long (s) is a stall: you ran out of speed in a hole or on a face. */
+  stallSpeed: 1,
+  stallTime: 1.5,
 } as const;
 
 /** One ride over a course: the bike, the rivals, checkpoints and the score. Pure: no DOM, no clock. */
@@ -21,6 +26,9 @@ export class Run {
   over = false;
   /** Increments on every crash, so a renderer can react. */
   crashSeq = 0;
+  /** What caused the latest crash. */
+  lastCrash: 'head' | 'landing' | 'fell' | 'stalled' | null = null;
+  #stall = 0;
   #checkpoint = 0;
 
   constructor(course: Course, tuning: Tuning = TUNING, startX = 2) {
@@ -49,7 +57,12 @@ export class Run {
     this.passes += passed(before, b.x, this.rivals, prev);
     const cps = this.course.checkpoints;
     while (this.#checkpoint + 1 < cps.length && b.x >= cps[this.#checkpoint + 1]!) this.#checkpoint++;
-    if (b.crashed || b.y < this.course.ground.height(b.x) - RUN.fallDepth) {
+    const g = this.course.ground;
+    this.#stall = b.speed < RUN.stallSpeed ? this.#stall + dt : 0;
+    const fell = b.y < g.height(b.x) - RUN.fallDepth || (b.y < g.line(b.x) - RUN.pitDepth && g.pits.some((p) => b.x > p.x0 && b.x < p.x1));
+    if (b.crashed || fell || this.#stall >= RUN.stallTime) {
+      this.lastCrash = b.crashed ? (b.crashCause ?? 'head') : fell ? 'fell' : 'stalled';
+      this.#stall = 0;
       this.crashes++;
       this.crashSeq++;
       b.respawn(cps[this.#checkpoint]!, RUN.respawnSpeed);

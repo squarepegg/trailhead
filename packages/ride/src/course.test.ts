@@ -51,14 +51,6 @@ describe('repos to course', () => {
 describe('run', () => {
   const course = buildCourse([view('a', 60, 1, 4), view('b', 30, 0, 9, 40), view('c', 90, 3, 1)], now);
 
-  it('a pedalling rider with no other input finishes the course, crashes at most a few times, and passes rivals', () => {
-    const r = new Run(course);
-    for (let i = 0; i < 120 * 300 && !r.over; i++) r.step({ ...NO_INPUT, pedal: true });
-    expect(r.over).toBe(true);
-    expect(r.crashes).toBeLessThanOrEqual(2);
-    expect(r.score).toBeGreaterThan(0);
-  });
-
   it('a crash respawns at the last checkpoint passed, not the start', () => {
     const r = new Run(course);
     const cp = course.checkpoints[1]!;

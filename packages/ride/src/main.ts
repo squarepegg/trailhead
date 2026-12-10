@@ -12,6 +12,7 @@ import { mountTune } from './tune.ts';
 const params = new URLSearchParams(location.search);
 const BEST_KEY = 'trailhead.ride2.best';
 const MUTE_KEY = 'trailhead.ride2.mute';
+const CRASH_TEXT = { head: 'WIPEOUT', landing: 'CASED IT', fell: 'SHORT: INTO THE GAP', stalled: 'STALLED' } as const;
 /** A finished run's card ignores key presses for this long so a mashed key does not skip it. */
 const CARD_LOCK_MS = 350;
 const canvas = document.querySelector<HTMLCanvasElement>('#c')!;
@@ -74,7 +75,7 @@ function controls(): Controls {
   const right = keys.has('ArrowRight') || keys.has('KeyD');
   return {
     pedal: keys.has('ArrowUp') || keys.has('KeyW'),
-    hop: keys.has('Space'),
+    pump: keys.has('Space'),
     brake: keys.has('ArrowDown') || keys.has('KeyS'),
     lean: left === right ? 0 : left ? -1 : 1,
   };
@@ -148,7 +149,7 @@ function frame(now: number): void {
       }
       if (run.crashSeq !== seenCrash) {
         seenCrash = run.crashSeq;
-        toasts.push({ text: 'CRASH', age: 0, color: '#c33' });
+        toasts.push({ text: CRASH_TEXT[run.lastCrash ?? 'head'], age: 0, color: '#c33' });
         sound.crash();
         camera.kick(FEEL.shakeCrash);
       }

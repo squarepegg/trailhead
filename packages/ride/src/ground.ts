@@ -133,7 +133,7 @@ export class Ground {
 export type Knot = readonly [x: number, y: number, slope: number];
 
 export interface Feature {
-  kind: 'kicker' | 'drop' | 'bigdrop' | 'gap' | 'bridge' | 'rollers' | 'whoops' | 'logs' | 'skinny' | 'berm' | 'swell';
+  kind: 'kicker' | 'drop' | 'bigdrop' | 'gap' | 'double' | 'bridge' | 'rollers' | 'whoops' | 'logs' | 'skinny' | 'berm' | 'swell';
   x0: number;
   x1: number;
   /** Take-off lip x for jumps. */

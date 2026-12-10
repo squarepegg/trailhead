@@ -40,8 +40,8 @@ export interface Stretch {
   extras: Extra[];
 }
 
-export type Extra = 'berm' | 'skinny' | 'logs' | 'whoops' | 'bigdrop' | 'bridge' | 'drop';
-const POOL: Extra[] = ['berm', 'skinny', 'logs', 'whoops', 'bigdrop', 'bridge', 'drop'];
+export type Extra = 'berm' | 'skinny' | 'logs' | 'whoops' | 'bigdrop' | 'bridge' | 'drop' | 'double';
+const POOL: Extra[] = ['berm', 'skinny', 'logs', 'whoops', 'bigdrop', 'bridge', 'drop', 'double'];
 
 const place = (p: PathBuilder, e: Extra): void => {
   switch (e) {
@@ -52,6 +52,7 @@ const place = (p: PathBuilder, e: Extra): void => {
     case 'bigdrop': return C.bigDrop(p);
     case 'bridge': return C.bridge(p);
     case 'drop': return C.drop(p);
+    case 'double': return C.double(p);
   }
 };
 

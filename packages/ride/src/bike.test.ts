@@ -31,7 +31,7 @@ describe('bike', () => {
       const b = new Bike(hill, undefined, 2, 12);
       let c: Controls = NO_INPUT;
       for (let i = 0; i < 120 * 20 && !b.crashed; i++) {
-        if (rnd() < 0.03) c = { pedal: rnd() < 0.5, brake: rnd() < 0.2, hop: rnd() < 0.2, lean: [-1, 0, 1][Math.floor(rnd() * 3)] as -1 | 0 | 1 };
+        if (rnd() < 0.03) c = { pedal: rnd() < 0.5, brake: rnd() < 0.2, pump: rnd() < 0.2, lean: [-1, 0, 1][Math.floor(rnd() * 3)] as -1 | 0 | 1 };
         b.step(c);
         expect(b.y).toBeGreaterThan(hill.height(b.x));
       }
@@ -63,21 +63,51 @@ describe('bike', () => {
     expect(b.combo).toBe(1);
   });
 
-  it('a hop pops the bike off a flat surface, once per press and not in the air', () => {
+  /** Hold pump for `hold` seconds on flat ground, let go, and report how far the chassis rises above where it rolled. */
+  const hopRise = (hold: number) => {
     const b = new Bike(flat, undefined, 2, 8);
     run(b, NO_INPUT, 1);
+    const rest = b.y;
     let top = 0;
-    b.step({ ...NO_INPUT, hop: true });
+    for (let i = 0; i < hold / STEP; i++) b.step({ ...NO_INPUT, pump: true });
     for (let i = 0; i < 120; i++) {
-      b.step({ ...NO_INPUT, hop: true });
-      top = Math.max(top, b.y);
+      b.step(NO_INPUT);
+      top = Math.max(top, b.y - rest);
     }
-    expect(top).toBeGreaterThan(0.35 + 0.34 + 0.3);
-    const grounded = new Bike(flat, undefined, 2, 8);
-    Object.assign(grounded, { y: 30 });
-    const vy = grounded.vy;
-    grounded.step({ ...NO_INPUT, hop: true });
-    expect(grounded.vy).toBeLessThan(vy);
+    return top;
+  };
+
+  it('holding pump then letting go pops the bike off flat ground, higher for a longer hold', () => {
+    expect(hopRise(0)).toBeLessThan(0.05);
+    expect(hopRise(0.05)).toBeGreaterThan(0.15);
+    expect(hopRise(0.2)).toBeGreaterThan(hopRise(0.05) + 0.1);
+    expect(hopRise(0.2)).toBeLessThan(1.2);
+  });
+
+  it('pumping in the air changes nothing about the flight', () => {
+    const fly = (pump: boolean) => {
+      const b = new Bike(flat, undefined, 2, 8);
+      Object.assign(b, { y: 30 });
+      for (let i = 0; i < 60; i++) b.step({ ...NO_INPUT, pump: pump && i < 20 });
+      return { vy: b.vy, y: b.y };
+    };
+    expect(fly(true).vy).toBeCloseTo(fly(false).vy, 6);
+    expect(fly(true).y).toBeCloseTo(fly(false).y, 6);
+  });
+
+  it('a flat landing from a long way up is a crash, a normal drop is not', () => {
+    const land = (h: number) => {
+      const b = new Bike(flat, undefined, 20, 8);
+      run(b, NO_INPUT, 1);
+      b.y += h;
+      run(b, NO_INPUT, 2);
+      return b;
+    };
+    expect(land(1.5).crashed).toBe(false);
+    const hard = land(9);
+    expect(hard.crashed).toBe(true);
+    expect(hard.crashCause).toBe('landing');
+    expect(hard.impact).toBeGreaterThan(TUNING.bailImpact);
   });
 
   it('landing on the head is a crash', () => {
