@@ -1,0 +1,97 @@
+import { describe, expect, it } from 'vitest';
+import { Bike, NO_INPUT, STEP, TUNING, wrap, type Controls } from './bike.ts';
+import { Ground } from './ground.ts';
+
+const flat = new Ground([0, 400], [0, 0]);
+const slope = new Ground([0, 400], [0, -40]);
+const hill = new Ground([0, 100, 400], [0, 0, -40]);
+
+const run = (b: Bike, c: Controls, s: number) => {
+  for (let i = 0; i < s / STEP; i++) b.step(c);
+  return b;
+};
+
+describe('bike', () => {
+  it('rolls downhill faster than on the flat', () => {
+    const down = run(new Bike(slope, undefined, 2, 5), NO_INPUT, 3);
+    const level = run(new Bike(flat, undefined, 2, 5), NO_INPUT, 3);
+    expect(down.speed).toBeGreaterThan(level.speed + 2);
+  });
+
+  it('pedalling speeds it up on the flat and braking slows it', () => {
+    const base = run(new Bike(flat, undefined, 2, 6), NO_INPUT, 3).speed;
+    expect(run(new Bike(flat, undefined, 2, 6), { ...NO_INPUT, pedal: true }, 3).speed).toBeGreaterThan(base + 1);
+    expect(run(new Bike(flat, undefined, 2, 10), { ...NO_INPUT, brake: true }, 2).speed).toBeLessThan(6);
+  });
+
+  it('wheels never end up below the surface, whatever the input', () => {
+    for (const seed of [1, 2, 3]) {
+      let n = seed;
+      const rnd = () => ((n = (n * 1103515245 + 12345) & 0x7fffffff) / 0x7fffffff);
+      const b = new Bike(hill, undefined, 2, 12);
+      let c: Controls = NO_INPUT;
+      for (let i = 0; i < 120 * 20 && !b.crashed; i++) {
+        if (rnd() < 0.03) c = { pedal: rnd() < 0.5, brake: rnd() < 0.2, lean: [-1, 0, 1][Math.floor(rnd() * 3)] as -1 | 0 | 1 };
+        b.step(c);
+        expect(b.y).toBeGreaterThan(hill.height(b.x));
+      }
+    }
+  });
+
+  it('leaning in the air rotates the bike, back and forward in opposite directions', () => {
+    const air = (lean: -1 | 1) => {
+      const b = new Bike(flat, undefined, 2, 8);
+      Object.assign(b, { y: 50, vy: 0, vx: 8, angle: 0 });
+      run(b, { ...NO_INPUT, lean }, 0.4);
+      return b.angle;
+    };
+    expect(air(-1)).toBeGreaterThan(0.3);
+    expect(air(1)).toBeLessThan(-0.3);
+  });
+
+  it('a held lean makes full flips that count, landed clean on a long slope', () => {
+    const g = new Ground([0, 400], [0, -120]);
+    const b = new Bike(g, undefined, 2, 10);
+    Object.assign(b, { y: g.height(2) + 22, vx: 12, vy: 0, angle: Math.atan(-0.3) });
+    let airTicks = 0;
+    // Back flip held until a full turn is nearly done, then the landing assist takes over.
+    while (!b.grounded && airTicks++ < 120 * 10) b.step({ ...NO_INPUT, lean: b.airRot < 5.5 ? -1 : 0 });
+    run(b, NO_INPUT, 1.5);
+    expect(b.last?.flips ?? 0).toBeGreaterThanOrEqual(1);
+    expect(b.last?.clean).toBe(true);
+    expect(b.points).toBeGreaterThan(150);
+    expect(b.combo).toBe(1);
+  });
+
+  it('landing on the head is a crash', () => {
+    const b = new Bike(flat, undefined, 2, 8);
+    Object.assign(b, { y: 3, vx: 8, vy: -4, angle: Math.PI });
+    for (let i = 0; i < 120 * 3 && !b.crashed; i++) b.step({ ...NO_INPUT, lean: 0 });
+    expect(b.crashed).toBe(true);
+  });
+
+  it('respawn puts the bike upright and rolling, and drops the combo', () => {
+    const b = new Bike(slope, undefined, 2, 8);
+    b.combo = 3;
+    b.respawn(100, 9);
+    expect(b.x).toBe(100);
+    expect(b.combo).toBe(0);
+    expect(Math.abs(wrap(b.angle - Math.atan(slope.slope(100))))).toBeLessThan(0.01);
+    expect(b.speed).toBeCloseTo(9);
+  });
+});
+
+describe('tuning', () => {
+  it('turning the landing assist off makes a thrown-away landing worse', () => {
+    const land = (assist: number) => {
+      const g = new Ground([0, 400], [0, -120]);
+      const b = new Bike(g, { ...TUNING, landingAssist: assist }, 2, 10);
+      Object.assign(b, { y: g.height(2) + 8, vx: 12, vy: 0, angle: 0.6 });
+      for (let i = 0; i < 120 * 5; i++) b.step(NO_INPUT);
+      return b;
+    };
+    expect(land(1).sketchy).toBe(0);
+    expect(land(1).clean).toBe(1);
+    expect(land(0).sketchy + land(0).clean).toBeGreaterThanOrEqual(1);
+  });
+});

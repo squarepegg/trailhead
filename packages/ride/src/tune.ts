@@ -1,4 +1,4 @@
-import type { Tuning } from './sim.ts';
+import type { Tuning } from './bike.ts';
 
 /** `?tune`: one slider per tunable, editing the live TUNING object. */
 export function mountTune(tuning: Tuning): void {
@@ -19,7 +19,7 @@ export function mountTune(tuning: Tuning): void {
       tuning[key] = Number(range.value);
       num.textContent = range.value;
     };
-    label.append(key, range, num);
+    label.append(String(key), range, num);
     box.append(label);
   }
   // Keep key presses from moving sliders while playing.

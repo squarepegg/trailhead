@@ -1,0 +1,149 @@
+/** The ground as a polyline (x ascending), so walls, pits and planks collide like any other surface. */
+export class Ground {
+  readonly xs: Float64Array;
+  readonly ys: Float64Array;
+  /** Intervals where the surface is a pit; the design line (for pace ghosts) crosses these in a straight line. */
+  readonly pits: readonly { x0: number; x1: number }[];
+
+  constructor(xs: number[], ys: number[], pits: { x0: number; x1: number }[] = []) {
+    if (xs.length < 2 || xs.length !== ys.length) throw new Error('ground needs matching points');
+    for (let i = 1; i < xs.length; i++) if (!(xs[i]! > xs[i - 1]!)) throw new Error('ground x must ascend');
+    this.xs = Float64Array.from(xs);
+    this.ys = Float64Array.from(ys);
+    this.pits = pits;
+  }
+
+  get length(): number {
+    return this.xs[this.xs.length - 1]!;
+  }
+
+  /** Index of the segment containing x (clamped). */
+  seg(x: number): number {
+    const xs = this.xs;
+    let lo = 0;
+    let hi = xs.length - 2;
+    while (lo < hi) {
+      const mid = (lo + hi + 1) >> 1;
+      if (xs[mid]! <= x) lo = mid;
+      else hi = mid - 1;
+    }
+    return lo;
+  }
+
+  height(x: number): number {
+    const i = this.seg(x);
+    const x0 = this.xs[i]!;
+    const t = Math.min(1, Math.max(0, (x - x0) / (this.xs[i + 1]! - x0)));
+    return this.ys[i]! + (this.ys[i + 1]! - this.ys[i]!) * t;
+  }
+
+  slope(x: number): number {
+    const i = this.seg(x);
+    return (this.ys[i + 1]! - this.ys[i]!) / (this.xs[i + 1]! - this.xs[i]!);
+  }
+
+  /** Surface height with pits bridged by a straight line: the path an ideal rider flies. */
+  line(x: number): number {
+    for (const p of this.pits) {
+      if (x > p.x0 && x < p.x1) {
+        const a = this.height(p.x0);
+        return a + ((this.height(p.x1) - a) * (x - p.x0)) / (p.x1 - p.x0);
+      }
+    }
+    return this.height(x);
+  }
+
+  /**
+   * Nearest surface point to (px, py) within `reach`, and the surface's upward normal there.
+   * `below` is true when the point is under the surface (tunnelled), so callers can push it back out.
+   */
+  nearest(px: number, py: number, reach: number): { qx: number; qy: number; nx: number; ny: number; d: number; below: boolean } | null {
+    const { xs, ys } = this;
+    let i = this.seg(px - reach);
+    let best: { qx: number; qy: number; nx: number; ny: number; d: number; below: boolean } | null = null;
+    for (; i < xs.length - 1 && xs[i]! <= px + reach; i++) {
+      const ax = xs[i]!;
+      const ay = ys[i]!;
+      const ex = xs[i + 1]! - ax;
+      const ey = ys[i + 1]! - ay;
+      const len2 = ex * ex + ey * ey;
+      const t = Math.min(1, Math.max(0, ((px - ax) * ex + (py - ay) * ey) / len2));
+      const qx = ax + ex * t;
+      const qy = ay + ey * t;
+      const d = Math.hypot(px - qx, py - qy);
+      if (best && d >= best.d) continue;
+      const len = Math.sqrt(len2);
+      // Upward normal of the segment: (-ey, ex) / len.
+      const nx = -ey / len;
+      const ny = ex / len;
+      best = { qx, qy, nx, ny, d, below: (px - qx) * nx + (py - qy) * ny < 0 };
+    }
+    return best && best.d <= reach ? best : null;
+  }
+}
+
+/** Knot: absolute position and slope the surface passes through. */
+export type Knot = readonly [x: number, y: number, slope: number];
+
+export interface Feature {
+  kind: 'kicker' | 'drop' | 'gap' | 'bridge' | 'rollers';
+  x0: number;
+  x1: number;
+  /** Take-off lip x for jumps. */
+  lip?: number;
+}
+
+/** Builds a ground left to right. Chunks append through the cursor and always end on the baseline slope, so they compose. */
+export class PathBuilder {
+  xs: number[] = [0];
+  ys: number[] = [0];
+  slope: number;
+  readonly pits: { x0: number; x1: number }[] = [];
+  readonly features: Feature[] = [];
+
+  constructor(baseSlope: number) {
+    this.slope = baseSlope;
+  }
+
+  get x(): number {
+    return this.xs[this.xs.length - 1]!;
+  }
+
+  get y(): number {
+    return this.ys[this.ys.length - 1]!;
+  }
+
+  /** A cubic Hermite spline through the knots (first knot must be the cursor); samples at most `step` metres apart. */
+  spline(knots: readonly Knot[], step = 0.25): void {
+    for (let k = 0; k + 1 < knots.length; k++) {
+      const [xa, ya, ma] = knots[k]!;
+      const [xb, yb, mb] = knots[k + 1]!;
+      const w = xb - xa;
+      const n = Math.max(1, Math.ceil(w / step));
+      for (let i = 1; i <= n; i++) {
+        const t = i / n;
+        const t2 = t * t;
+        const t3 = t2 * t;
+        this.#push(xa + w * t, (2 * t3 - 3 * t2 + 1) * ya + (t3 - 2 * t2 + t) * w * ma + (-2 * t3 + 3 * t2) * yb + (t3 - t2) * w * mb);
+      }
+    }
+  }
+
+  /** Straight run to (x, y). */
+  line(x: number, y: number): void {
+    this.#push(x, y);
+  }
+
+  #push(x: number, y: number): void {
+    if (x <= this.x) return;
+    this.xs.push(x);
+    this.ys.push(y);
+  }
+
+  /** Eases from slope `from` onto `slope` over `len` metres (a smooth run-out). */
+  blendTo(len: number, slope: number, from: number): void {
+    const x = this.x;
+    const y = this.y;
+    this.spline([[x, y, from], [x + len, y + slope * len * 0.5 + from * len * 0.5, slope]]);
+  }
+}

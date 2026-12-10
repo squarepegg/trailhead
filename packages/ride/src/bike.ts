@@ -1,0 +1,323 @@
+import type { Ground } from './ground.ts';
+
+/** Every tunable of the bike. Mutable on purpose: `?tune` edits it live. SI units, angles in radians, y up. */
+export interface Tuning {
+  mass: number;
+  inertia: number;
+  gravity: number;
+  wheelRadius: number;
+  /** Wheel centres relative to the chassis centre. */
+  wheelbase: number;
+  wheelDrop: number;
+  /** Contact spring (N/m) and damper (N s/m): the suspension. */
+  spring: number;
+  /** Compression damping; rebound damping is higher so a landing does not bounce. */
+  damper: number;
+  reboundDamper: number;
+  /** Tyre friction coefficient and slip stiffness (N per m/s). */
+  grip: number;
+  slipStiffness: number;
+  wheelInertia: number;
+  /** Pedalling torque on the rear wheel, fading to zero at pedalSpeed. */
+  pedalTorque: number;
+  pedalSpeed: number;
+  brakeTorque: number;
+  /** Quadratic air drag, N per (m/s)^2. */
+  airDrag: number;
+  /** On the ground: lean torque (back/forward) and angular damping. */
+  leanTorque: number;
+  angularDamping: number;
+  /** In the air: leaning commands this spin rate (rad/s); the bike follows it with a rate controller of this gain (N m per rad/s). */
+  airSpin: number;
+  airRate: number;
+  /** Air alignment help when not leaning: 0 off, 1 full. Torque toward the slope the bike will land on. */
+  landingAssist: number;
+  /** Landing misalignment below this (rad) with a surviving landing is clean. */
+  cleanAngle: number;
+  /** Air shorter than this is a hop: not graded. */
+  minAir: number;
+}
+
+export const TUNING: Tuning = {
+  mass: 85,
+  inertia: 28,
+  gravity: 9.81,
+  wheelRadius: 0.34,
+  wheelbase: 1.1,
+  wheelDrop: 0.35,
+  spring: 22000,
+  damper: 1400,
+  reboundDamper: 6000,
+  grip: 1.1,
+  slipStiffness: 500,
+  wheelInertia: 0.4,
+  pedalTorque: 80,
+  pedalSpeed: 12,
+  brakeTorque: 120,
+  airDrag: 0.25,
+  leanTorque: 330,
+  angularDamping: 56,
+  airSpin: 8,
+  airRate: 250,
+  landingAssist: 1,
+  cleanAngle: 0.6,
+  minAir: 0.3,
+};
+
+export const STEP = 1 / 120;
+const SUBSTEPS = 4;
+const TAU = Math.PI * 2;
+export const wrap = (a: number): number => a - TAU * Math.round(a / TAU);
+
+export interface Controls {
+  pedal: boolean;
+  brake: boolean;
+  /** +1 leans forward (nose down, front flip), -1 leans back (nose up, back flip). */
+  lean: -1 | 0 | 1;
+}
+
+export interface Landing {
+  clean: boolean;
+  /** |bike angle - slope angle| at first touch. */
+  misalign: number;
+  airTime: number;
+  flips: number;
+  /** Points awarded (0 when sketchy). */
+  points: number;
+}
+
+export const NO_INPUT: Controls = { pedal: false, brake: false, lean: 0 };
+
+const HEAD = { x: 0.1, y: 1.05, r: 0.22 };
+const FRAME = { x: 0, y: -0.15, r: 0.2 };
+
+/** Deterministic fixed-step bike and rider. No DOM, no clock: call `step(controls)` once per STEP. */
+export class Bike {
+  x: number;
+  y: number;
+  angle: number;
+  vx: number;
+  vy: number;
+  w = 0;
+  /** Wheel spin, clockwise positive (forward roll). */
+  spinRear: number;
+  spinFront: number;
+  rearOn = false;
+  frontOn = false;
+  crashed = false;
+  time = 0;
+  airTime = 0;
+  /** Chassis rotation accumulated this jump, counter-clockwise positive. */
+  airRot = 0;
+  readonly ground: Ground;
+  readonly tuning: Tuning;
+  /** Last graded landing, and a counter so a renderer can notice a new one. */
+  last: Landing | null = null;
+  landings = 0;
+  flips = 0;
+  clean = 0;
+  sketchy = 0;
+  combo = 0;
+  points = 0;
+  totalAir = 0;
+  #pending: { at: number; landing: Landing } | null = null;
+  #wasAir = false;
+
+  constructor(ground: Ground, tuning: Tuning = TUNING, x = 2, speed = 10) {
+    this.ground = ground;
+    this.tuning = tuning;
+    this.x = x;
+    this.angle = Math.atan(ground.slope(x));
+    this.vx = speed * Math.cos(this.angle);
+    this.vy = speed * Math.sin(this.angle);
+    this.spinRear = this.spinFront = speed / tuning.wheelRadius;
+    this.y = 0;
+    this.#settle();
+  }
+
+  /** Put the chassis where both wheels just touch the surface. */
+  #settle(): void {
+    const t = this.tuning;
+    const gy = this.ground.height(this.x);
+    this.y = gy + t.wheelRadius + t.wheelDrop + 0.05;
+  }
+
+  get speed(): number {
+    return Math.hypot(this.vx, this.vy);
+  }
+
+  get grounded(): boolean {
+    return this.rearOn || this.frontOn;
+  }
+
+  get multiplier(): number {
+    return 1 + Math.min(this.combo, 5);
+  }
+
+  /** Teleport back onto the course at x, rolling, upright on the slope. Combo is lost. */
+  respawn(x: number, speed: number): void {
+    this.x = x;
+    this.angle = Math.atan(this.ground.slope(x));
+    this.vx = speed * Math.cos(this.angle);
+    this.vy = speed * Math.sin(this.angle);
+    this.w = 0;
+    this.spinRear = this.spinFront = speed / this.tuning.wheelRadius;
+    this.crashed = false;
+    this.combo = 0;
+    this.#pending = null;
+    this.airRot = 0;
+    this.airTime = 0;
+    this.#wasAir = false;
+    this.#settle();
+  }
+
+  step(c: Controls): void {
+    const dt = STEP / SUBSTEPS;
+    for (let i = 0; i < SUBSTEPS; i++) this.#sub(c, dt);
+    this.time += STEP;
+    this.#grade();
+  }
+
+  #sub(c: Controls, dt: number): void {
+    const t = this.tuning;
+    const cos = Math.cos(this.angle);
+    const sin = Math.sin(this.angle);
+    let fx = -t.airDrag * this.speed * this.vx;
+    let fy = -t.mass * t.gravity - t.airDrag * this.speed * this.vy;
+    let torque = 0;
+    let rearOn = false;
+    let frontOn = false;
+    let dRear = 0;
+    let dFront = 0;
+
+    const wheels = [
+      { lx: -t.wheelbase / 2, rear: true },
+      { lx: t.wheelbase / 2, rear: false },
+    ];
+    for (const wh of wheels) {
+      const rx = wh.lx * cos + t.wheelDrop * sin;
+      const ry = wh.lx * sin - t.wheelDrop * cos;
+      const px = this.x + rx;
+      const py = this.y + ry;
+      const spin = wh.rear ? this.spinRear : this.spinFront;
+      let drive = wh.rear && c.pedal ? t.pedalTorque * Math.max(0, 1 - spin / (t.pedalSpeed / t.wheelRadius)) : 0;
+      if (c.brake) drive -= Math.sign(spin) * Math.min(t.brakeTorque, Math.abs(spin) * t.wheelInertia * 60);
+      let reaction = 0;
+      const hit = this.ground.nearest(px, py, t.wheelRadius);
+      if (hit) {
+        const nx = hit.below ? hit.nx : hit.d > 1e-6 ? (px - hit.qx) / hit.d : hit.nx;
+        const ny = hit.below ? hit.ny : hit.d > 1e-6 ? (py - hit.qy) / hit.d : hit.ny;
+        const pen = hit.below ? t.wheelRadius + hit.d : t.wheelRadius - hit.d;
+        const vcx = this.vx - this.w * ry;
+        const vcy = this.vy + this.w * rx;
+        const vn = vcx * nx + vcy * ny;
+        const fn = Math.max(0, t.spring * pen - (vn < 0 ? t.damper : t.reboundDamper) * vn);
+        const tx = ny;
+        const ty = -nx;
+        const slip = vcx * tx + vcy * ty - spin * t.wheelRadius;
+        const lim = t.grip * fn;
+        const ft = Math.max(-lim, Math.min(lim, -t.slipStiffness * slip));
+        const Fx = fn * nx + ft * tx;
+        const Fy = fn * ny + ft * ty;
+        fx += Fx;
+        fy += Fy;
+        const cx = hit.below ? px - nx * hit.d : hit.qx;
+        const cy = hit.below ? py - ny * hit.d : hit.qy;
+        torque += (cx - this.x) * Fy - (cy - this.y) * Fx;
+        reaction = t.wheelRadius * ft;
+        if (wh.rear) rearOn = true;
+        else frontOn = true;
+      }
+      const d = (drive - reaction - 0.05 * spin) / t.wheelInertia;
+      if (wh.rear) dRear = d;
+      else dFront = d;
+    }
+
+    for (const [pt, soft, isHead] of [[HEAD, 1, true], [FRAME, 0.5, false]] as const) {
+      const rx = pt.x * cos - pt.y * sin;
+      const ry = pt.x * sin + pt.y * cos;
+      const px = this.x + rx;
+      const py = this.y + ry;
+      const hit = this.ground.nearest(px, py, pt.r);
+      if (!hit) continue;
+      if (isHead) this.crashed = true;
+      const nx = hit.below ? hit.nx : (px - hit.qx) / Math.max(hit.d, 1e-6);
+      const ny = hit.below ? hit.ny : (py - hit.qy) / Math.max(hit.d, 1e-6);
+      const pen = hit.below ? pt.r + hit.d : pt.r - hit.d;
+      const vn = (this.vx - this.w * ry) * nx + (this.vy + this.w * rx) * ny;
+      const fn = Math.max(0, soft * t.spring * pen - (vn < 0 ? t.damper : t.reboundDamper) * vn);
+      fx += fn * nx;
+      fy += fn * ny;
+      torque += rx * fn * ny - ry * fn * nx;
+    }
+
+    const airborne = !rearOn && !frontOn;
+    if (airborne) {
+      // Rate control: lean sets the spin, letting go stops it (or, with the assist, turns toward the landing slope).
+      let target = c.lean * -t.airSpin;
+      if (c.lean === 0 && t.landingAssist > 0) {
+        const ahead = this.x + this.vx * 0.35;
+        const err = wrap(Math.atan(this.ground.slope(ahead)) - this.angle);
+        target = t.landingAssist * Math.max(-4, Math.min(4, 4 * err));
+      }
+      torque += Math.max(-600, Math.min(600, t.airRate * (target - this.w)));
+    } else {
+      torque -= c.lean * t.leanTorque + t.angularDamping * this.w;
+    }
+
+    this.vx += (fx / t.mass) * dt;
+    this.vy += (fy / t.mass) * dt;
+    this.w += (torque / t.inertia) * dt;
+    this.x += this.vx * dt;
+    this.y += this.vy * dt;
+    this.angle += this.w * dt;
+    this.spinRear += dRear * dt;
+    this.spinFront += dFront * dt;
+    this.rearOn = rearOn;
+    this.frontOn = frontOn;
+    if (airborne) this.airRot += this.w * dt;
+  }
+
+  #grade(): void {
+    const t = this.tuning;
+    if (!this.grounded) {
+      this.airTime += STEP;
+      this.#wasAir = true;
+      this.#resolve();
+      return;
+    }
+    if (this.#wasAir) {
+      this.#wasAir = false;
+      if (this.airTime >= t.minAir) {
+        const misalign = Math.abs(wrap(this.angle - Math.atan(this.ground.slope(this.x))));
+        const flips = Math.floor(Math.abs(this.airRot) / TAU + 0.2);
+        this.#pending = { at: this.time + 0.4, landing: { clean: misalign < t.cleanAngle, misalign, airTime: this.airTime, flips, points: 0 } };
+      }
+      this.airTime = 0;
+      this.airRot = 0;
+    }
+    this.#resolve();
+  }
+
+  /** A landing counts once it has had 0.4 s to prove itself (a bounce or a crash inside that window cancels or voids it). */
+  #resolve(): void {
+    const p = this.#pending;
+    if (p && this.time >= p.at) {
+      this.#pending = null;
+      const l = p.landing;
+      this.totalAir += l.airTime;
+      if (l.clean) {
+        l.points = Math.round((50 + l.flips * 150 + l.airTime * 20) * this.multiplier);
+        this.points += l.points;
+        this.combo++;
+        this.clean++;
+        this.flips += l.flips;
+      } else {
+        this.combo = 0;
+        this.sketchy++;
+      }
+      this.last = l;
+      this.landings++;
+    }
+  }
+}
