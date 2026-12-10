@@ -1,3 +1,6 @@
+import { DAY_MS } from './trail.ts';
+import { buildViews } from './view.ts';
+import type { ProjectInput, ProjectView } from './types.ts';
 
 const NAMES = [
   'laceup', 'trailhead', 'brain', 'otel-kotlin', 'recipe-bot', 'synth-lab', 'ledger', 'hexgrid', 'tiny-wiki', 'pocket-dj',
