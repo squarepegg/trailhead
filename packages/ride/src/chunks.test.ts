@@ -30,6 +30,9 @@ const FAIR: [string, (p: PathBuilder) => void, number[]][] = [
   ['skinny', (p) => C.skinny(p), [10, 12, 14, 16]],
   ['whoops', (p) => C.whoops(p), [8, 12, 16]],
   ['logs', (p) => C.logs(p), [8, 12, 16]],
+  ['table', C.table, [10, 12, 14, 16, 18]],
+  ['steep', (p) => C.steep(p), [8, 12, 16]],
+  ['slab', C.slab, [8, 12, 16]],
 ];
 
 describe('every chunk is fair to a rider who does nothing', () => {

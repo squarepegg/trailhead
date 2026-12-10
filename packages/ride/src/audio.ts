@@ -1,6 +1,6 @@
 import { FEEL, type Feel } from './feel.ts';
 
-type Surface = 'air' | 'dirt' | 'wood';
+type Surface = 'air' | 'dirt' | 'wood' | 'rock';
 
 export interface SoundState {
   speed: number;

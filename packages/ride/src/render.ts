@@ -100,6 +100,9 @@ export const LABEL: Partial<Record<string, [string, string]>> = {
   bridge: ['BRIDGE', '#a0622c'],
   logs: ['LOGS', '#6b4a2a'],
   whoops: ['WHOOPS', '#2a6a9a'],
+  steep: ['DROP IN', '#7a4bd1'],
+  slab: ['SLAB', '#5d5d66'],
+  table: ['TABLE', '#e8a33d'],
 };
 
 const rand = (n: number): number => {
@@ -217,7 +220,8 @@ function drawFeatures(v: View, left: number, right: number): void {
     else if (f.kind === 'logs') stroke(v, f.x0, f.x1, '#4a321c', 0.28);
     else if (f.kind === 'berm') stroke(v, f.x0, f.lip!, '#c9a77a', 0.6);
     else if (f.kind === 'whoops') stroke(v, f.x0, f.x1, '#a98a5c', 0.45);
-    else if (f.kind === 'kicker' || f.kind === 'gap' || f.kind === 'double') stroke(v, f.x0, f.lip!, '#a98a5c', 0.6);
+    else if (f.kind === 'kicker' || f.kind === 'gap' || f.kind === 'double' || f.kind === 'table') stroke(v, f.x0, f.lip!, '#a98a5c', 0.6);
+    else if (f.kind === 'slab') stroke(v, f.x0, f.x1, '#8d8a85', 0.7);
     const label = LABEL[f.kind];
     if (label) sign(v, f.x0 - 3, label[0], label[1]);
     if (f.lip !== undefined) {
@@ -268,7 +272,7 @@ function drawFeatures(v: View, left: number, right: number): void {
     ctx.fillText(s.view.name, x + 2.6 * k, y - 6.3 * k, w - 3 * k);
     ctx.font = `${Math.max(9, 0.8 * k)}px system-ui, sans-serif`;
     ctx.fillStyle = '#333';
-    ctx.fillText(`${s.kickers} jumps${s.fresh ? ' · fresh gap' : ''}${s.dormant ? ' · dormant' : ''}${s.extras.length ? ` · ${s.extras.join(', ')}` : ''}`, x + 0.5 * k, y - 4.7 * k, w - k);
+    ctx.fillText(`${s.style} · ${s.dropIn === 'slab' ? 'slab' : 'drop-in'} · ${s.kickers} jumps${s.fresh ? ' · fresh gap' : ''}${s.dormant ? ' · dormant' : ''}${s.extras.length ? ` · ${s.extras.join(', ')}` : ''}`, x + 0.5 * k, y - 4.7 * k, w - k);
   }
 }
 
@@ -496,7 +500,7 @@ function drawHud(v: View): void {
     ctx.font = '600 14px system-ui, sans-serif';
     ctx.fillText(s.view.name, W / 2, 28);
     ctx.font = '12px system-ui, sans-serif';
-    ctx.fillText(`${s.view.events} events → ${s.kickers} jumps · active ${Math.round(days)} d → ${s.rolls} rollers · heat ${s.view.heat.toFixed(1)} → pace`, W / 2, 46);
+    ctx.fillText(`${s.style} · ${s.view.events} events → ${s.kickers} jumps · active ${Math.round(days)} d → ${s.rolls} rollers · heat ${s.view.heat.toFixed(1)} → ${Math.round(s.pitch * 100)}% drop-in, pace`, W / 2, 46);
   }
 
   ctx.textAlign = 'center';

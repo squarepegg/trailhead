@@ -1,6 +1,6 @@
-import { DAY_MS, type ProjectView } from '@viz/core';
+import { DAY_MS, hash32, type ProjectView } from '@viz/core';
 import { describe, expect, it } from 'vitest';
-import { buildCourse, kickersFor, MAP, rollsFor } from './course.ts';
+import { buildCourse, kickersFor, MAP, pitchFor, rollsFor } from './course.ts';
 import { paceFor } from './rivals.ts';
 import { Run } from './run.ts';
 import { NO_INPUT } from './bike.ts';
@@ -61,5 +61,51 @@ describe('run', () => {
     expect(r.crashes).toBe(1);
     expect(r.bike.x).toBeGreaterThanOrEqual(cp);
     expect(r.bike.x).toBeLessThan(cp + 5);
+  });
+});
+
+describe('a stretch is more than rolling dirt', () => {
+  const STYLE_ORDER = ['flow', 'tech', 'send', 'woods'];
+  const named = (style: string): string => {
+    for (let i = 0; ; i++) if (STYLE_ORDER[hash32(`/r${i}`) % 4] === style) return `r${i}`;
+  };
+
+  it('every stretch drops in on a pitch, and has at least four features that are not rollers', () => {
+    const c = buildCourse([view('a', 60, 1, 4), view('b', 30, 0, 9, 40), view('c', 90, 3, 1)], now);
+    for (const s of c.stretches) {
+      const inside = c.features.filter((f) => f.x0 >= s.x0 && f.x1 <= s.x1);
+      expect(inside.some((f) => f.kind === 'steep' || f.kind === 'slab')).toBe(true);
+      expect(inside.filter((f) => f.kind !== 'rollers' && f.kind !== 'swell').length).toBeGreaterThanOrEqual(s.dormant ? 2 : 4);
+    }
+  });
+
+  it('a hotter repo drops in steeper, a dormant one gently', () => {
+    const slopes = [0, 2, 8, 30].map((heat) => pitchFor(view('a', 60, 1, heat)));
+    expect(slopes).toEqual([...slopes].sort((a, b) => a - b));
+    const c = buildCourse([view('hot', 60, 1, 30), view('quiet', 400, 200, 0)], now);
+    const pitch = (n: string) => c.stretches.find((s) => s.view.name === n)!.pitch;
+    expect(pitch('hot')).toBeGreaterThan(pitch('quiet'));
+  });
+
+  it('a tech repo drops in on a rock slab, and the ground there is rock', () => {
+    const c = buildCourse([view(named('tech'), 60, 1, 4), view(named('flow'), 60, 2, 4)], now);
+    const tech = c.stretches.find((s) => s.style === 'tech')!;
+    const flow = c.stretches.find((s) => s.style === 'flow')!;
+    expect(tech.dropIn).toBe('slab');
+    expect(flow.dropIn).toBe('steep');
+    const slab = c.features.find((f) => f.kind === 'slab' && f.x0 >= tech.x0)!;
+    expect(c.ground.onRock((slab.x0 + slab.x1) / 2 - 8)).toBe(true);
+    expect(c.ground.onRock(flow.x0 + 5)).toBe(false);
+  });
+
+  it('a style is the same every time for the same repo, and a style only uses its own features', () => {
+    for (const style of STYLE_ORDER) {
+      const v = view(named(style), 60, 1, 8);
+      const a = buildCourse([v], now);
+      expect(buildCourse([v], now).features).toEqual(a.features);
+      expect(a.stretches[0]!.style).toBe(style);
+    }
+    const flow = buildCourse([view(named('flow'), 60, 1, 8)], now).stretches[0]!;
+    expect(flow.extras.every((e) => ['berm', 'table', 'whoops', 'drop'].includes(e))).toBe(true);
   });
 });

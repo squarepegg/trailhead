@@ -143,3 +143,24 @@ describe('tuning', () => {
     expect(land(0).sketchy + land(0).clean).toBeGreaterThanOrEqual(1);
   });
 });
+
+describe('rock', () => {
+  /** A flat run with an optional rock stretch under the whole of it; brake from 10 m/s for 2 s and report how far the bike got. */
+  const braked = (rock: boolean): number => {
+    const xs = [-60, 0, 100];
+    const ys = [0, 0, 0];
+    const b = new Bike(new Ground(xs, ys, [], [], rock ? [{ x0: -60, x1: 100 }] : []), { ...TUNING }, 0, 10);
+    for (let i = 0; i < 240; i++) b.step({ ...NO_INPUT, brake: true });
+    return b.x;
+  };
+
+  it('has less grip than dirt: the same braking takes longer to stop', () => {
+    expect(braked(true)).toBeGreaterThan(braked(false) + 1);
+  });
+
+  it('is reported as the surface under the wheels', () => {
+    const g = new Ground([-60, 0, 100], [0, 0, 0], [], [], [{ x0: 10, x1: 20 }]);
+    expect(g.surfaceAt(15, 1)).toBe('rock');
+    expect(g.surfaceAt(25, 1)).toBe('dirt');
+  });
+});

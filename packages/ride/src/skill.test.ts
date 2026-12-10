@@ -15,7 +15,7 @@ function ride(bot: Bot, seconds: number): Run {
 }
 
 describe('what skill is worth on a whole course', () => {
-  const T = 200;
+  const T = 260;
   const finished = (r: Run) => r.over && !r.dead;
   const pedal = ride(pedalBot, T);
   const steady = ride(expertBot({ pumpTerrain: false, pop: false }), T);

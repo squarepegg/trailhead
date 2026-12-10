@@ -17,6 +17,8 @@ export interface Tuning {
   reboundDamper: number;
   /** Tyre friction coefficient and slip stiffness (N per m/s). */
   grip: number;
+  /** Fraction of `grip` on bare rock (a slab). Brake and drive torque are capped by grip, so below about 0.4 the brakes lose bite on rock. */
+  rockGrip: number;
   slipStiffness: number;
   wheelInertia: number;
   /** Pedalling torque on the rear wheel, fading to zero at pedalSpeed. */
@@ -68,6 +70,7 @@ export const TUNING: Tuning = {
   damper: 1400,
   reboundDamper: 6000,
   grip: 1.1,
+  rockGrip: 0.3,
   slipStiffness: 500,
   wheelInertia: 0.4,
   pedalTorque: 80,
@@ -198,7 +201,7 @@ export class Bike {
   }
 
   /** What the wheels are on, for sound and dust. */
-  get surface(): 'air' | 'dirt' | 'wood' {
+  get surface(): 'air' | 'dirt' | 'wood' | 'rock' {
     return this.grounded ? this.ground.surfaceAt(this.x, this.y) : 'air';
   }
 
@@ -325,7 +328,7 @@ export class Bike {
         const tx = ny;
         const ty = -nx;
         const slip = vcx * tx + vcy * ty - spin * t.wheelRadius;
-        const lim = t.grip * fn;
+        const lim = t.grip * (this.ground.onRock(hit.qx) ? t.rockGrip : 1) * fn;
         const ft = Math.max(-lim, Math.min(lim, -t.slipStiffness * slip));
         const Fx = fn * nx + ft * tx;
         const Fy = fn * ny + ft * ty;

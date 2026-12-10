@@ -11,19 +11,25 @@ export const MAP = {
   maxRolls: 3,
   /** touched within this many days: the repo has a fresh line, a gap jump. */
   freshDays: 7,
-  /** idle this long: dormant. Rollers and one small kicker only, so a quiet repo is mellow, never harder. */
+  /** idle this long: dormant. A gentle drop-in, rollers and one small kicker only, so a quiet repo is mellow, never harder. */
   dormantDays: 60,
-  /** Opening swell amplitude = 1.5 + 4 * (1 - exp(-heat / 6)) metres: hot repos have the bigger hills. */
-  swellBase: 1.5,
-  swellRange: 4,
+  /** Drop-in slope (rise over run, downhill) = 0.2 + 0.15 * (1 - exp(-heat / 6)): hot repos drop in steeper. Dormant ones use `dormantPitch`. */
+  pitchBase: 0.2,
+  pitchRange: 0.15,
+  dormantPitch: 0.17,
   heatScale: 6,
-  /** A lap is the most recently touched repos, so a ride stays around two minutes. */
+  /** Length of the steep face of a drop-in (m). */
+  dropLen: 30,
+  /** A lap is the most recently touched repos, so a ride stays around three minutes. */
   maxStretches: 6,
-  /** Heat at which a repo earns a second man-made feature. */
-  twoFeatureHeat: 3,
+  /** Heat at which a repo earns a third man-made feature. */
+  threeFeatureHeat: 3,
   /** Run-in before the first repo. */
   startLen: 40,
 } as const;
+
+/** What a stretch is like to ride. Picked by a hash of the repo path: decoration, not repo data. */
+export type Style = 'flow' | 'tech' | 'send' | 'woods';
 
 export interface Stretch {
   view: ProjectView;
@@ -35,14 +41,24 @@ export interface Stretch {
   rolls: number;
   /** Trail rating on the sign: green dormant, blue normal, black fresh. */
   rating: 'green' | 'blue' | 'black';
-  /** Amplitude of the opening swell, from heat. */
-  swell: number;
-  /** Man-made features before and after the jump train, picked by a hash of the repo path. Decoration, not repo data. */
+  /** Slope of the opening drop-in, from heat (positive, downhill). */
+  pitch: number;
+  /** The opening drop-in: dirt, or rock for a tech stretch. */
+  dropIn: 'steep' | 'slab';
+  style: Style;
+  /** Man-made features before and after the jump train, picked by a hash of the repo path from the style's pool. */
   extras: Extra[];
 }
 
-export type Extra = 'berm' | 'skinny' | 'logs' | 'whoops' | 'bigdrop' | 'bridge' | 'drop' | 'double';
-const POOL: Extra[] = ['berm', 'skinny', 'logs', 'whoops', 'bigdrop', 'bridge', 'drop', 'double'];
+export type Extra = 'berm' | 'skinny' | 'logs' | 'whoops' | 'bigdrop' | 'bridge' | 'drop' | 'double' | 'table';
+
+const STYLES: Record<Style, Extra[]> = {
+  flow: ['berm', 'table', 'whoops', 'drop'],
+  tech: ['logs', 'skinny', 'bridge', 'whoops'],
+  send: ['bigdrop', 'table', 'double', 'drop'],
+  woods: ['bridge', 'skinny', 'logs', 'berm'],
+};
+const STYLE_NAMES = Object.keys(STYLES) as Style[];
 
 const place = (p: PathBuilder, e: Extra): void => {
   switch (e) {
@@ -54,6 +70,7 @@ const place = (p: PathBuilder, e: Extra): void => {
     case 'bridge': return C.bridge(p);
     case 'drop': return C.drop(p);
     case 'double': return C.double(p);
+    case 'table': return C.table(p);
   }
 };
 
@@ -74,6 +91,11 @@ export function kickersFor(v: ProjectView): number {
 export function rollsFor(v: ProjectView): number {
   const days = Math.max(0, v.lastTouched - v.firstSeen) / DAY_MS;
   return Math.min(MAP.maxRolls, 1 + Math.floor(Math.sqrt(days) / 6));
+}
+
+/** Slope of a repo's drop-in: hotter is steeper. */
+export function pitchFor(v: ProjectView): number {
+  return MAP.pitchBase + MAP.pitchRange * (1 - Math.exp(-Math.max(0, v.heat) / MAP.heatScale));
 }
 
 /** Oldest repo first. One stretch per repo; its fields decide what is in it. */
@@ -97,12 +119,16 @@ export function buildCourse(views: readonly ProjectView[], now = Date.now()): Co
     const kickers = dormant ? 1 : kickersFor(v);
     const rolls = rollsFor(v);
     const h = hash32(v.path);
-    const first = h % POOL.length;
-    const second = (first + 1 + ((h >>> 3) % (POOL.length - 1))) % POOL.length;
-    // One man-made feature per stretch; hot repos get a second one after the jumps.
-    const extras: Extra[] = dormant ? [] : v.heat >= MAP.twoFeatureHeat ? [POOL[first]!, POOL[second]!] : [POOL[first]!];
-    const swell = MAP.swellBase + MAP.swellRange * (1 - Math.exp(-Math.max(0, v.heat) / MAP.heatScale));
-    C.swell(p, swell);
+    const style = STYLE_NAMES[h % STYLE_NAMES.length]!;
+    const pool = STYLES[style];
+    // Rotate the style's pool by the hash; the first two (three for a hot repo) are this repo's features.
+    const offset = (h >>> 3) % pool.length;
+    const picks = dormant ? 0 : v.heat >= MAP.threeFeatureHeat ? 3 : 2;
+    const extras = Array.from({ length: picks }, (_, i) => pool[(offset + i) % pool.length]!);
+    const dropIn = style === 'tech' && !dormant ? 'slab' : 'steep';
+    const pitch = dormant ? MAP.dormantPitch : pitchFor(v);
+    if (dropIn === 'slab') C.slab(p);
+    else C.steep(p, -pitch, MAP.dropLen);
     C.rollers(p, rolls);
     if (extras[0]) place(p, extras[0]);
     for (let i = 0; i < kickers; i++) {
@@ -111,14 +137,18 @@ export function buildCourse(views: readonly ProjectView[], now = Date.now()): Co
     }
     if (fresh) C.gap(p);
     if (extras[1]) place(p, extras[1]);
+    if (extras[2]) {
+      C.rollers(p, 1, 8, 0.5);
+      place(p, extras[2]);
+    }
     C.rollers(p, 1, 12, 0.6);
-    stretches.push({ view: v, x0, x1: p.x, fresh, dormant, kickers, rolls, swell, extras, rating: dormant ? 'green' : fresh ? 'black' : 'blue' });
+    stretches.push({ view: v, x0, x1: p.x, fresh, dormant, kickers, rolls, pitch, dropIn, style, extras, rating: dormant ? 'green' : fresh ? 'black' : 'blue' });
     checkpoints.push(p.x);
   }
   // Finish run-out.
   p.line(p.x + 30, p.y + 30 * C.S0);
   checkpoints.pop();
-  const ground = new Ground(p.xs, p.ys, p.pits, p.decks);
+  const ground = new Ground(p.xs, p.ys, p.pits, p.decks, p.rocks);
   return { ground, stretches, features: p.features, plan: new Plan(ground.length, p.features, hash32(sorted.map((v) => v.path).join('|'))), checkpoints };
 }
 

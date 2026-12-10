@@ -23,7 +23,7 @@ export const R3 = {
   /** Banking in a turn: height gained on the outer side (per metre out, up to 5 m) and the turn rate (rad/m) that gives all of it. */
   bank: 0.3,
   bankTurn: 0.03,
-  /** Chase camera: metres behind, to the left of, and above the rider; how far ahead it looks. */
+  /** Chase camera: metres behind, to the right of, and above the rider (so travel reads left to right, as in 2D); how far ahead it looks. */
   camBack: 7,
   camSide: 11,
   camUp: 5,
@@ -230,7 +230,7 @@ function textPlane(w: number, h: number, draw: (ctx: CanvasRenderingContext2D, c
   return m;
 }
 
-const FEATURE_COLOR: Partial<Record<string, string>> = { logs: '#4a321c', whoops: '#a98a5c', berm: '#c9a77a', kicker: '#a98a5c', gap: '#a98a5c', double: '#a98a5c', bridge: '#b98b52' };
+const FEATURE_COLOR: Partial<Record<string, string>> = { logs: '#4a321c', whoops: '#a98a5c', berm: '#c9a77a', kicker: '#a98a5c', gap: '#a98a5c', double: '#a98a5c', table: '#b8925f', steep: '#8b6a45', bridge: '#b98b52' };
 
 export interface Label {
   text: string;
@@ -258,6 +258,7 @@ export class Scene3D {
   #h = 0;
   #ch = 0;
   #cy = 0;
+  #ly = 0;
   #lean = 0;
   #time = 0;
   /** Chase offsets in metres, `?cam=back,side,up` overrides them. */
@@ -368,6 +369,7 @@ export class Scene3D {
       this.#run = run;
       this.#ch = here.h;
       this.#cy = Math.max(b.y, g.height(b.x));
+      this.#ly = g.line(b.x + 8) + 1;
       this.#lean = 0;
     }
 
@@ -387,16 +389,18 @@ export class Scene3D {
     this.#ch += (plan.at(b.x + 4).h - this.#ch) * Math.min(1, dt * R3.headingRate);
     this.#cy += (Math.max(b.y, g.height(b.x)) + b.vy * FEEL.lookAheadY - this.#cy) * Math.min(1, dt * FEEL.followY);
     const f = V(Math.cos(this.#ch), 0, Math.sin(this.#ch));
-    const left = V(Math.sin(this.#ch), 0, -Math.cos(this.#ch));
+    const right = V(-Math.sin(this.#ch), 0, Math.cos(this.#ch));
     const lead = plan.at(b.x + Math.min(9, Math.max(2, b.speed * 0.3)));
     const cam = this.#camera;
-    cam.position.set(here.x, this.#cy + this.#rig.up, here.z).addScaledVector(f, -this.#rig.back).addScaledVector(left, this.#rig.side);
+    cam.position.set(here.x, this.#cy + this.#rig.up, here.z).addScaledVector(f, -this.#rig.back).addScaledVector(right, this.#rig.side);
     // Never sit inside a bank: stay clear above the terrain where the camera is.
-    const bank = Math.max(...[-this.#rig.back, 0].flatMap((dx) => [-3, 0, 3].map((dd) => this.#ground!.heightAt(b.x + dx, -this.#rig.side + dd))));
+    const bank = Math.max(...[-this.#rig.back, 0].flatMap((dx) => [-3, 0, 3].map((dd) => this.#ground!.heightAt(b.x + dx, this.#rig.side + dd))));
     cam.position.y = Math.max(cam.position.y, bank + R3.camClear);
     cam.position.x += v.shakeX * R3.shakeScale;
     cam.position.y += v.shakeY * R3.shakeScale;
-    cam.lookAt(lead.x, this.#cy + 0.9, lead.z);
+    // Look at the trail ahead, not level: a steep face tilts the view down, so the drop reads.
+    this.#ly += (g.line(b.x + 8) + 1 - this.#ly) * Math.min(1, dt * 3);
+    cam.lookAt(lead.x, 0.5 * (this.#cy + 0.9) + 0.5 * this.#ly, lead.z);
     cam.fov = R3.fov + Math.min(R3.fovMax, b.speed * R3.fovPerSpeed);
     cam.updateProjectionMatrix();
 
@@ -460,7 +464,7 @@ class Group3D {
 
   constructor(course: Course) {
     this.#course = course;
-    this.group.add(this.#terrain(), ...this.#decks(), ...this.#signs(), ...this.#logs(), ...this.#trees());
+    this.group.add(this.#terrain(), ...this.#decks(), ...this.#signs(), ...this.#flags(), ...this.#logs(), ...this.#rocks(), ...this.#trees());
   }
 
   /** Terrain height at profile distance x and lateral offset d (right is +), for the camera to stay above it. */
@@ -528,6 +532,10 @@ class Group3D {
         else tmpc.copy(forest).lerp(tint, 0.3).lerp(dark, Math.min(1, (Math.abs(d) - 2.6) / 60));
         if (onTrail && f) tmpc.lerp(feat.set(FEATURE_COLOR[f.kind]!), 0.7);
         if (onTrail && inPit) tmpc.set('#2e2419');
+        if (g.onRock(x)) {
+          if (onTrail) tmpc.set('#8e8b86');
+          else if (Math.abs(d) < 14) tmpc.lerp(feat.set('#7d7a76'), 0.6);
+        }
         const jitter = 0.94 + rand(i * 31 + j) * 0.12;
         col[o] = tmpc.r * jitter;
         col[o + 1] = tmpc.g * jitter;
@@ -642,7 +650,7 @@ class Group3D {
       const yb = this.#bridged(x);
       const base = V(pose.x - Math.sin(pose.h) * d, this.#side(x, d, pose, c.ground.height(x), yb, 0), pose.z + Math.cos(pose.h) * d);
       plane.position.copy(base).add(V(0, up, 0));
-      plane.rotation.y = Math.atan2(-Math.cos(pose.h), -Math.sin(pose.h));
+      plane.rotation.y = -pose.h;
       const pole = new THREE.Mesh(CYL, post);
       pole.scale.set(0.07, poleTo, 0.07);
       pole.position.copy(base).add(V(0, poleTo / 2, 0));
@@ -661,7 +669,7 @@ class Group3D {
         ctx.textBaseline = 'middle';
         ctx.fillText(label[0], w / 2, h / 2);
       });
-      at(f.x0 - 4, 4.6, 2.6, sign, 3.3);
+      at(f.x0 - 4, -4.6, 2.6, sign, 3.3);
     }
     for (const s of c.stretches) {
       const board = textPlane(11, 3.8, (ctx, w, h) => {
@@ -689,9 +697,61 @@ class Group3D {
         ctx.fillText(s.view.name, h * 0.8, h * 0.36, w - h);
         ctx.fillStyle = '#333';
         ctx.font = `${Math.round(h * 0.17)}px system-ui, sans-serif`;
-        ctx.fillText(`${s.kickers} jumps${s.fresh ? ' · fresh gap' : ''}${s.dormant ? ' · dormant' : ''}${s.extras.length ? ` · ${s.extras.join(', ')}` : ''}`, h * 0.8, h * 0.75, w - h);
+        ctx.fillText(`${s.style} · ${s.dropIn === 'slab' ? 'slab' : 'drop-in'} · ${s.kickers} jumps${s.fresh ? ' · fresh gap' : ''}${s.dormant ? ' · dormant' : ''}${s.extras.length ? ` · ${s.extras.join(', ')}` : ''}`, h * 0.8, h * 0.75, w - h);
       });
-      at(s.x0, 8.5, 6.2, board, 7.2);
+      at(s.x0, -8.5, 6.2, board, 7.2);
+    }
+    return out;
+  }
+
+  /** Boulders on both sides of a rock slab. */
+  #rocks(): THREE.Object3D[] {
+    const c = this.#course;
+    const at: { x: number; y: number; z: number; s: number; q: number }[] = [];
+    for (const r of c.ground.rocks) {
+      for (let x = r.x0; x < r.x1; x += 2.2) {
+        for (const side of [-1, 1]) {
+          const q = rand(x * 1.7 + side * 5.3);
+          if (q < 0.25) continue;
+          const k = c.plan.turn(x);
+          const d = this.#lat(side * (side > 0 ? 7 + q * 4 : 3.4 + q * 5), k);
+          const pose = c.plan.at(x);
+          const y = this.#side(x, d, pose, c.ground.height(x), this.#bridged(x), k);
+          at.push({ x: pose.x - Math.sin(pose.h) * d, y, z: pose.z + Math.cos(pose.h) * d, s: 0.5 + q * 1.4, q });
+        }
+      }
+    }
+    if (!at.length) return [];
+    const mesh = new THREE.InstancedMesh(new THREE.IcosahedronGeometry(1, 0), new THREE.MeshStandardMaterial({ roughness: 1, flatShading: true }), at.length);
+    const m = new THREE.Matrix4();
+    const e = new THREE.Euler();
+    at.forEach((b, i) => {
+      m.compose(V(b.x, b.y + 0.3 * b.s, b.z), new THREE.Quaternion().setFromEuler(e.set(b.q * 6, b.q * 11, b.q * 3)), V(b.s * 1.2, b.s * 0.8, b.s));
+      mesh.setMatrixAt(i, m);
+      mesh.setColorAt(i, srgb(0.08, 0.05, 0.42 + b.q * 0.2));
+    });
+    mesh.castShadow = mesh.receiveShadow = true;
+    return [mesh];
+  }
+
+  /** A flag at each lip, so a jump reads from the side. */
+  #flags(): THREE.Object3D[] {
+    const c = this.#course;
+    const out: THREE.Object3D[] = [];
+    const post = new THREE.MeshStandardMaterial({ color: '#3a2a1a', roughness: 1 });
+    for (const f of c.features) {
+      if (f.lip === undefined) continue;
+      const pose = c.plan.at(f.lip);
+      const d = -3.2;
+      const base = V(pose.x - Math.sin(pose.h) * d, this.#side(f.lip, d, pose, c.ground.height(f.lip), this.#bridged(f.lip), 0), pose.z + Math.cos(pose.h) * d);
+      const mast = new THREE.Mesh(CYL, post);
+      mast.scale.set(0.05, 2.4, 0.05);
+      mast.position.copy(base).add(V(0, 1.2, 0));
+      mast.castShadow = true;
+      const flag = new THREE.Mesh(new THREE.PlaneGeometry(1.2, 0.7), new THREE.MeshBasicMaterial({ color: LABEL[f.kind]?.[1] ?? '#e8a33d', side: THREE.DoubleSide, fog: false }));
+      flag.position.copy(base).add(V(Math.cos(pose.h) * 0.6, 2.05, Math.sin(pose.h) * 0.6));
+      flag.rotation.y = -pose.h;
+      out.push(mast, flag);
     }
     return out;
   }
@@ -713,8 +773,8 @@ class Group3D {
         const xx = x + rand(x + side * 3.3) * 3;
         const k = c.plan.turn(xx);
         const raw = side * (6 + rand(x * 1.9 + side) * 45);
-        // The camera rides on the left: keep that corridor clear.
-        if (side < 0 && -raw < 18) continue;
+        // The camera rides on the right: keep that corridor clear.
+        if (side > 0 && raw < 18) continue;
         const d = this.#lat(raw, k);
         const pose = c.plan.at(xx);
         const wx = pose.x - Math.sin(pose.h) * d;

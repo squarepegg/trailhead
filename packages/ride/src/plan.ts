@@ -13,7 +13,7 @@ export interface Pose {
 }
 
 /** Features a turn may sit in: no one is in the air there. */
-const TURNABLE: Partial<Record<Feature['kind'], true>> = { berm: true, swell: true, rollers: true, whoops: true, logs: true };
+const TURNABLE: Partial<Record<Feature['kind'], true>> = { berm: true, swell: true, rollers: true, whoops: true, logs: true, steep: true };
 
 export const PLAN = {
   /** Heading the route swings to either side of the fall line, by feature (rad). A berm is a real corner; the rest are bends. */

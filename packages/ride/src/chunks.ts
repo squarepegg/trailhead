@@ -213,3 +213,37 @@ export const whoops = (p: PathBuilder, n = 5): void => rollers(p, n, 7, 0.8, 'wh
 
 /** A long, big swell: terrain with a real shape. */
 export const swell = (p: PathBuilder, amp: number): void => rollers(p, 1, 30, amp, 'swell');
+
+/** Bench after a steep pitch: flatter than the baseline so the speed the pitch built is shed before the next feature. */
+const BENCH_SLOPE = -0.02;
+
+/**
+ * A drop-in: ease onto a steep pitch, hold it, ease out onto a bench. The descent is the point: it builds speed the rider has to
+ * manage (brake on the face, carry it through the bench). Ends on the baseline like every chunk.
+ */
+export function steep(p: PathBuilder, slope = -0.3, len = 30, kind: 'steep' | 'slab' = 'steep'): void {
+  const x0 = p.x;
+  p.blendTo(8, slope, S0);
+  const faceStart = p.x;
+  p.line(p.x + len, p.y + slope * len);
+  p.blendTo(12, BENCH_SLOPE, slope);
+  const faceEnd = p.x;
+  p.line(p.x + 22, p.y + BENCH_SLOPE * 22);
+  p.blendTo(8, S0, BENCH_SLOPE);
+  if (kind === 'slab') p.rocks.push({ x0: faceStart - 4, x1: faceEnd });
+  p.features.push({ kind, x0, x1: p.x });
+}
+
+/** A rock slab: a steeper, shorter pitch of bare rock. Less grip than dirt, so it is braked on early and rolled straight. */
+export const slab = (p: PathBuilder): void => steep(p, -0.34, 24, 'slab');
+
+/** A table: a ramp onto a flat top and a drop-off landing. Roll it, pop it, or throw tricks off the end. */
+export function table(p: PathBuilder): void {
+  const x0 = p.x;
+  const ramp = 7;
+  p.spline([[x0, p.y, S0], [x0 + ramp, p.y + S0 * ramp + 1.3, 0]]);
+  p.line(p.x + 7, p.y);
+  jump(p, { ramp: 0, lipHeight: 0, lipSlope: 0, landAt: 12, speed: 14, edge: 0 }, 'drop');
+  const tail = p.features.pop()!;
+  p.features.push({ kind: 'table', x0, x1: tail.x1, lip: tail.lip });
+}

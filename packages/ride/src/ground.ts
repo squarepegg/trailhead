@@ -22,9 +22,11 @@ export class Ground {
   /** Intervals where the surface is a pit; the design line (for pace ghosts) crosses these in a straight line. */
   readonly pits: readonly { x0: number; x1: number }[];
   readonly decks: readonly Deck[];
+  readonly rocks: readonly { x0: number; x1: number }[];
 
-  constructor(xs: number[], ys: number[], pits: { x0: number; x1: number }[] = [], decks: Deck[] = []) {
+  constructor(xs: number[], ys: number[], pits: { x0: number; x1: number }[] = [], decks: Deck[] = [], rocks: { x0: number; x1: number }[] = []) {
     this.decks = decks;
+    this.rocks = rocks;
     if (xs.length < 2 || xs.length !== ys.length) throw new Error('ground needs matching points');
     for (let i = 1; i < xs.length; i++) if (!(xs[i]! > xs[i - 1]!)) throw new Error('ground x must ascend');
     this.xs = Float64Array.from(xs);
@@ -71,8 +73,8 @@ export class Ground {
     return this.height(x);
   }
 
-  /** What a chassis centred at (x, y) rides on: `wood` when a deck is 0.3 to 1.1 m below it (a rider on a deck sits about 0.7 m above it), else `dirt`. */
-  surfaceAt(x: number, y: number): 'dirt' | 'wood' {
+  /** What a chassis centred at (x, y) rides on: `wood` when a deck is 0.3 to 1.1 m below it (a rider on a deck sits about 0.7 m above it), `rock` on a slab, else `dirt`. */
+  surfaceAt(x: number, y: number): 'dirt' | 'wood' | 'rock' {
     for (const d of this.decks) {
       if (x < d.xs[0]! || x > d.xs[d.xs.length - 1]!) continue;
       const i = segIndex(d.xs, x);
@@ -80,7 +82,11 @@ export class Ground {
       const dy = y - (d.ys[i]! + (d.ys[i + 1]! - d.ys[i]!) * t);
       if (dy > 0.3 && dy < 1.1) return 'wood';
     }
-    return 'dirt';
+    return this.onRock(x) ? 'rock' : 'dirt';
+  }
+
+  onRock(x: number): boolean {
+    return this.rocks.some((r) => x >= r.x0 && x <= r.x1);
   }
 
   /**
@@ -133,7 +139,7 @@ export class Ground {
 export type Knot = readonly [x: number, y: number, slope: number];
 
 export interface Feature {
-  kind: 'kicker' | 'drop' | 'bigdrop' | 'gap' | 'double' | 'bridge' | 'rollers' | 'whoops' | 'logs' | 'skinny' | 'berm' | 'swell';
+  kind: 'kicker' | 'drop' | 'bigdrop' | 'gap' | 'double' | 'bridge' | 'rollers' | 'whoops' | 'logs' | 'skinny' | 'berm' | 'swell' | 'steep' | 'slab' | 'table';
   x0: number;
   x1: number;
   /** Take-off lip x for jumps. */
@@ -147,6 +153,8 @@ export class PathBuilder {
   slope: number;
   readonly pits: { x0: number; x1: number }[] = [];
   readonly decks: Deck[] = [];
+  /** Stretches of bare rock: less grip, a different sound and colour. */
+  readonly rocks: { x0: number; x1: number }[] = [];
   readonly features: Feature[] = [];
 
   constructor(baseSlope: number) {
