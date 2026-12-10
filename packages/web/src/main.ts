@@ -1,7 +1,5 @@
 import * as THREE from 'three';
-import { buildViews, type ProjectInput, type ProjectView, type Stage as StageName } from '@viz/core';
-import { Demo } from './demo.ts';
-import { fetchGithubProjects } from './github.ts';
+import { buildViews, Demo, fetchGithubProjects, type ProjectInput, type ProjectView, type Stage as StageName } from '@viz/core';
 import { connectLive } from './live.ts';
 import { loadAssets } from './assets.ts';
 import { Rider } from './rider.ts';

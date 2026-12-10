@@ -1,4 +1,3 @@
-import { buildViews, DAY_MS, type ProjectInput, type ProjectView } from '@viz/core';
 
 const NAMES = [
   'laceup', 'trailhead', 'brain', 'otel-kotlin', 'recipe-bot', 'synth-lab', 'ledger', 'hexgrid', 'tiny-wiki', 'pocket-dj',
