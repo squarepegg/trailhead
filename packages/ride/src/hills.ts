@@ -4,12 +4,12 @@ import { fromPoints, type Heightfield } from './terrain.ts';
 /** How repo fields become ground. Every number here is a named mapping, not decoration. */
 export const HILL = {
   /** Width = minWidth + perSqrtDay * sqrt(days from firstSeen to lastTouched), capped. Old repos are wide and gentle. */
-  minWidth: 50,
+  minWidth: 60,
   perSqrtDay: 4,
   maxWidth: 110,
   /** Height = base + range * (1 - exp(-heat / heatScale)). Taller means more recent attention. */
-  base: 5,
-  range: 11,
+  base: 8,
+  range: 12,
   heatScale: 6,
   /** Metres the whole course falls per metre travelled: the energy that keeps the ride moving. Decoration, not data. */
   descent: 0.04,

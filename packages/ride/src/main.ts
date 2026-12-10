@@ -27,7 +27,14 @@ let seenLandings = 0;
 
 if (params.has('tune')) mountTune(TUNING);
 
+let pending: { course: Course; why: string } | null = null;
+
+/** Data arriving mid-run waits for the run to end, so it never resets the rider under the player. */
 function setCourse(c: Course, why: string): void {
+  if (phase === 'run') {
+    pending = { course: c, why };
+    return;
+  }
   course = c;
   status = why;
   sim = new Sim(course.ground);
@@ -44,13 +51,18 @@ async function load(): Promise<void> {
     setCourse(buildCourse(views), `live · github.com/${user}`);
   } catch {
     demo();
-    status = 'github unavailable, showing simulated repos';
+    if (!pending) status = 'github unavailable, showing simulated repos';
   }
 }
 
 function start(): void {
   if (phase === 'run') return;
   if (phase === 'over' && performance.now() - overAt < 500) return;
+  if (pending) {
+    course = pending.course;
+    status = pending.why;
+    pending = null;
+  }
   sim = new Sim(course.ground);
   seenLandings = 0;
   phase = 'run';
@@ -116,7 +128,7 @@ function frame(now: number): void {
   zoom += ((wantOverview ? 1 : 0) - zoom) * Math.min(1, dt * 5);
   rideCam = rideCamera(sim, W, H, rideCam);
   const cam = lerpCamera(rideCam, overviewCamera(course, W, H), zoom);
-  draw({ ctx, W, H, cam, zoom, course, sim, phase, best, status, hover, toast });
+  draw({ ctx, W, H, cam, zoom, course, sim, phase, holding, best, status, hover, toast });
   requestAnimationFrame(frame);
 }
 

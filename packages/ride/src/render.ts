@@ -48,6 +48,7 @@ export interface Frame {
   course: Course;
   sim: Sim;
   phase: Phase;
+  holding: boolean;
   best: number;
   status: string;
   /** Overview hover position in screen px, or null. */
@@ -134,7 +135,7 @@ function drawRider(f: Frame): void {
   ctx.save();
   ctx.translate(px(f, sim.x), py(f, sim.y));
   ctx.rotate(-sim.angle);
-  ctx.fillStyle = '#555';
+  ctx.fillStyle = f.holding ? '#c33' : '#555';
   ctx.beginPath();
   ctx.arc(0, -0.6 * k, 0.6 * k, 0, Math.PI * 2);
   ctx.fill();
