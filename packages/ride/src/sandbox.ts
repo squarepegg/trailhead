@@ -1,6 +1,7 @@
 import { rollers } from './chunks.ts';
 import type { Course } from './course.ts';
 import { Ground, PathBuilder } from './ground.ts';
+import { Plan } from './plan.ts';
 
 /**
  * The pump-track sandbox: nothing but rollers on a nearly flat slope, so coasting dies and pumping (plus pedalling) is the only way
@@ -33,5 +34,6 @@ export function buildSandbox(s = SANDBOX): Course {
   rollers(p, s.aRolls, s.aRoll, s.aAmp, 'rollers', s.slope);
   rollers(p, s.bRolls, s.bRoll, s.bAmp, 'rollers', s.slope);
   p.line(p.x + s.runOut, p.y + s.runOut * s.slope);
-  return { ground: new Ground(p.xs, p.ys, p.pits, p.decks), stretches: [], features: p.features, checkpoints: [0] };
+  const ground = new Ground(p.xs, p.ys, p.pits, p.decks);
+  return { ground, stretches: [], features: p.features, plan: new Plan(ground.length, p.features, 0), checkpoints: [0] };
 }

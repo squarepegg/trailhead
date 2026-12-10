@@ -41,7 +41,13 @@ importers:
       '@viz/core':
         specifier: workspace:*
         version: link:../core
+      three:
+        specifier: ^0.180.0
+        version: 0.180.0
     devDependencies:
+      '@types/three':
+        specifier: ^0.180.0
+        version: 0.180.0
       vite:
         specifier: ^7.0.0
         version: 7.3.8(@types/node@24.19.4)

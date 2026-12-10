@@ -5,7 +5,8 @@ import { Camera } from './camera.ts';
 import { buildCourse, type Course } from './course.ts';
 import { FEEL } from './feel.ts';
 import { Fx } from './fx.ts';
-import { draw, type View } from './render.ts';
+import { draw, drawOverlay, type View } from './render.ts';
+import type { Scene3D } from './render3d.ts';
 import { Run } from './run.ts';
 import { TRICK_LABEL, tricksFromKeys } from './tricks.ts';
 import { mountTune } from './tune.ts';
@@ -38,6 +39,22 @@ const toasts: View['toasts'] = [];
 const view: View = { ctx, W: 0, H: 0, run: null as unknown as Run, best, status, toasts, phase, camX: 0, camY: 0, scale: 30, shakeX: 0, shakeY: 0, time: 0, fx: null as unknown as Fx, hud: true, ghost: null };
 
 if (params.has('tune')) mountTune(TUNING, FEEL);
+
+/** The same run in the 2.5D renderer: `?view=3d`, or V in the game. three.js loads on first use so the 2D page stays light. */
+let want3d = false;
+let scene3d: Scene3D | null = null;
+let loading3d = false;
+function use3d(on: boolean): void {
+  want3d = on;
+  if (scene3d) scene3d.canvas.style.display = on ? '' : 'none';
+  if (!on || scene3d || loading3d) return;
+  loading3d = true;
+  void import('./render3d.ts').then((m) => {
+    scene3d = new m.Scene3D(document.body);
+    loading3d = false;
+  });
+}
+if (params.get('view') === '3d') use3d(true);
 
 /** A fresh run: camera, effects and event counters start from it. */
 function newRun(c: Course): Run {
@@ -107,7 +124,7 @@ function start(force = false): void {
   phase = 'run';
 }
 
-const GAME_KEYS = new Set(['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space', 'KeyW', 'KeyA', 'KeyS', 'KeyD', 'KeyR', 'KeyM', 'Enter', 'KeyZ', 'KeyX', 'KeyC']);
+const GAME_KEYS = new Set(['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space', 'KeyW', 'KeyA', 'KeyS', 'KeyD', 'KeyR', 'KeyM', 'KeyV', 'Enter', 'KeyZ', 'KeyX', 'KeyC']);
 addEventListener('keydown', (e) => {
   if ((e.target as Element).closest?.('#tune')) return;
   if (!GAME_KEYS.has(e.code)) return;
@@ -118,7 +135,8 @@ addEventListener('keydown', (e) => {
   if (e.code === 'KeyM') {
     sound.setMuted(!sound.muted);
     localStorage.setItem(MUTE_KEY, sound.muted ? '1' : '0');
-  } else if (e.code === 'KeyR') start(true);
+  } else if (e.code === 'KeyV') use3d(!want3d);
+  else if (e.code === 'KeyR') start(true);
   else if (e.code === 'ArrowUp' || e.code === 'KeyW' || e.code === 'Space' || e.code === 'Enter') start();
 });
 addEventListener('keyup', (e) => keys.delete(e.code));
@@ -193,12 +211,17 @@ function frame(now: number): void {
     view.best = best;
     view.status = status;
     view.phase = phase;
-    draw(view);
+    if (want3d && scene3d) {
+      if (scene3d.course !== run.course) scene3d.load(run.course);
+      scene3d.render(view);
+      drawOverlay(view);
+      scene3d.drawLabels(ctx);
+    } else draw(view);
   }
   requestAnimationFrame(frame);
 }
 
 // Read-only handle for headless checks.
-Object.assign(window, { __ride: { get run() { return run; } } });
+Object.assign(window, { __ride: { get run() { return run; }, get scene3d() { return scene3d; } } });
 void load();
 requestAnimationFrame(frame);

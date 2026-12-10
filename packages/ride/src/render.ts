@@ -82,7 +82,14 @@ export function draw(v: View): void {
   if (v.hud) drawHud(v);
 }
 
-const LABEL: Partial<Record<string, [string, string]>> = {
+/** HUD only, on a cleared canvas, for a renderer that draws the world itself (the 3D view). */
+export function drawOverlay(v: View): void {
+  v.ctx.clearRect(0, 0, v.W, v.H);
+  drawAirHint(v);
+  if (v.hud) drawHud(v);
+}
+
+export const LABEL: Partial<Record<string, [string, string]>> = {
   kicker: ['JUMP', '#e8a33d'],
   drop: ['DROP', '#7a4bd1'],
   bigdrop: ['BIG DROP', '#7a4bd1'],

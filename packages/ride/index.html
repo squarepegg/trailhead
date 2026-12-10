@@ -7,6 +7,8 @@
     <style>
       html, body { margin: 0; height: 100%; overflow: hidden; background: #cfd8dc; font: 14px system-ui, sans-serif; touch-action: none; user-select: none; }
       canvas { display: block; width: 100vw; height: 100vh; }
+      /* The 2.5D view puts its WebGL canvas behind this one, which then carries only the HUD. */
+      #c { position: relative; z-index: 1; }
       #tune { position: fixed; top: 8px; right: 8px; background: #fffc; padding: 8px; font-size: 12px; max-height: 95vh; overflow: auto; }
       #tune label { display: grid; grid-template-columns: 90px 120px 44px; gap: 4px; align-items: center; }
     </style>

@@ -8,6 +8,13 @@
     "typecheck": "tsc -p .",
     "test": "vitest run"
   },
-  "dependencies": { "@viz/core": "workspace:*" },
-  "devDependencies": { "vite": "^7.0.0", "vitest": "^3.2.0" }
+  "dependencies": {
+    "@viz/core": "workspace:*",
+    "three": "^0.180.0"
+  },
+  "devDependencies": {
+    "@types/three": "^0.180.0",
+    "vite": "^7.0.0",
+    "vitest": "^3.2.0"
+  }
 }

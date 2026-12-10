@@ -1,6 +1,7 @@
 import { DAY_MS, hash32, type ProjectView } from '@viz/core';
 import * as C from './chunks.ts';
 import { Ground, PathBuilder, type Feature } from './ground.ts';
+import { Plan } from './plan.ts';
 
 /** How repo fields become course. Every number here is a named mapping, not decoration. */
 export const MAP = {
@@ -60,6 +61,8 @@ export interface Course {
   ground: Ground;
   stretches: Stretch[];
   features: Feature[];
+  /** The route from above: where the profile runs on the mountain. Only a 3D renderer reads it; the sim is the profile. */
+  plan: Plan;
   /** Respawn points: the start of each stretch. */
   checkpoints: number[];
 }
@@ -115,7 +118,8 @@ export function buildCourse(views: readonly ProjectView[], now = Date.now()): Co
   // Finish run-out.
   p.line(p.x + 30, p.y + 30 * C.S0);
   checkpoints.pop();
-  return { ground: new Ground(p.xs, p.ys, p.pits, p.decks), stretches, features: p.features, checkpoints };
+  const ground = new Ground(p.xs, p.ys, p.pits, p.decks);
+  return { ground, stretches, features: p.features, plan: new Plan(ground.length, p.features, hash32(sorted.map((v) => v.path).join('|'))), checkpoints };
 }
 
 export function stretchAt(c: Course, x: number): Stretch | null {
