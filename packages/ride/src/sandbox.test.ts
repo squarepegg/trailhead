@@ -3,7 +3,6 @@ import { Bike, NO_INPUT, STEP, type Controls } from './bike.ts';
 import { Run } from './run.ts';
 import { buildSandbox, SANDBOX } from './sandbox.ts';
 import { extremumNear, Telemetry, timingCurve } from './telemetry.ts';
-import { S0 } from './chunks.ts';
 
 const course = buildSandbox();
 const A0 = SANDBOX.leadIn;
@@ -43,22 +42,30 @@ describe('the pump-track course', () => {
     expect(course.ground.length).toBeGreaterThan(SANDBOX.leadIn + 150);
   });
 
-  it('can be finished by rolling, so a first-time rider is never stuck', () => {
+  it('coasting does not stall but crawls: it takes at least 1.5x as long as pumping and pedalling', () => {
     const r = new Run(course, undefined, 2, SANDBOX.startSpeed);
-    for (let i = 0; i < 120 * 60 && !r.over && r.crashes === 0; i++) r.step(NO_INPUT);
+    let ticks = 0;
+    for (; ticks < 120 * 120 && !r.over && r.crashes === 0; ticks++) r.step(NO_INPUT);
+    expect(r.over).toBe(true);
+    expect(ticks / 120).toBeGreaterThan(1.5 * lap([4, 12]).time);
+  });
+
+  it('can be finished by pedalling alone, so a first-time rider is never stuck', () => {
+    const r = new Run(course, undefined, 2, SANDBOX.startSpeed);
+    for (let i = 0; i < 120 * 90 && !r.over && r.crashes === 0; i++) r.step({ ...NO_INPUT, pedal: true });
     expect(r.crashes).toBe(0);
     expect(r.over).toBe(true);
   });
 });
 
-/** Run a lap holding pump for `[from, to)` metres of each 14 m roller of section A, pedalling by hold. */
+/** Run a lap holding pump for `[from, to)` of each roller of section A (positions on a 14 m scale), pedalling by hold. */
 function lap(window: [number, number] | null, tel?: Telemetry): { time: number; run: Run } {
   const run = new Run(course, undefined, 2, SANDBOX.startSpeed);
   tel?.beginLap('hold', 0);
   let t = 0;
   while (!run.over && run.crashes === 0 && t < 120 * 90) {
     const b = run.bike;
-    const ph = (b.x - A0) % SANDBOX.aRoll;
+    const ph = (((b.x - A0) % SANDBOX.aRoll) / SANDBOX.aRoll) * 14;
     const c: Controls = { ...NO_INPUT, pedal: true, pump: window !== null && b.x >= A0 && b.x < A1 && ph >= window[0] && ph < window[1] };
     run.step(c);
     t++;
@@ -82,27 +89,28 @@ describe('timing is the skill', () => {
 describe('telemetry', () => {
   it('finds the nearest trough and crest relative to the baseline slope', () => {
     const g = course.ground;
-    // Section A rollers: crest 7 m and trough 14 m into each 14 m roller.
-    expect(extremumNear(g, A0 + 13, 'min', -8, 12, S0)).toBeCloseTo(1, 0);
-    expect(extremumNear(g, A0 + 6, 'max', -8, 12, S0)).toBeCloseTo(1, 0);
+    // Section A rollers: the crest is half way into each roller, the trough at its end.
+    const r = SANDBOX.aRoll;
+    expect(extremumNear(g, A0 + r - 1, 'min', -8, 12, SANDBOX.slope)).toBeCloseTo(1, 0);
+    expect(extremumNear(g, A0 + r / 2 - 1, 'max', -8, 12, SANDBOX.slope)).toBeCloseTo(1, 0);
   });
 
   it('records one pump cycle per press, with where the release fell relative to the trough', () => {
-    const good = new Telemetry();
+    const good = new Telemetry(SANDBOX.slope);
     lap([4, 12], good);
-    const bad = new Telemetry();
+    const bad = new Telemetry(SANDBOX.slope);
     lap([0, 3], bad);
     expect(good.cycles.length).toBeGreaterThan(4);
     for (const c of [...good.cycles, ...bad.cycles]) expect(Number.isFinite(c.gain)).toBe(true);
     // The good laps release shortly before the trough (it is ahead), the bad ones just after one (it is behind).
     const med = (t: Telemetry) => [...t.cycles].map((c) => c.release ?? 99).sort((a, b) => a - b)[Math.floor(t.cycles.length / 2)]!;
     expect(med(good)).toBeGreaterThan(0);
-    expect(med(good)).toBeLessThan(3.5);
+    expect(med(good)).toBeLessThan(3);
     expect(med(bad)).toBeLessThan(0);
   });
 
   it('counts strokes, pumps and presses per lap and reports the first input time', () => {
-    const tel = new Telemetry();
+    const tel = new Telemetry(SANDBOX.slope);
     const run = new Run(course, undefined, 2, SANDBOX.startSpeed);
     tel.beginLap('tap', 10);
     const script: Controls[] = [NO_INPUT, { ...NO_INPUT, stroke: 1 }, NO_INPUT, { ...NO_INPUT, pump: true }, { ...NO_INPUT, pump: true }, NO_INPUT, { ...NO_INPUT, stroke: 0.5 }];

@@ -16,26 +16,27 @@ function ride(bot: Bot, seconds: number): Run {
 
 describe('what skill is worth on a whole course', () => {
   const T = 200;
+  const finished = (r: Run) => r.over && !r.dead;
   const pedal = ride(pedalBot, T);
   const steady = ride(expertBot({ pumpTerrain: false, pop: false }), T);
   const pump = ride(expertBot({ pumpTerrain: true, pop: false }), T);
   const expert = ride(expertBot(), T);
 
   it('a rider who does nothing, or only pedals, does not get through the course', () => {
-    expect(ride(coastBot, T).over).toBe(false);
-    expect(pedal.over).toBe(false);
+    expect(finished(ride(coastBot, T))).toBe(false);
+    expect(finished(pedal)).toBe(false);
     expect(pedal.crashes).toBeGreaterThan(0);
   });
 
   it('a rider who only manages speed before jumps finishes without a crash, with a modest score', () => {
-    expect(steady.over).toBe(true);
+    expect(finished(steady)).toBe(true);
     expect(steady.crashes).toBe(0);
   });
 
   it('pumping the terrain adds score on top, and popping lips and hopping logs adds more', () => {
-    expect(pump.over).toBe(true);
+    expect(finished(pump)).toBe(true);
     expect(pump.score).toBeGreaterThan(steady.score * 1.15);
-    expect(expert.over).toBe(true);
+    expect(finished(expert)).toBe(true);
     expect(expert.crashes).toBe(0);
     expect(expert.score).toBeGreaterThan(pump.score * 1.2);
   });
@@ -46,6 +47,27 @@ describe('what skill is worth on a whole course', () => {
 });
 
 describe('run consequences', () => {
+  it('a crash costs a life and respawns; the third crash ends the run with no respawn', () => {
+    const r = new Run(course);
+    const crash = () => {
+      r.bike.crashed = true;
+      r.step(NO_INPUT);
+    };
+    crash();
+    expect(r.lives).toBe(2);
+    expect(r.over).toBe(false);
+    expect(r.bike.crashed).toBe(false);
+    crash();
+    expect(r.lives).toBe(1);
+    crash();
+    expect(r.lives).toBe(0);
+    expect(r.over).toBe(true);
+    expect(r.dead).toBe(true);
+    const x = r.bike.x;
+    r.step(NO_INPUT);
+    expect(r.bike.x).toBe(x);
+  });
+
   it('falling into a pit is a crash that respawns at a checkpoint', () => {
     const r = new Run(course);
     const pit = course.ground.pits[0]!;

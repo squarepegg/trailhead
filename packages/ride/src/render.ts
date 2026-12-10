@@ -23,6 +23,8 @@ export interface View {
   fx: Fx;
   /** False when the caller draws its own HUD (the sandbox). */
   hud: boolean;
+  /** A translucent comparison bike drawn behind the player (the sandbox's coasting ghost). */
+  ghost: Bike | null;
 }
 
 const sx = (v: View, x: number) => (x - v.camX) * v.scale + v.W * FEEL.anchorX;
@@ -67,6 +69,11 @@ export function draw(v: View): void {
   drawFeatures(v, left, right);
   for (const r of run.rivals) if (r.x > left && r.x < right) drawGhost(v, r.x, r.hue, r.name);
   drawParticles(v);
+  if (v.ghost) {
+    ctx.globalAlpha = 0.45;
+    drawBikeShape(v, v.ghost, '#2a6ad0', v.ghost.spinRear, 0, v.ghost.ext);
+    ctx.globalAlpha = 1;
+  }
   drawBike(v, run.bike);
   ctx.restore();
   drawSpeedLines(v);
@@ -367,7 +374,7 @@ function drawHud(v: View): void {
   ctx.fillText(String(run.score), 16, 32);
   ctx.font = '12px system-ui, sans-serif';
   ctx.fillText(`${b.speed.toFixed(0)} m/s · x${b.multiplier} combo · best ${v.best}`, 16, 50);
-  ctx.fillText(`${run.crashes} crashes · ${run.passes} passed · rank ${run.rank}/${run.rivals.length + 1}`, 16, 66);
+  ctx.fillText(`${'♥'.repeat(run.lives)}${'♡'.repeat(Math.max(0, 3 - run.lives))} · ${run.passes} passed · rank ${run.rank}/${run.rivals.length + 1}`, 16, 66);
   ctx.fillText(v.status, 16, H - 14);
 
   // Dashboard: every repo as a rider, sorted by position. Hot repos ride faster, so they start ahead.
@@ -428,9 +435,9 @@ function drawHud(v: View): void {
   ctx.fillStyle = '#222';
   if (v.phase === 'ready') {
     ctx.font = '600 20px system-ui, sans-serif';
-    ctx.fillText('Press ↑ / W / Space to start · R restarts · M sound', W / 2, H * 0.2);
+    ctx.fillText('Press Space or ↑ to start · 3 lives · R restarts · M sound', W / 2, H * 0.2);
     ctx.font = '13px system-ui, sans-serif';
-    ctx.fillText('↑ pedal · ↓ brake · Space: hold to load, let go to pump or hop · ← lean back · → lean forward · land on the slope for combos · flip for more', W / 2, H * 0.2 + 24);
+    ctx.fillText('pedalling is automatic · ↓ brake · Space: hold to load, let go to pump or hop · ← lean back · → lean forward · land on the slope for combos · flip for more', W / 2, H * 0.2 + 24);
   }
   if (v.phase === 'over') {
     const w = 360;
@@ -438,7 +445,7 @@ function drawHud(v: View): void {
     ctx.fillRect(W / 2 - w / 2, H * 0.14, w, 150);
     ctx.fillStyle = '#222';
     ctx.font = '600 18px system-ui, sans-serif';
-    ctx.fillText('Finished', W / 2, H * 0.14 + 28);
+    ctx.fillText(run.dead ? 'Game over' : 'Finished', W / 2, H * 0.14 + 28);
     ctx.font = '13px system-ui, sans-serif';
     ctx.fillText(`${run.score} points${run.score >= v.best ? ' · new best' : ` · best ${v.best}`}`, W / 2, H * 0.14 + 54);
     ctx.fillText(`${b.clean} clean · ${b.sketchy} sketchy · ${b.flips} flips · ${run.crashes} crashes`, W / 2, H * 0.14 + 76);

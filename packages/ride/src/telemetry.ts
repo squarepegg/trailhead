@@ -71,7 +71,8 @@ export class Telemetry {
   readonly laps: LapRecord[] = [];
   readonly cycles: PumpCycle[] = [];
   readonly ratings: Partial<Record<PedalMode, number>> = {};
-  #mode: PedalMode = 'hold';
+  readonly #baseSlope: number;
+  #mode: PedalMode = 'auto';
   #lapStart = 0;
   #speedSum = 0;
   #ticks = 0;
@@ -82,6 +83,11 @@ export class Telemetry {
   #prev: Controls | null = null;
   /** Pump cycles waiting for their settle time; a new press can start before the last one is read. */
   #open: Open[] = [];
+
+  /** `baseSlope`: the track's average slope, so crests and troughs are found relative to it. */
+  constructor(baseSlope = S0) {
+    this.#baseSlope = baseSlope;
+  }
 
   beginLap(mode: PedalMode, now: number): void {
     this.#mode = mode;
@@ -106,12 +112,12 @@ export class Telemetry {
     if (pumpDown || pedalDown || c.stroke > 0) this.#presses++;
     if (this.#firstInput === null && (c.pump || c.pedal || c.brake || c.stroke > 0 || c.lean !== 0)) this.#firstInput = now - this.#lapStart;
     if (pumpDown) {
-      this.#open.push({ holdStart: now, airborne: !b.grounded, y0: b.y, v0: b.speed, load: extremumNear(g, b.x, 'max'), releaseAt: null, release: null });
+      this.#open.push({ holdStart: now, airborne: !b.grounded, y0: b.y, v0: b.speed, load: extremumNear(g, b.x, 'max', -8, 12, this.#baseSlope), releaseAt: null, release: null });
     }
     const latest = this.#open[this.#open.length - 1];
     if (latest && latest.releaseAt === null && !c.pump) {
       latest.releaseAt = now;
-      latest.release = extremumNear(g, b.x, 'min');
+      latest.release = extremumNear(g, b.x, 'min', -8, 12, this.#baseSlope);
     }
     this.#open = this.#open.filter((o) => {
       if (o.releaseAt === null || now - o.holdStart < SETTLE) return true;
@@ -145,7 +151,7 @@ export class Telemetry {
   /** Per-mode lap statistics and the pump timing curve: mean gain by where the release fell relative to the trough. */
   summary(): Summary {
     const modes: Summary['modes'] = {};
-    for (const mode of ['hold', 'tap', 'cadence'] as const) {
+    for (const mode of ['auto', 'hold', 'tap', 'cadence'] as const) {
       const laps = this.laps.filter((l) => l.mode === mode);
       if (!laps.length) continue;
       const finished = laps.filter((l) => l.outcome === 'finish');

@@ -32,7 +32,7 @@ let seenImpact = 0;
 const camera = new Camera();
 const sound = new Sound(localStorage.getItem(MUTE_KEY) === '1');
 const toasts: View['toasts'] = [];
-const view: View = { ctx, W: 0, H: 0, run: null as unknown as Run, best, status, toasts, phase, camX: 0, camY: 0, scale: 30, shakeX: 0, shakeY: 0, time: 0, fx: null as unknown as Fx, hud: true };
+const view: View = { ctx, W: 0, H: 0, run: null as unknown as Run, best, status, toasts, phase, camX: 0, camY: 0, scale: 30, shakeX: 0, shakeY: 0, time: 0, fx: null as unknown as Fx, hud: true, ghost: null };
 
 if (params.has('tune')) mountTune(TUNING, FEEL);
 
@@ -74,7 +74,8 @@ function controls(): Controls {
   const left = keys.has('ArrowLeft') || keys.has('KeyA');
   const right = keys.has('ArrowRight') || keys.has('KeyD');
   return {
-    pedal: keys.has('ArrowUp') || keys.has('KeyW'),
+    // Pedalling is automatic: it was tiring busywork that competed with pumping.
+    pedal: true,
     pump: keys.has('Space'),
     brake: keys.has('ArrowDown') || keys.has('KeyS'),
     lean: left === right ? 0 : left ? -1 : 1,
@@ -150,7 +151,7 @@ function frame(now: number): void {
       }
       if (run.crashSeq !== seenCrash) {
         seenCrash = run.crashSeq;
-        toasts.push({ text: CRASH_TEXT[run.lastCrash ?? 'head'], age: 0, color: '#c33' });
+        toasts.push({ text: `${CRASH_TEXT[run.lastCrash ?? 'head']} · ${run.lives} ${run.lives === 1 ? 'life' : 'lives'} left`, age: 0, color: '#c33' });
         sound.crash();
         camera.kick(FEEL.shakeCrash);
       }

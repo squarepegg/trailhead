@@ -1,9 +1,10 @@
-/** How the rider pedals: hold a key, or alternate two keys (a stroke per press). */
-export type PedalMode = 'hold' | 'tap' | 'cadence';
+/** How the rider pedals: automatically, by holding a key, or by alternating two keys (a stroke per press). */
+export type PedalMode = 'auto' | 'hold' | 'tap' | 'cadence';
 
-export const PEDAL_MODES: readonly PedalMode[] = ['hold', 'tap', 'cadence'];
+export const PEDAL_MODES: readonly PedalMode[] = ['auto', 'hold', 'tap', 'cadence'];
 
 export const PEDAL_LABEL: Record<PedalMode, string> = {
+  auto: 'AUTO: pedalling is automatic, you only pump, brake and lean',
   hold: 'HOLD: hold ↑ to pedal',
   tap: 'TAP: alternate ← → (every alternation is a full stroke)',
   cadence: 'CADENCE: alternate ← → at a steady rhythm (mashing is worth less)',
@@ -36,7 +37,7 @@ export class Pedaler {
    * 0 for the same side twice, 1 for an alternation in tap mode, and the cadence curve in cadence mode.
    */
   press(side: 'L' | 'R', now: number, feel = PEDAL): number {
-    if (this.mode === 'hold') return 0;
+    if (this.mode === 'hold' || this.mode === 'auto') return 0;
     const first = this.#last === null;
     const gap = now - this.#lastAt;
     const alternated = first || this.#last !== side;

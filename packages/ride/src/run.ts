@@ -14,6 +14,8 @@ export const RUN = {
   /** Rolling slower than this (m/s) for this long (s) is a stall: you ran out of speed in a hole or on a face. */
   stallSpeed: 1,
   stallTime: 1.5,
+  /** Crashes you can take: each costs a life and a respawn, the last one ends the run. */
+  lives: 3,
 } as const;
 
 /** One ride over a course: the bike, the rivals, checkpoints and the score. Pure: no DOM, no clock. */
@@ -24,6 +26,8 @@ export class Run {
   crashes = 0;
   passes = 0;
   over = false;
+  /** Lives left. At 0 the run is over (game over) and the score is lost to the high score. */
+  lives: number = RUN.lives;
   /** Increments on every crash, so a renderer can react. */
   crashSeq = 0;
   /** What caused the latest crash. */
@@ -36,6 +40,11 @@ export class Run {
     this.bike = new Bike(course.ground, tuning, startX, startSpeed);
     this.rivals = makeRivals(course);
     for (const r of this.rivals) r.x += startX - 2;
+  }
+
+  /** The run ended by running out of lives, not by reaching the finish. */
+  get dead(): boolean {
+    return this.over && this.lives <= 0;
   }
 
   get score(): number {
@@ -65,7 +74,10 @@ export class Run {
       this.#stall = 0;
       this.crashes++;
       this.crashSeq++;
-      b.respawn(cps[this.#checkpoint]!, RUN.respawnSpeed);
+      this.lives--;
+      if (this.lives <= 0) this.over = true;
+      else b.respawn(cps[this.#checkpoint]!, RUN.respawnSpeed);
+      return;
     }
     if (b.x >= this.course.ground.length - 5) this.over = true;
   }

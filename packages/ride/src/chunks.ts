@@ -6,14 +6,14 @@ export const S0 = -0.12;
 export const DESIGN_SPEED = 14;
 const G = 9.81;
 
-/** Rolling bumps: `rolls` crest-and-trough pairs. */
-export function rollers(p: PathBuilder, rolls: number, roll = 14, amp = 0.9, kind: 'rollers' | 'whoops' | 'swell' = 'rollers'): void {
+/** Rolling bumps: `rolls` crest-and-trough pairs on an average downhill `slope` (default the course baseline). */
+export function rollers(p: PathBuilder, rolls: number, roll = 14, amp = 0.9, kind: 'rollers' | 'whoops' | 'swell' = 'rollers', slope = S0): void {
   const x0 = p.x;
   const y0 = p.y;
   const a = roll / 2;
-  const knots: [number, number, number][] = [[x0, y0, S0]];
+  const knots: [number, number, number][] = [[x0, y0, slope]];
   for (let i = 0; i < rolls; i++) {
-    knots.push([x0 + (2 * i + 1) * a, y0 + S0 * (2 * i + 1) * a + amp, S0], [x0 + (2 * i + 2) * a, y0 + S0 * (2 * i + 2) * a, S0]);
+    knots.push([x0 + (2 * i + 1) * a, y0 + slope * (2 * i + 1) * a + amp, slope], [x0 + (2 * i + 2) * a, y0 + slope * (2 * i + 2) * a, slope]);
   }
   p.spline(knots);
   p.features.push({ kind, x0, x1: p.x });
