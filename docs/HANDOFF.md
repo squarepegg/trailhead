@@ -37,6 +37,14 @@ Built to test whether the core loop is fun alone. Slope -0.03, 10 rollers of 12 
 5. Put `TRICK` and `PEDAL` numbers on `?tune`; trick sounds and juice; more tricks.
 6. Seen, not changed: a double or gap can crash a pedal-only rider repeatedly at the same spot (it dies in 3 lives), by design.
 
+### 2.5D view (2026-12-10)
+
+`?view=3d`, or V in the game, shows the same run in three.js (`render3d.ts`, loaded on demand, 497 kB chunk; the 2D page is unchanged). The sim is still the side profile and never reads the 3D scene, so both views play identically. The seam is `Course.plan` (`plan.ts`, pure, tested): `plan.at(x)` gives world X, Z and heading for profile distance x, so the profile winds down a hillside. Turns sit only in berm, swell, rollers, whoops and logs features (never in a jump) and alternate around the fall line; `hash32` of the repo paths seeds the jitter. `render3d.ts` builds the terrain by sweeping cross-sections along the plan (trail columns carry the sim heights exactly, so a gap is a slot; side terrain is a sidehill plus banking in turns), decks and posts, log cylinders, signs, billboards, instanced pines, rivals as translucent bikes, dust, a chase camera on the left (`?cam=back,side,up` to tune) that stays above the bank, and a low-poly rider with IK limbs posed for every trick. The 2D canvas stays on top as the HUD (`drawOverlay`). Headless WebKit: 60 fps at 1280x720; poses checked in screenshots (table, superman, no-hander, whip, barspin; can-can not seen). Not done: lip flags, bike/char models from `packages/web` (primitives only), sun and fog by time of day, camera collision beyond the bank clamp, mobile.
+
+### Direction agreed with the owner (2026-12-10)
+
+Runs, not one lap: each repo is its own fixed run down the mountain (like Whistler's trails), seeded by its path, with an archetype from its fields (flow, tech, send, woods, pump) that picks the feature mix; not random per play. New content (rock slab surface, rock roll, step-down, wallride as a wall-tagged surface that sticks above a speed and angle, A/B lines as `Deck`s over the ground, manuals) is added data-first as `Feature`s so both views draw it, and each feature offers one natural trick instead of a trick the player must discover. Order, with a play stop after each: 1 run per repo on the existing chunks, 2 surfaces and features, 3 feature-bound tricks, 4 forks, 5 polish the 2.5D view (it is a skin; do not fork the sim).
+
 ### Prompt for the next session
 
 ```text
