@@ -77,7 +77,7 @@ export function expertBot(skills: Skills = { pumpTerrain: true, pop: true }, bas
       else if (loading && r < -0.01 && r > -EXPERT.pushWithin && !flattening) loading = false;
       pump = loading;
     } else loading = false;
-    return { pedal: true, brake: brake && !pump, pump, lean: 0 };
+    return { pedal: true, brake: brake && !pump, pump, lean: 0, stroke: 0 };
   };
 }
 

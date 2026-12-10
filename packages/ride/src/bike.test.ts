@@ -31,7 +31,7 @@ describe('bike', () => {
       const b = new Bike(hill, undefined, 2, 12);
       let c: Controls = NO_INPUT;
       for (let i = 0; i < 120 * 20 && !b.crashed; i++) {
-        if (rnd() < 0.03) c = { pedal: rnd() < 0.5, brake: rnd() < 0.2, pump: rnd() < 0.2, lean: [-1, 0, 1][Math.floor(rnd() * 3)] as -1 | 0 | 1 };
+        if (rnd() < 0.03) c = { pedal: rnd() < 0.5, brake: rnd() < 0.2, pump: rnd() < 0.2, stroke: rnd() < 0.1 ? 1 : 0, lean: [-1, 0, 1][Math.floor(rnd() * 3)] as -1 | 0 | 1 };
         b.step(c);
         expect(b.y).toBeGreaterThan(hill.height(b.x));
       }

@@ -32,7 +32,7 @@ let seenImpact = 0;
 const camera = new Camera();
 const sound = new Sound(localStorage.getItem(MUTE_KEY) === '1');
 const toasts: View['toasts'] = [];
-const view: View = { ctx, W: 0, H: 0, run: null as unknown as Run, best, status, toasts, phase, camX: 0, camY: 0, scale: 30, shakeX: 0, shakeY: 0, time: 0, fx: null as unknown as Fx };
+const view: View = { ctx, W: 0, H: 0, run: null as unknown as Run, best, status, toasts, phase, camX: 0, camY: 0, scale: 30, shakeX: 0, shakeY: 0, time: 0, fx: null as unknown as Fx, hud: true };
 
 if (params.has('tune')) mountTune(TUNING, FEEL);
 
@@ -78,6 +78,7 @@ function controls(): Controls {
     pump: keys.has('Space'),
     brake: keys.has('ArrowDown') || keys.has('KeyS'),
     lean: left === right ? 0 : left ? -1 : 1,
+    stroke: 0,
   };
 }
 

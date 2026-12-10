@@ -35,6 +35,13 @@ export interface Tuning {
   pumpOut: number;
   /** A touchdown harder than this (m/s into the surface) is a crash: you land flat, case a gap, or hit a face. */
   bailImpact: number;
+  /**
+   * Pedal strokes (the tap modes): each stroke drives the rear wheel for `strokeTime` s at torque min(strokeTorque, strokePower / wheel
+   * speed), so a stroke is worth less the faster you already go, like a gear. Scaled by the stroke strength (0..1).
+   */
+  strokeTorque: number;
+  strokePower: number;
+  strokeTime: number;
   /** On the ground: lean torque (back/forward) and angular damping. */
   leanTorque: number;
   angularDamping: number;
@@ -71,6 +78,9 @@ export const TUNING: Tuning = {
   pumpIn: 1.5,
   pumpOut: 3.5,
   bailImpact: 12.5,
+  strokeTorque: 110,
+  strokePower: 700,
+  strokeTime: 0.3,
   leanTorque: 330,
   angularDamping: 56,
   airSpin: 8,
@@ -90,6 +100,8 @@ export interface Controls {
   brake: boolean;
   /** Pump: hold to load, release to push (also the bunny hop). */
   pump: boolean;
+  /** A pedal stroke this tick, strength 0..1 (0 = none). Held `pedal` and strokes are separate inputs. */
+  stroke: number;
   /** +1 leans forward (nose down, front flip), -1 leans back (nose up, back flip). */
   lean: -1 | 0 | 1;
 }
@@ -104,7 +116,7 @@ export interface Landing {
   points: number;
 }
 
-export const NO_INPUT: Controls = { pedal: false, brake: false, pump: false, lean: 0 };
+export const NO_INPUT: Controls = { pedal: false, brake: false, pump: false, lean: 0, stroke: 0 };
 
 const HEAD = { x: 0.1, y: 1.05, r: 0.22 };
 const FRAME = { x: 0, y: -0.15, r: 0.2 };
@@ -148,6 +160,8 @@ export class Bike {
   #extVel = 0;
   #pushTo: number | null = null;
   #wasHeld = false;
+  #strokeLeft = 0;
+  #strokeAmp = 0;
   #pending: { at: number; landing: Landing } | null = null;
   #wasAir = false;
   #approach = 0;
@@ -202,6 +216,7 @@ export class Bike {
     this.#extVel = 0;
     this.#pushTo = null;
     this.#wasHeld = false;
+    this.#strokeLeft = 0;
     this.combo = 0;
     this.#pending = null;
     this.airRot = 0;
@@ -212,9 +227,14 @@ export class Bike {
 
   step(c: Controls): void {
     this.#pump(c.pump);
+    if (c.stroke > 0) {
+      this.#strokeLeft = this.tuning.strokeTime;
+      this.#strokeAmp = Math.min(1, c.stroke);
+    }
     const dt = STEP / SUBSTEPS;
     for (let i = 0; i < SUBSTEPS; i++) this.#sub(c, dt);
     this.time += STEP;
+    this.#strokeLeft = Math.max(0, this.#strokeLeft - STEP);
     this.#grade();
   }
 
@@ -263,6 +283,7 @@ export class Bike {
       const py = this.y + ry;
       const spin = wh.rear ? this.spinRear : this.spinFront;
       let drive = wh.rear && c.pedal ? t.pedalTorque * Math.max(0, 1 - spin / (t.pedalSpeed / t.wheelRadius)) : 0;
+      if (wh.rear && this.#strokeLeft > 0) drive += this.#strokeAmp * Math.min(t.strokeTorque, t.strokePower / Math.max(Math.abs(spin), 4));
       if (c.brake) drive -= Math.sign(spin) * Math.min(t.brakeTorque, Math.abs(spin) * t.wheelInertia * 60);
       let reaction = 0;
       const hit = this.ground.nearest(px, py, t.wheelRadius);

@@ -21,6 +21,8 @@ export interface View {
   shakeY: number;
   time: number;
   fx: Fx;
+  /** False when the caller draws its own HUD (the sandbox). */
+  hud: boolean;
 }
 
 const sx = (v: View, x: number) => (x - v.camX) * v.scale + v.W * FEEL.anchorX;
@@ -68,7 +70,7 @@ export function draw(v: View): void {
   drawBike(v, run.bike);
   ctx.restore();
   drawSpeedLines(v);
-  drawHud(v);
+  if (v.hud) drawHud(v);
 }
 
 const LABEL: Partial<Record<string, [string, string]>> = {

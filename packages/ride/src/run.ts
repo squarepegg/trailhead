@@ -31,9 +31,9 @@ export class Run {
   #stall = 0;
   #checkpoint = 0;
 
-  constructor(course: Course, tuning: Tuning = TUNING, startX = 2) {
+  constructor(course: Course, tuning: Tuning = TUNING, startX = 2, startSpeed = 12) {
     this.course = course;
-    this.bike = new Bike(course.ground, tuning, startX, 12);
+    this.bike = new Bike(course.ground, tuning, startX, startSpeed);
     this.rivals = makeRivals(course);
     for (const r of this.rivals) r.x += startX - 2;
   }
