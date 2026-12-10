@@ -1,5 +1,5 @@
 import { DAY_MS, hash32, type ProjectView } from '@viz/core';
-import { fromPoints, withBumps, type Bump, type Heightfield } from './terrain.ts';
+import { drop, fromPoints, kicker, withProfiles, type Heightfield, type Profile } from './terrain.ts';
 
 /** How repo fields become ground. Every number here is a named mapping, not decoration. */
 export const HILL = {
@@ -15,10 +15,14 @@ export const HILL = {
   descent: 0.06,
   /** Kickers on a hill = 1 + floor(log2(1 + events)), capped; fewer if the hill is too narrow to fit them. More activity, more ramps. */
   maxKickers: 4,
-  kickerWidth: 18,
-  kickerMin: 2.5,
+  /** Metres one kicker occupies (rise + fall in terrain.ts). */
+  kickerSpan: 17,
+  kickerSlot: 20,
+  dropMinWidth: 95,
+  dropDepth: 4,
+  kickerMin: 3,
   /** Gentle (low) hills get taller kickers, up to this much extra, so a mellow hill is a playground and never a harder one. */
-  kickerBonus: 2,
+  kickerBonus: 2.5,
   /** Bugs are decoration: 0 to maxBugs per hill from a hash of the repo path, on the climb side. Not repo data. */
   maxBugs: 2,
   /** The run-in before the first hill. */
@@ -39,6 +43,8 @@ export interface Course {
   hills: Hill[];
   /** Ascending x of every bug. Decoration. */
   bugs: number[];
+  /** Every kicker and drop, ascending x, for drawing. */
+  features: Profile[];
 }
 
 export function hillWidth(v: ProjectView): number {
@@ -46,20 +52,28 @@ export function hillWidth(v: ProjectView): number {
   return Math.min(HILL.maxWidth, HILL.minWidth + HILL.perSqrtDay * Math.sqrt(days));
 }
 
-/** Kickers for one hill, on its downslope half, evenly slotted so they never overlap or touch the valley points. */
-export function kickersFor(h: Hill): Bump[] {
+/** True for roughly half the hills, by repo path: those get a drop and no bugs. */
+const hasDrop = (h: Hill): boolean => (hash32(h.view.path) & 1) === 1 && h.x1 - h.x0 >= HILL.dropMinWidth;
+
+/**
+ * Features of one hill. Kickers sit on the downslope half, evenly slotted so they never overlap or touch the valley points.
+ * A drop (decoration on some hills) sits on the climb side.
+ */
+export function featuresFor(h: Hill): Profile[] {
   const w = h.x1 - h.x0;
   const wanted = Math.min(HILL.maxKickers, 1 + Math.floor(Math.log2(1 + h.view.events)));
-  const n = Math.max(1, Math.min(wanted, Math.floor((0.45 * w) / (HILL.kickerWidth * 0.9))));
+  const n = Math.max(1, Math.min(wanted, Math.floor((0.45 * w) / HILL.kickerSlot)));
   const slot = (0.45 * w) / n;
-  const width = Math.min(HILL.kickerWidth, slot * 0.9);
-  const gentle = 1 - (h.peak - HILL.base) / HILL.range;
-  const height = HILL.kickerMin + HILL.kickerBonus * Math.max(0, Math.min(1, gentle));
-  return Array.from({ length: n }, (_, i) => ({ x: h.x0 + 0.5 * w + slot * i + (slot - width) / 2, width, height }));
+  const gentle = Math.max(0, Math.min(1, 1 - (h.peak - HILL.base) / HILL.range));
+  const height = HILL.kickerMin + HILL.kickerBonus * gentle;
+  const out: Profile[] = Array.from({ length: n }, (_, i) => kicker(h.x0 + 0.5 * w + slot * i + (slot - HILL.kickerSpan) / 2, height));
+  if (hasDrop(h)) out.push(drop(h.x0 + 0.1 * w, HILL.dropDepth));
+  return out;
 }
 
-/** Decoration bugs on the climb side, deterministic per repo. */
+/** Decoration bugs on the climb side, deterministic per repo; none where a drop is. */
 export function bugsFor(h: Hill): number[] {
+  if (hasDrop(h)) return [];
   const w = h.x1 - h.x0;
   const hash = hash32(h.view.path);
   const n = hash % (HILL.maxBugs + 1);
@@ -86,7 +100,8 @@ export function buildCourse(views: readonly ProjectView[]): Course {
     x += w;
   }
   const base = fromPoints(points);
-  return { ground: withBumps(base, hills.flatMap(kickersFor)), hills, bugs: hills.flatMap(bugsFor) };
+  const features = hills.flatMap(featuresFor);
+  return { ground: withProfiles(base, features), hills, bugs: hills.flatMap(bugsFor), features };
 }
 
 /** The hill under x, or null on the run-in. */

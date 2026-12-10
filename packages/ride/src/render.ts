@@ -1,4 +1,5 @@
 import { DAY_MS } from '@viz/core';
+import { profileEnd } from './terrain.ts';
 import { hillAt, riddenHills, type Course, type Hill } from './hills.ts';
 import type { Sim } from './sim.ts';
 
@@ -117,9 +118,50 @@ export function draw(f: Frame): void {
     ctx.restore();
   }
 
+  drawFeatures(f, left, right);
   drawBugs(f, left, right);
   drawRider(f);
   drawHud(f, hovered);
+}
+
+/** Kickers and drops: a dirt-coloured surface strip, plus a post at the lip or edge so they read against the hills. */
+function drawFeatures(f: Frame, left: number, right: number): void {
+  const { ctx, course } = f;
+  const k = f.cam.sx;
+  for (const p of course.features) {
+    const end = profileEnd(p);
+    if (end < left || p.x > right) continue;
+    const kick = p.kind === 'kicker';
+    ctx.strokeStyle = kick ? '#8a5a2b' : '#4a3a5a';
+    ctx.lineWidth = Math.max(2, (f.zoom > 0.5 ? 0.6 : 0.5) * k);
+    ctx.beginPath();
+    const n = Math.max(2, Math.ceil(((end - p.x) * k) / 3));
+    for (let i = 0; i <= n; i++) {
+      const x = p.x + ((end - p.x) * i) / n;
+      const sx = px(f, x);
+      const sy = py(f, course.ground.height(x));
+      if (i) ctx.lineTo(sx, sy);
+      else ctx.moveTo(sx, sy);
+    }
+    ctx.stroke();
+    // Post: flag on a kicker's lip, striped post at a drop's edge.
+    const ex = p.x + p.edge;
+    const bx = px(f, ex);
+    const by = py(f, course.ground.height(ex));
+    const h = f.zoom > 0.5 ? 14 : 2.6 * k;
+    ctx.strokeStyle = '#222';
+    ctx.lineWidth = Math.max(1, 0.12 * k);
+    ctx.beginPath();
+    ctx.moveTo(bx, by);
+    ctx.lineTo(bx, by - h);
+    ctx.stroke();
+    ctx.fillStyle = kick ? '#e8a33d' : '#d33';
+    ctx.beginPath();
+    ctx.moveTo(bx, by - h);
+    ctx.lineTo(bx + h * 0.5, by - h * 0.8);
+    ctx.lineTo(bx, by - h * 0.6);
+    ctx.fill();
+  }
 }
 
 /** Bugs are decoration (see HILL.maxBugs): a body, six legs, flattened once hit. */

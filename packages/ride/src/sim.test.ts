@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { STEP, Sim, TUNING, type Tuning } from './sim.ts';
-import { fakeTerrain, fromPoints, withBumps, type Heightfield } from './terrain.ts';
+import { fakeTerrain, fromPoints, withProfiles, kicker, drop, type Heightfield } from './terrain.ts';
 
 const flat: Heightfield = { length: 1000, height: () => 0, slope: () => 0, curve: () => 0 };
 const descent: Heightfield = { length: 1000, height: (x) => 100 - 0.3 * x, slope: () => -0.3, curve: () => 0 };
@@ -125,17 +125,25 @@ describe('sim', () => {
     expect(s.over).toBe(true);
   });
 
-  it('a kicker launches a fast rider with no input', () => {
-    const g = withBumps(flat, [{ x: 100, width: 18, height: 3 }]);
-    const s = new Sim(g);
-    s.speed = 25;
-    let flew = false;
-    for (let i = 0; i < 120 * 10 && !s.over; i++) {
-      s.step(false);
-      if (!s.grounded) flew = true;
-    }
-    expect(flew).toBe(true);
-    expect(s.landings).toBeGreaterThan(0);
+  it('a kicker throws a rider upward; a drop edge throws them off the ground', () => {
+    const peak = (g: Heightfield) => {
+      const s = new Sim(g);
+      s.speed = 25;
+      let flew = false;
+      let top = -Infinity;
+      for (let i = 0; i < 120 * 10 && !s.over; i++) {
+        s.step(false);
+        if (!s.grounded) { flew = true; top = Math.max(top, s.y); }
+      }
+      return { flew, top, landed: s.landings };
+    };
+    const k = peak(withProfiles(flat, [kicker(100, 4)]));
+    expect(k.flew).toBe(true);
+    expect(k.top).toBeGreaterThan(4 + 0.5);
+    expect(k.landed).toBeGreaterThan(0);
+    const d = peak(withProfiles(flat, [drop(100, 4)]));
+    expect(d.flew).toBe(true);
+    expect(d.landed).toBeGreaterThan(0);
   });
 
   it('hitting a bug on the ground costs speed; jumping it scores', () => {

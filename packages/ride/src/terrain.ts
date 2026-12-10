@@ -43,29 +43,55 @@ export function fromPoints(points: readonly (readonly [number, number])[]): Heig
   };
 }
 
-/** A kicker: a smooth bump of `height` metres over `width` metres starting at `x`, zero height and slope at both ends. */
-export interface Bump {
+/** A knot of a profile: offset from the profile start, height added to the ground there, and the slope added there. */
+export type Knot = readonly [dx: number, dy: number, slope: number];
+
+/** A local shape added to the ground: a cubic Hermite spline through `knots` (first at dx 0, first and last add nothing). */
+export interface Profile {
+  /** What it is, so the renderer can draw it distinctly. */
+  kind: 'kicker' | 'drop';
   x: number;
-  width: number;
-  height: number;
+  knots: readonly Knot[];
+  /** Where the launch happens (kicker lip) or the edge is (drop), metres from `x`. */
+  edge: number;
 }
 
-/** `base` plus non-overlapping bumps (any order). Extra features reuse the same analytic interface, so the sim needs no special case. */
-export function withBumps(base: Heightfield, bumps: readonly Bump[]): Heightfield {
-  const sorted = [...bumps].sort((a, b) => a.x - b.x);
+export const profileEnd = (p: Profile): number => p.x + p.knots[p.knots.length - 1]![0];
+
+/** A ramp: eases up over `rise` metres to `height` with an upward slope at the lip, then falls away over `fall` metres. */
+export function kicker(x: number, height: number, rise = 12, fall = 5, lipSlope = 0.9): Profile {
+  return { kind: 'kicker', x, edge: rise, knots: [[0, 0, 0], [rise, height, lipSlope], [rise + fall, 0, 0]] };
+}
+
+/** A drop: flat to an edge, a steep face down `depth` metres in `face` metres, then a long gentle run-out back to the ground. */
+export function drop(x: number, depth: number, face = 6, runout = 28): Profile {
+  return { kind: 'drop', x, edge: 0, knots: [[0, 0, 0], [face, -depth, 0], [face + runout, 0, 0]] };
+}
+
+/** `base` plus non-overlapping profiles (any order). Derivatives stay analytic, so the sim needs no special case. */
+export function withProfiles(base: Heightfield, profiles: readonly Profile[]): Heightfield {
+  const sorted = [...profiles].sort((a, b) => a.x - b.x);
   for (let i = 1; i < sorted.length; i++) {
-    if (sorted[i]!.x < sorted[i - 1]!.x + sorted[i - 1]!.width) throw new Error('bumps overlap');
+    if (sorted[i]!.x < profileEnd(sorted[i - 1]!)) throw new Error('profiles overlap');
   }
-  /** The bump covering x and its phase 2*pi*t, or null. */
+  /** The profile piece under x as Hermite terms, or null. */
   const find = (x: number) => {
     let lo = 0;
     let hi = sorted.length - 1;
     while (lo <= hi) {
       const mid = (lo + hi) >> 1;
-      const b = sorted[mid]!;
-      if (x < b.x) hi = mid - 1;
-      else if (x >= b.x + b.width) lo = mid + 1;
-      else return { b, a: (2 * Math.PI * (x - b.x)) / b.width };
+      const p = sorted[mid]!;
+      if (x < p.x) hi = mid - 1;
+      else if (x >= profileEnd(p)) lo = mid + 1;
+      else {
+        const dx = x - p.x;
+        let k = 0;
+        while (p.knots[k + 1]![0] <= dx) k++;
+        const [xa, ya, ma] = p.knots[k]!;
+        const [xb, yb, mb] = p.knots[k + 1]!;
+        const w = xb - xa;
+        return { t: (dx - xa) / w, w, ya, yb, ma, mb };
+      }
     }
     return null;
   };
@@ -73,15 +99,24 @@ export function withBumps(base: Heightfield, bumps: readonly Bump[]): Heightfiel
     length: base.length,
     height(x) {
       const f = find(x);
-      return base.height(x) + (f ? (f.b.height * (1 - Math.cos(f.a))) / 2 : 0);
+      if (!f) return base.height(x);
+      const { t, w } = f;
+      const t2 = t * t;
+      const t3 = t2 * t;
+      return base.height(x) + (2 * t3 - 3 * t2 + 1) * f.ya + (t3 - 2 * t2 + t) * w * f.ma + (-2 * t3 + 3 * t2) * f.yb + (t3 - t2) * w * f.mb;
     },
     slope(x) {
       const f = find(x);
-      return base.slope(x) + (f ? (f.b.height * Math.PI * Math.sin(f.a)) / f.b.width : 0);
+      if (!f) return base.slope(x);
+      const { t, w } = f;
+      const t2 = t * t;
+      return base.slope(x) + ((6 * t2 - 6 * t) * (f.ya - f.yb)) / w + (3 * t2 - 4 * t + 1) * f.ma + (3 * t2 - 2 * t) * f.mb;
     },
     curve(x) {
       const f = find(x);
-      return base.curve(x) + (f ? (f.b.height * 2 * Math.PI * Math.PI * Math.cos(f.a)) / (f.b.width * f.b.width) : 0);
+      if (!f) return base.curve(x);
+      const { t, w } = f;
+      return base.curve(x) + ((12 * t - 6) * (f.ya - f.yb)) / (w * w) + ((6 * t - 4) * f.ma + (6 * t - 2) * f.mb) / w;
     },
   };
 }

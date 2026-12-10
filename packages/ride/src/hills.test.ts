@@ -1,6 +1,7 @@
+import { profileEnd } from './terrain.ts';
 import { DAY_MS, type ProjectView } from '@viz/core';
 import { describe, expect, it } from 'vitest';
-import { bugsFor, buildCourse, HILL, kickersFor, hillAt, hillHeight, hillWidth, riddenHills } from './hills.ts';
+import { bugsFor, buildCourse, HILL, featuresFor, hillAt, hillHeight, hillWidth, riddenHills } from './hills.ts';
 
 const now = 1_800_000_000_000;
 const view = (name: string, ageDays: number, idleDays: number, heat: number): ProjectView => ({
@@ -42,11 +43,11 @@ describe('hills', () => {
   it('more events means more kickers, capped, and they never overlap or reach the valley', () => {
     const counts = [0, 3, 15, 500].map((events) => {
       const { hills } = buildCourse([{ ...view('a', 200, 0, 5), events }]);
-      const ks = kickersFor(hills[0]!);
+      const ks = featuresFor(hills[0]!).filter((p) => p.kind === 'kicker');
       for (let i = 0; i < ks.length; i++) {
         expect(ks[i]!.x).toBeGreaterThan((hills[0]!.x0 + hills[0]!.x1) / 2);
-        expect(ks[i]!.x + ks[i]!.width).toBeLessThanOrEqual(hills[0]!.x1);
-        if (i) expect(ks[i]!.x).toBeGreaterThanOrEqual(ks[i - 1]!.x + ks[i - 1]!.width);
+        expect(profileEnd(ks[i]!)).toBeLessThanOrEqual(hills[0]!.x1);
+        if (i) expect(ks[i]!.x).toBeGreaterThanOrEqual(profileEnd(ks[i - 1]!));
       }
       return ks.length;
     });
@@ -57,7 +58,7 @@ describe('hills', () => {
   });
 
   it('gentle hills get taller kickers than steep ones', () => {
-    const kick = (heat: number) => kickersFor(buildCourse([view('a', 100, 0, heat)]).hills[0]!)[0]!.height;
+    const kick = (heat: number) => featuresFor(buildCourse([view('a', 100, 0, heat)]).hills[0]!).find((p) => p.kind === 'kicker')!.knots[1]![1];
     expect(kick(0)).toBeGreaterThan(kick(40));
   });
 

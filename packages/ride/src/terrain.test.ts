@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { fakeTerrain, fromPoints, withBumps, type Heightfield } from './terrain.ts';
+import { fakeTerrain, fromPoints, withProfiles, kicker, drop, type Heightfield } from './terrain.ts';
 
 function check(g: Heightfield, from: number, to: number): void {
   const e = 1e-4;
@@ -15,14 +15,18 @@ describe('terrain', () => {
     check(fromPoints([[0, 14], [40, 0], [90, 12], [140, 0], [300, 5], [440, 0]]), 1, 430);
   });
 
-  it('bumps keep analytic derivatives and leave the ground untouched outside them', () => {
+  it('profiles keep analytic derivatives, are continuous, and add nothing outside themselves', () => {
     const base = fromPoints([[0, 10], [100, 0], [300, 0]]);
-    const g = withBumps(base, [{ x: 150, width: 18, height: 3 }, { x: 40, width: 12, height: 2 }]);
+    const k = kicker(150, 4);
+    const d = drop(220, 4);
+    const g = withProfiles(base, [d, k, kicker(40, 2)]);
     check(g, 1, 290);
-    expect(g.height(159)).toBeCloseTo(base.height(159) + 3);
     expect(g.height(149)).toBe(base.height(149));
-    expect(g.height(168)).toBe(base.height(168));
-    expect(() => withBumps(base, [{ x: 0, width: 10, height: 1 }, { x: 5, width: 10, height: 1 }])).toThrow();
+    expect(g.height(167)).toBe(base.height(167));
+    expect(g.height(150 + 12)).toBeCloseTo(base.height(162) + 4);
+    expect(g.height(220 + 6)).toBeCloseTo(base.height(226) - 4);
+    expect(g.slope(150 + 12)).toBeCloseTo(0.9);
+    expect(() => withProfiles(base, [kicker(0, 1), kicker(5, 1)])).toThrow();
   });
 
   it('control points are hit exactly with zero slope', () => {

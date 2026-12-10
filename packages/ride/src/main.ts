@@ -11,7 +11,7 @@ const BEST_KEY = 'trailhead.ride.best';
 const canvas = document.querySelector<HTMLCanvasElement>('#c')!;
 const ctx = canvas.getContext('2d')!;
 
-let course: Course = { ground: fakeTerrain(), hills: [], bugs: [] };
+let course: Course = { ground: fakeTerrain(), hills: [], bugs: [], features: [] };
 let status = '';
 let sim = new Sim(course.ground, TUNING, course.bugs);
 let phase: Phase = 'ready';
@@ -42,7 +42,7 @@ function setCourse(c: Course, why: string): void {
 }
 
 async function load(): Promise<void> {
-  if (params.has('fake')) return setCourse({ ground: fakeTerrain(), hills: [], bugs: [] }, 'fake terrain (R0 toy)');
+  if (params.has('fake')) return setCourse({ ground: fakeTerrain(), hills: [], bugs: [], features: [] }, 'fake terrain (R0 toy)');
   const demo = () => setCourse(buildCourse(new Demo().snapshot()), 'simulated repos');
   if (params.has('demo')) return demo();
   const user = params.get('user') ?? 'squarepegg';
