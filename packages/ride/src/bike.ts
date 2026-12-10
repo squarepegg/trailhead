@@ -24,6 +24,9 @@ export interface Tuning {
   brakeTorque: number;
   /** Quadratic air drag, N per (m/s)^2. */
   airDrag: number;
+  /** Speed of a bunny hop away from the surface (m/s), and seconds before the next hop. */
+  hopSpeed: number;
+  hopCooldown: number;
   /** On the ground: lean torque (back/forward) and angular damping. */
   leanTorque: number;
   angularDamping: number;
@@ -55,13 +58,15 @@ export const TUNING: Tuning = {
   pedalSpeed: 12,
   brakeTorque: 120,
   airDrag: 0.25,
+  hopSpeed: 3.4,
+  hopCooldown: 0.5,
   leanTorque: 330,
   angularDamping: 56,
   airSpin: 8,
   airRate: 250,
   landingAssist: 1,
   cleanAngle: 0.6,
-  minAir: 0.3,
+  minAir: 0.6,
 };
 
 export const STEP = 1 / 120;
@@ -72,6 +77,8 @@ export const wrap = (a: number): number => a - TAU * Math.round(a / TAU);
 export interface Controls {
   pedal: boolean;
   brake: boolean;
+  /** Bunny hop: pops off the surface on the press, if a wheel is down. */
+  hop: boolean;
   /** +1 leans forward (nose down, front flip), -1 leans back (nose up, back flip). */
   lean: -1 | 0 | 1;
 }
@@ -86,7 +93,7 @@ export interface Landing {
   points: number;
 }
 
-export const NO_INPUT: Controls = { pedal: false, brake: false, lean: 0 };
+export const NO_INPUT: Controls = { pedal: false, brake: false, hop: false, lean: 0 };
 
 const HEAD = { x: 0.1, y: 1.05, r: 0.22 };
 const FRAME = { x: 0, y: -0.15, r: 0.2 };
@@ -120,6 +127,8 @@ export class Bike {
   combo = 0;
   points = 0;
   totalAir = 0;
+  #hopHeld = false;
+  #hopAt = -Infinity;
   #pending: { at: number; landing: Landing } | null = null;
   #wasAir = false;
 
@@ -172,6 +181,14 @@ export class Bike {
   }
 
   step(c: Controls): void {
+    if (c.hop && !this.#hopHeld && this.grounded && this.time - this.#hopAt >= this.tuning.hopCooldown) {
+      const k = this.ground.slope(this.x);
+      const n = Math.hypot(1, k);
+      this.vx += (-k / n) * this.tuning.hopSpeed;
+      this.vy += (1 / n) * this.tuning.hopSpeed;
+      this.#hopAt = this.time;
+    }
+    this.#hopHeld = c.hop;
     const dt = STEP / SUBSTEPS;
     for (let i = 0; i < SUBSTEPS; i++) this.#sub(c, dt);
     this.time += STEP;
@@ -307,7 +324,7 @@ export class Bike {
       const l = p.landing;
       this.totalAir += l.airTime;
       if (l.clean) {
-        l.points = Math.round((50 + l.flips * 150 + l.airTime * 20) * this.multiplier);
+        l.points = Math.round((20 + l.flips * 150 + l.airTime * 40) * this.multiplier);
         this.points += l.points;
         this.combo++;
         this.clean++;

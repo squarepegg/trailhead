@@ -46,7 +46,7 @@ export function stepRivals(course: Course, rivals: Rival[], dt: number): void {
   const g = course.ground;
   for (const r of rivals) {
     const slope = g.slope(r.x);
-    const target = r.pace * Math.min(1.6, Math.max(0.6, 1 - RIVAL.slopeGain * (slope - -0.1) * 0.25));
+    const target = r.pace * Math.min(1.6, Math.max(0.6, 1 - RIVAL.slopeGain * (slope - -0.12) * 0.25));
     r.speed += (target - r.speed) * Math.min(1, dt * 2);
     r.x = Math.min(g.length, r.x + r.speed * dt);
   }

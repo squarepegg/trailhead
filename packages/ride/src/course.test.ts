@@ -20,7 +20,7 @@ describe('repos to course', () => {
   });
 
   it('more events means more jumps, capped; more age span means more rollers', () => {
-    const ks = [0, 3, 15, 500].map((e) => kickersFor(view('a', 10, 0, 1, e)));
+    const ks = [0, 3, 15, 5000].map((e) => kickersFor(view('a', 10, 0, 1, e)));
     expect(ks).toEqual([...ks].sort((a, b) => a - b));
     expect(ks[0]).toBe(1);
     expect(ks[3]).toBe(MAP.maxKickers);
@@ -36,7 +36,9 @@ describe('repos to course', () => {
     expect(c.features.some((x) => x.kind === 'gap' && x.x0 >= f!.x0 && x.x1 <= f!.x1)).toBe(true);
     expect(d!.dormant).toBe(true);
     expect(d!.kickers).toBe(1);
-    expect(d!.extra).toBeNull();
+    expect(d!.extras).toEqual([]);
+    expect(d!.rating).toBe('green');
+    expect(f!.rating).toBe('black');
     expect(c.features.some((x) => x.kind === 'gap' && x.x0 >= d!.x0 && x.x1 <= d!.x1)).toBe(false);
   });
 

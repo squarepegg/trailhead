@@ -1,13 +1,13 @@
 import { PathBuilder } from './ground.ts';
 
 /** Baseline slope between features: a steady 5.7 degrees down, so riders carry speed through the whole course. */
-export const S0 = -0.1;
+export const S0 = -0.12;
 /** The speed (m/s) at a lip that jumps are drawn for. Landings stay clean from about 0.75x to 1.4x of it. */
 export const DESIGN_SPEED = 14;
 const G = 9.81;
 
 /** Rolling bumps: `rolls` crest-and-trough pairs. */
-export function rollers(p: PathBuilder, rolls: number, roll = 16, amp = 0.9): void {
+export function rollers(p: PathBuilder, rolls: number, roll = 14, amp = 0.9, kind: 'rollers' | 'whoops' | 'swell' = 'rollers'): void {
   const x0 = p.x;
   const y0 = p.y;
   const a = roll / 2;
@@ -16,7 +16,7 @@ export function rollers(p: PathBuilder, rolls: number, roll = 16, amp = 0.9): vo
     knots.push([x0 + (2 * i + 1) * a, y0 + S0 * (2 * i + 1) * a + amp, S0], [x0 + (2 * i + 2) * a, y0 + S0 * (2 * i + 2) * a, S0]);
   }
   p.spline(knots);
-  p.features.push({ kind: 'rollers', x0, x1: p.x });
+  p.features.push({ kind, x0, x1: p.x });
 }
 
 export interface JumpOptions {
@@ -35,6 +35,12 @@ export interface JumpOptions {
   clear?: number;
   /** Speed at the lip the flight arc is drawn for (default DESIGN_SPEED). */
   speed?: number;
+  /** Metres of flat edge before the arc starts, when there is no ramp (default 5). 0 for a deck end. */
+  edge?: number;
+  /** The lip sits this far above the ground the run came in on (a deck end or a ledge). The landing follows the arc down to it, so the drop is the landing. */
+  lipRise?: number;
+  /** Slope the run enters on (default the baseline). */
+  startSlope?: number;
 }
 
 /**
@@ -42,14 +48,16 @@ export interface JumpOptions {
  * metres under it, then continues on the arc's tangent. Any rider within a range of speeds lands on a slope that is
  * nearly parallel to their flight, so landings are clean by construction. A pit swaps the arc for a hole and a wall.
  */
-export function jump(p: PathBuilder, o: JumpOptions, kind: 'kicker' | 'drop' | 'gap'): void {
+export function jump(p: PathBuilder, o: JumpOptions, kind: 'kicker' | 'drop' | 'bigdrop' | 'gap' | 'berm' | 'skinny'): void {
   const x0 = p.x;
   const y0 = p.y;
   const clear = o.clear ?? 0.45;
-  if (o.ramp > 0) p.spline([[x0, y0, S0], [x0 + o.ramp, y0 + S0 * o.ramp + o.lipHeight, o.lipSlope]]);
-  else p.spline([[x0, y0, S0], [x0 + 5, y0 + S0 * 2.5, 0]]);
+  const rise = o.lipRise ?? 0;
+  const startSlope = o.startSlope ?? S0;
+  if (o.ramp > 0) p.spline([[x0, y0, startSlope], [x0 + o.ramp, y0 + S0 * o.ramp + o.lipHeight, o.lipSlope]]);
+  else if ((o.edge ?? 5) > 0) p.spline([[x0, y0, startSlope], [x0 + (o.edge ?? 5), y0 + S0 * (o.edge ?? 5) * 0.5, 0]]);
   const lx = p.x;
-  const ly = p.y;
+  const ly = p.y + rise;
   const sl = o.ramp > 0 ? o.lipSlope : 0;
   const cos2 = 1 / (1 + sl * sl);
   const v = o.speed ?? DESIGN_SPEED;
@@ -67,6 +75,14 @@ export function jump(p: PathBuilder, o: JumpOptions, kind: 'kicker' | 'drop' | '
     p.line(lx + uW - 1.5, floor);
     p.line(lx + uW, ly + arc(uL) - clear + arcSlope(uL) * (uW - uL));
     p.pits.push({ x0: lx, x1: lx + uW });
+  } else if (rise > 0) {
+    // A deck end or ledge: the ground stays on its own line until the arc's landing falls below it.
+    const base = p.y;
+    const n = Math.ceil(uL / 0.25);
+    for (let i = 1; i <= n; i++) {
+      const u = (uL * i) / n;
+      p.line(lx + u, Math.min(base + S0 * u, ly + arc(u) - clear));
+    }
   } else {
     const a1 = 3.5;
     p.spline([[lx, ly, sl], [lx + a1, ly + arc(a1) - clear, arcSlope(a1)]]);
@@ -78,9 +94,9 @@ export function jump(p: PathBuilder, o: JumpOptions, kind: 'kicker' | 'drop' | '
   }
   // Straight landing slope on the arc's tangent, then ease back onto the baseline.
   const mL = arcSlope(uL);
-  const lin = o.landLen ?? 9;
+  const lin = o.landLen ?? 5;
   p.line(lx + uL + lin, ly + arc(uL) - clear + mL * lin);
-  p.blendTo(12, S0, mL);
+  p.blendTo(9, S0, mL);
   p.features.push({ kind, x0, x1: p.x, lip: lx });
 }
 
@@ -92,7 +108,7 @@ export const kicker = (p: PathBuilder, lipHeight = 1.6): void =>
 export const drop = (p: PathBuilder): void => jump(p, { ramp: 0, lipHeight: 0, lipSlope: 0, landAt: 11 }, 'drop');
 
 /** A big kicker over a hole: needs speed to clear. */
-export const gap = (p: PathBuilder): void => jump(p, { ramp: 9, lipHeight: 2, lipSlope: 0.7, landAt: 19, pit: true, clear: 1.4, speed: 12, landLen: 22 }, 'gap');
+export const gap = (p: PathBuilder): void => jump(p, { ramp: 9, lipHeight: 2, lipSlope: 0.7, landAt: 13, pit: true, clear: 1.2, speed: 10, landLen: 22 }, 'gap');
 
 /** Short planks with holes between them. */
 export function bridge(p: PathBuilder, gaps = 2, gapLen = 3.2, plank = 6): void {
@@ -114,3 +130,59 @@ export function bridge(p: PathBuilder, gaps = 2, gapLen = 3.2, plank = 6): void 
   }
   p.features.push({ kind: 'bridge', x0, x1: p.x });
 }
+
+/** A whole step-down: a flat edge and a long arc landing 5 m or more below. Speed-forgiving because the landing is the arc. */
+export const bigDrop = (p: PathBuilder): void => jump(p, { ramp: 0, lipHeight: 0, lipSlope: 0, landAt: 15, speed: 12 }, 'bigdrop');
+
+/** A scoop to compress in, then a steep wall that throws you up: pump the dip, hit the wall. */
+export function berm(p: PathBuilder): void {
+  const x0 = p.x;
+  const y0 = p.y;
+  p.spline([[x0, y0, S0], [x0 + 11, y0 + S0 * 11 - 3, 0]]);
+  jump(p, { ramp: 9, lipHeight: 4, lipSlope: 0.85, landAt: 20, startSlope: 0, speed: 13 }, 'berm');
+  p.features[p.features.length - 1]!.x0 = x0;
+}
+
+/** A raised plank: ramp up, a long narrow deck, and a step off its end onto an arc landing. Speed holds you on it; the end is a drop. */
+export function skinny(p: PathBuilder, plank = 14, h = 2.4): void {
+  const x0 = p.x;
+  const y0 = p.y;
+  const ramp = 8;
+  const xs: number[] = [];
+  const ys: number[] = [];
+  // Ramp deck: eases from the ground up to deck height.
+  const n = Math.ceil(ramp / 0.25);
+  for (let i = 0; i <= n; i++) {
+    const t = i / n;
+    const x = x0 + ramp * t;
+    xs.push(x);
+    ys.push(y0 + S0 * ramp * t + h * (3 * t * t - 2 * t * t * t));
+  }
+  const xe = x0 + ramp + plank;
+  xs.push(xe);
+  ys.push(y0 + S0 * (ramp + plank) + h);
+  p.decks.push({ xs, ys });
+  // The ground runs on underneath; the deck end is the lip of a drop.
+  p.line(xe, y0 + S0 * (ramp + plank));
+  jump(p, { ramp: 0, lipHeight: 0, lipSlope: 0, landAt: 11, edge: 0, lipRise: h, speed: 12 }, 'skinny');
+  p.features[p.features.length - 1]!.x0 = x0;
+}
+
+/** Logs across the trail: roll them and lose speed, or pop over them. */
+export function logs(p: PathBuilder, count = 3, spacing = 9, h = 0.3): void {
+  const x0 = p.x;
+  for (let i = 0; i < count; i++) {
+    p.line(p.x + spacing, p.y + S0 * spacing);
+    const x = p.x;
+    const y = p.y;
+    for (const [dx, f] of [[0.12, 0.35], [0.3, 0.8], [0.55, 1], [0.8, 0.8], [0.98, 0.35], [1.1, 0]] as const) p.line(x + dx, y + S0 * dx + h * f);
+  }
+  p.line(p.x + 4, p.y + S0 * 4);
+  p.features.push({ kind: 'logs', x0, x1: p.x });
+}
+
+/** A rhythm of short steep bumps. */
+export const whoops = (p: PathBuilder, n = 5): void => rollers(p, n, 7, 0.8, 'whoops');
+
+/** A long, big swell: terrain with a real shape. */
+export const swell = (p: PathBuilder, amp: number): void => rollers(p, 1, 30, amp, 'swell');

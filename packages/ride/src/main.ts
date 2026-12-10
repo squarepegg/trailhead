@@ -32,7 +32,7 @@ function apply(c: Course, why: string): void {
   }
   course = c;
   status = why;
-  run = new Run(course);
+  run = new Run(course, TUNING, Number(params.get('at') ?? 2));
   phase = 'ready';
 }
 
@@ -53,7 +53,8 @@ function controls(): Controls {
   const left = keys.has('ArrowLeft') || keys.has('KeyA');
   const right = keys.has('ArrowRight') || keys.has('KeyD');
   return {
-    pedal: keys.has('ArrowUp') || keys.has('KeyW') || keys.has('Space'),
+    pedal: keys.has('ArrowUp') || keys.has('KeyW'),
+    hop: keys.has('Space'),
     brake: keys.has('ArrowDown') || keys.has('KeyS'),
     lean: left === right ? 0 : left ? -1 : 1,
   };
@@ -68,7 +69,7 @@ function start(): void {
     pending = null;
   }
   if (!course) return;
-  run = new Run(course);
+  run = new Run(course, TUNING, Number(params.get('at') ?? 2));
   seenLandings = seenCrash = 0;
   phase = 'run';
 }

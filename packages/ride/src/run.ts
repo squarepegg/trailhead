@@ -23,10 +23,11 @@ export class Run {
   crashSeq = 0;
   #checkpoint = 0;
 
-  constructor(course: Course, tuning: Tuning = TUNING) {
+  constructor(course: Course, tuning: Tuning = TUNING, startX = 2) {
     this.course = course;
-    this.bike = new Bike(course.ground, tuning, 2, 10);
+    this.bike = new Bike(course.ground, tuning, startX, 12);
     this.rivals = makeRivals(course);
+    for (const r of this.rivals) r.x += startX - 2;
   }
 
   get score(): number {

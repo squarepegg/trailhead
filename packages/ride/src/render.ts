@@ -39,6 +39,7 @@ export function draw(v: View): void {
 
   const left = v.camX - (v.W * 0.35) / v.scale - 2;
   const right = v.camX + (v.W * 0.65) / v.scale + 2;
+  drawBackground(v, left, right);
 
   // Ground, one strip per stretch so each repo has its own colour.
   const strips = [{ x0: g.xs[0]!, x1: run.course.stretches[0]?.x0 ?? g.length, hue: -1 }, ...run.course.stretches.map((s) => ({ x0: s.x0, x1: s.x1, hue: s.view.hue }))];
@@ -54,10 +55,10 @@ export function draw(v: View): void {
     ctx.lineTo(sx(v, b), sy(v, g.height(b)));
     ctx.lineTo(sx(v, b), H);
     ctx.closePath();
-    ctx.fillStyle = s.hue < 0 ? '#9aa3a8' : `hsl(${s.hue} 38% 58%)`;
+    ctx.fillStyle = s.hue < 0 ? '#7d6a52' : `hsl(${s.hue} 22% 34%)`;
     ctx.fill();
-    ctx.strokeStyle = s.hue < 0 ? '#6d767b' : `hsl(${s.hue} 40% 32%)`;
-    ctx.lineWidth = 2;
+    ctx.strokeStyle = s.hue < 0 ? '#9a8566' : `hsl(${s.hue} 38% 46%)`;
+    ctx.lineWidth = Math.max(3, 0.7 * v.scale);
     ctx.stroke();
   }
 
@@ -67,51 +68,185 @@ export function draw(v: View): void {
   drawHud(v);
 }
 
+const LABEL: Partial<Record<string, [string, string]>> = {
+  kicker: ['JUMP', '#e8a33d'],
+  drop: ['DROP', '#7a4bd1'],
+  bigdrop: ['BIG DROP', '#7a4bd1'],
+  gap: ['GAP', '#d33'],
+  berm: ['BERM', '#2a7a3b'],
+  skinny: ['SKINNY', '#a0622c'],
+  bridge: ['BRIDGE', '#a0622c'],
+  logs: ['LOGS', '#6b4a2a'],
+  whoops: ['WHOOPS', '#2a6a9a'],
+};
+
+const rand = (n: number): number => {
+  const x = Math.sin(n * 127.1) * 43758.5453;
+  return x - Math.floor(x);
+};
+
+/** Distant ridges and pines. Decoration only. */
+function drawBackground(v: View, left: number, right: number): void {
+  const { ctx, W, H } = v;
+  for (const [i, color, amp, par] of [[0, '#b9c9d3', 0.22, 0.08], [1, '#98adb8', 0.16, 0.16]] as const) {
+    ctx.fillStyle = color;
+    ctx.beginPath();
+    ctx.moveTo(0, H);
+    for (let px = 0; px <= W; px += 12) {
+      const wx = (px + v.camX * v.scale * par) / (H * 0.9);
+      const y = H * 0.5 - H * amp * (0.55 + 0.45 * Math.sin(wx * 2.1 + i) * Math.sin(wx * 0.9 + i * 3)) - Math.abs(Math.sin(wx * 5 + i)) * H * 0.03;
+      ctx.lineTo(px, y);
+    }
+    ctx.lineTo(W, H);
+    ctx.closePath();
+    ctx.fill();
+  }
+  // Pines just behind the trail, on a 6 m grid with jitter.
+  const g = v.run.course.ground;
+  const k = v.scale;
+  for (let gx = Math.floor(left / 6); gx * 6 < right; gx++) {
+    const r = rand(gx);
+    if (r < 0.35) continue;
+    const x = gx * 6 + r * 4;
+    const h = 5 + rand(gx + 99) * 6;
+    const y = g.line(x) - 0.5;
+    const sxp = sx(v, x);
+    const syp = sy(v, y);
+    ctx.fillStyle = `hsl(150 ${25 + r * 15}% ${22 + r * 10}%)`;
+    ctx.beginPath();
+    ctx.moveTo(sxp - 0.9 * k, syp);
+    ctx.lineTo(sxp, syp - h * k);
+    ctx.lineTo(sxp + 0.9 * k, syp);
+    ctx.fill();
+  }
+}
+
+function sign(v: View, x: number, text: string, color: string): void {
+  const { ctx } = v;
+  const k = v.scale;
+  const g = v.run.course.ground;
+  const sxp = sx(v, x);
+  const syp = sy(v, g.height(x));
+  ctx.strokeStyle = '#3a2a1a';
+  ctx.lineWidth = Math.max(1, 0.1 * k);
+  ctx.beginPath();
+  ctx.moveTo(sxp, syp);
+  ctx.lineTo(sxp, syp - 2.2 * k);
+  ctx.stroke();
+  ctx.fillStyle = color;
+  const w = Math.max(40, text.length * 0.75 * k);
+  ctx.fillRect(sxp - w / 2, syp - 3.6 * k, w, 1.4 * k);
+  ctx.fillStyle = '#fff';
+  ctx.font = `700 ${Math.max(9, 0.9 * k)}px system-ui, sans-serif`;
+  ctx.textAlign = 'center';
+  ctx.fillText(text, sxp, syp - 2.55 * k);
+}
+
+function stroke(v: View, x0: number, x1: number, color: string, width: number, skipPits = false): void {
+  const { ctx } = v;
+  const g = v.run.course.ground;
+  ctx.strokeStyle = color;
+  ctx.lineWidth = Math.max(2, width * v.scale);
+  let pen = false;
+  ctx.beginPath();
+  for (let i = g.seg(x0); i < g.xs.length && g.xs[i]! <= x1; i++) {
+    const x = g.xs[i]!;
+    if (x < x0) continue;
+    const inPit = skipPits && g.pits.some((p) => x > p.x0 + 0.3 && x < p.x1 - 0.3 && g.ys[i]! < g.height(p.x0) - 1);
+    if (inPit) {
+      pen = false;
+      continue;
+    }
+    if (pen) ctx.lineTo(sx(v, x), sy(v, g.ys[i]!));
+    else ctx.moveTo(sx(v, x), sy(v, g.ys[i]!));
+    pen = true;
+  }
+  ctx.stroke();
+}
+
+/** Man-made features: decks on stilts, plank bridges, logs, berm banking, warning signs, lip flags. */
 function drawFeatures(v: View, left: number, right: number): void {
   const { ctx, run } = v;
   const g = run.course.ground;
   const k = v.scale;
+  for (const d of g.decks) {
+    const x0 = d.xs[0]!;
+    const x1 = d.xs[d.xs.length - 1]!;
+    if (x1 < left || x0 > right) continue;
+    ctx.strokeStyle = '#6b4a2a';
+    ctx.lineWidth = Math.max(1, 0.18 * k);
+    for (let x = x0 + 1; x < x1; x += 2.2) {
+      const i = d.xs.findIndex((px) => px >= x);
+      if (i < 0) break;
+      ctx.beginPath();
+      ctx.moveTo(sx(v, d.xs[i]!), sy(v, d.ys[i]!));
+      ctx.lineTo(sx(v, d.xs[i]!), sy(v, g.height(d.xs[i]!)));
+      ctx.stroke();
+    }
+    ctx.strokeStyle = '#b98b52';
+    ctx.lineWidth = Math.max(3, 0.5 * k);
+    ctx.beginPath();
+    d.xs.forEach((x, i) => (i ? ctx.lineTo(sx(v, x), sy(v, d.ys[i]!)) : ctx.moveTo(sx(v, x), sy(v, d.ys[i]!))));
+    ctx.stroke();
+  }
   for (const f of run.course.features) {
     if (f.x1 < left || f.x0 > right) continue;
+    if (f.kind === 'bridge') stroke(v, f.x0, f.x1, '#b98b52', 0.5, true);
+    else if (f.kind === 'logs') stroke(v, f.x0, f.x1, '#4a321c', 0.28);
+    else if (f.kind === 'berm') stroke(v, f.x0, f.lip!, '#c9a77a', 0.6);
+    else if (f.kind === 'whoops') stroke(v, f.x0, f.x1, '#a98a5c', 0.45);
+    else if (f.kind === 'kicker' || f.kind === 'gap') stroke(v, f.x0, f.lip!, '#a98a5c', 0.6);
+    const label = LABEL[f.kind];
+    if (label) sign(v, f.x0 - 3, label[0], label[1]);
     if (f.lip !== undefined) {
       const x = sx(v, f.lip);
-      const y = sy(v, g.height(f.lip));
-      ctx.strokeStyle = '#222';
-      ctx.lineWidth = Math.max(1, 0.08 * k);
+      const deck = g.decks.find((d) => f.lip! >= d.xs[0]! && f.lip! <= d.xs[d.xs.length - 1]! + 0.01);
+      const ly = deck ? sy(v, deck.ys[deck.ys.length - 1]!) : sy(v, g.height(f.lip));
+      ctx.fillStyle = label?.[1] ?? '#e8a33d';
       ctx.beginPath();
-      ctx.moveTo(x, y);
-      ctx.lineTo(x, y - 2.4 * k);
-      ctx.stroke();
-      ctx.fillStyle = f.kind === 'gap' ? '#d33' : f.kind === 'drop' ? '#7a4bd1' : '#e8a33d';
-      ctx.beginPath();
-      ctx.moveTo(x, y - 2.4 * k);
-      ctx.lineTo(x + 1.2 * k, y - 2 * k);
-      ctx.lineTo(x, y - 1.6 * k);
+      ctx.moveTo(x, ly);
+      ctx.lineTo(x, ly - 2.2 * k);
+      ctx.lineTo(x + 1.1 * k, ly - 1.8 * k);
+      ctx.lineTo(x, ly - 1.4 * k);
       ctx.fill();
     }
   }
-  // Billboards at each repo: name and the fields that built it.
+  // Billboards at each repo: trail rating, name and the fields that built it.
   ctx.textAlign = 'left';
   for (const s of run.course.stretches) {
     if (s.x0 < left || s.x0 > right) continue;
     const x = sx(v, s.x0);
     const y = sy(v, g.height(s.x0));
-    ctx.strokeStyle = '#444';
-    ctx.lineWidth = Math.max(1, 0.1 * k);
+    ctx.strokeStyle = '#3a2a1a';
+    ctx.lineWidth = Math.max(1, 0.12 * k);
     ctx.beginPath();
     ctx.moveTo(x, y);
-    ctx.lineTo(x, y - 7 * k);
+    ctx.lineTo(x, y - 8 * k);
     ctx.stroke();
-    ctx.fillStyle = '#fffd';
-    const w = 11 * k;
-    ctx.fillRect(x, y - 7 * k, w, 3.6 * k);
-    ctx.fillStyle = `hsl(${s.view.hue} 50% 30%)`;
+    ctx.fillStyle = '#fffe';
+    const w = 12 * k;
+    ctx.fillRect(x, y - 8 * k, w, 4.2 * k);
+    const c = s.rating === 'green' ? '#2a9a4b' : s.rating === 'blue' ? '#2a6ad0' : '#111';
+    ctx.fillStyle = c;
+    const r = 0.7 * k;
+    const cx = x + 1.2 * k;
+    const cy = y - 6 * k;
+    ctx.beginPath();
+    if (s.rating === 'green') ctx.arc(cx, cy, r, 0, Math.PI * 2);
+    else if (s.rating === 'blue') ctx.rect(cx - r, cy - r, 2 * r, 2 * r);
+    else {
+      ctx.moveTo(cx, cy - r * 1.3);
+      ctx.lineTo(cx + r * 1.3, cy);
+      ctx.lineTo(cx, cy + r * 1.3);
+      ctx.lineTo(cx - r * 1.3, cy);
+    }
+    ctx.fill();
+    ctx.fillStyle = `hsl(${s.view.hue} 50% 25%)`;
     ctx.font = `600 ${Math.max(10, 1.1 * k)}px system-ui, sans-serif`;
-    ctx.fillText(s.view.name, x + 0.5 * k, y - 5.7 * k, w - k);
+    ctx.fillText(s.view.name, x + 2.6 * k, y - 6.3 * k, w - 3 * k);
     ctx.font = `${Math.max(9, 0.8 * k)}px system-ui, sans-serif`;
     ctx.fillStyle = '#333';
-    const bits = `${s.kickers} jumps${s.fresh ? ' · fresh gap' : ''}${s.dormant ? ' · dormant' : ''}`;
-    ctx.fillText(bits, x + 0.5 * k, y - 4.4 * k, w - k);
+    ctx.fillText(`${s.kickers} jumps${s.fresh ? ' · fresh gap' : ''}${s.dormant ? ' · dormant' : ''}${s.extras.length ? ` · ${s.extras.join(', ')}` : ''}`, x + 0.5 * k, y - 4.7 * k, w - k);
   }
 }
 
@@ -241,7 +376,7 @@ function drawHud(v: View): void {
     ctx.font = '600 20px system-ui, sans-serif';
     ctx.fillText('Press ↑ / W / Space to start', W / 2, H * 0.2);
     ctx.font = '13px system-ui, sans-serif';
-    ctx.fillText('↑ pedal · ↓ brake · ← lean back · → lean forward · land flat on the slope for combos · flip for more', W / 2, H * 0.2 + 24);
+    ctx.fillText('↑ pedal · ↓ brake · Space hop · ← lean back · → lean forward · land on the slope for combos · flip for more', W / 2, H * 0.2 + 24);
   }
   if (v.phase === 'over') {
     const w = 360;

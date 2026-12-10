@@ -31,7 +31,7 @@ describe('bike', () => {
       const b = new Bike(hill, undefined, 2, 12);
       let c: Controls = NO_INPUT;
       for (let i = 0; i < 120 * 20 && !b.crashed; i++) {
-        if (rnd() < 0.03) c = { pedal: rnd() < 0.5, brake: rnd() < 0.2, lean: [-1, 0, 1][Math.floor(rnd() * 3)] as -1 | 0 | 1 };
+        if (rnd() < 0.03) c = { pedal: rnd() < 0.5, brake: rnd() < 0.2, hop: rnd() < 0.2, lean: [-1, 0, 1][Math.floor(rnd() * 3)] as -1 | 0 | 1 };
         b.step(c);
         expect(b.y).toBeGreaterThan(hill.height(b.x));
       }
@@ -61,6 +61,23 @@ describe('bike', () => {
     expect(b.last?.clean).toBe(true);
     expect(b.points).toBeGreaterThan(150);
     expect(b.combo).toBe(1);
+  });
+
+  it('a hop pops the bike off a flat surface, once per press and not in the air', () => {
+    const b = new Bike(flat, undefined, 2, 8);
+    run(b, NO_INPUT, 1);
+    let top = 0;
+    b.step({ ...NO_INPUT, hop: true });
+    for (let i = 0; i < 120; i++) {
+      b.step({ ...NO_INPUT, hop: true });
+      top = Math.max(top, b.y);
+    }
+    expect(top).toBeGreaterThan(0.35 + 0.34 + 0.3);
+    const grounded = new Bike(flat, undefined, 2, 8);
+    Object.assign(grounded, { y: 30 });
+    const vy = grounded.vy;
+    grounded.step({ ...NO_INPUT, hop: true });
+    expect(grounded.vy).toBeLessThan(vy);
   });
 
   it('landing on the head is a crash', () => {

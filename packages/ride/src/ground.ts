@@ -1,11 +1,30 @@
+/** A raised surface (ramp, plank) that only collides from above, so a rider can pass under it. */
+export interface Deck {
+  xs: number[];
+  ys: number[];
+}
+
+function segIndex(xs: ArrayLike<number>, x: number): number {
+  let lo = 0;
+  let hi = xs.length - 2;
+  while (lo < hi) {
+    const mid = (lo + hi + 1) >> 1;
+    if (xs[mid]! <= x) lo = mid;
+    else hi = mid - 1;
+  }
+  return lo;
+}
+
 /** The ground as a polyline (x ascending), so walls, pits and planks collide like any other surface. */
 export class Ground {
   readonly xs: Float64Array;
   readonly ys: Float64Array;
   /** Intervals where the surface is a pit; the design line (for pace ghosts) crosses these in a straight line. */
   readonly pits: readonly { x0: number; x1: number }[];
+  readonly decks: readonly Deck[];
 
-  constructor(xs: number[], ys: number[], pits: { x0: number; x1: number }[] = []) {
+  constructor(xs: number[], ys: number[], pits: { x0: number; x1: number }[] = [], decks: Deck[] = []) {
+    this.decks = decks;
     if (xs.length < 2 || xs.length !== ys.length) throw new Error('ground needs matching points');
     for (let i = 1; i < xs.length; i++) if (!(xs[i]! > xs[i - 1]!)) throw new Error('ground x must ascend');
     this.xs = Float64Array.from(xs);
@@ -19,15 +38,7 @@ export class Ground {
 
   /** Index of the segment containing x (clamped). */
   seg(x: number): number {
-    const xs = this.xs;
-    let lo = 0;
-    let hi = xs.length - 2;
-    while (lo < hi) {
-      const mid = (lo + hi + 1) >> 1;
-      if (xs[mid]! <= x) lo = mid;
-      else hi = mid - 1;
-    }
-    return lo;
+    return segIndex(this.xs, x);
   }
 
   height(x: number): number {
@@ -44,6 +55,13 @@ export class Ground {
 
   /** Surface height with pits bridged by a straight line: the path an ideal rider flies. */
   line(x: number): number {
+    for (const d of this.decks) {
+      if (x >= d.xs[0]! && x <= d.xs[d.xs.length - 1]!) {
+        const i = segIndex(d.xs, x);
+        const t = (x - d.xs[i]!) / (d.xs[i + 1]! - d.xs[i]!);
+        return d.ys[i]! + (d.ys[i + 1]! - d.ys[i]!) * t;
+      }
+    }
     for (const p of this.pits) {
       if (x > p.x0 && x < p.x1) {
         const a = this.height(p.x0);
@@ -55,13 +73,29 @@ export class Ground {
 
   /**
    * Nearest surface point to (px, py) within `reach`, and the surface's upward normal there.
-   * `below` is true when the point is under the surface (tunnelled), so callers can push it back out.
+   * `below` is true when the point is under the ground (tunnelled), so callers can push it back out.
+   * Decks only count from above.
    */
   nearest(px: number, py: number, reach: number): { qx: number; qy: number; nx: number; ny: number; d: number; below: boolean } | null {
-    const { xs, ys } = this;
-    let i = this.seg(px - reach);
-    let best: { qx: number; qy: number; nx: number; ny: number; d: number; below: boolean } | null = null;
-    for (; i < xs.length - 1 && xs[i]! <= px + reach; i++) {
+    let best = this.#scan(this.xs, this.ys, true, px, py, reach, null);
+    for (const d of this.decks) {
+      if (px + reach < d.xs[0]! || px - reach > d.xs[d.xs.length - 1]!) continue;
+      best = this.#scan(d.xs, d.ys, false, px, py, reach, best);
+    }
+    return best && best.d <= reach ? best : null;
+  }
+
+  #scan(
+    xs: ArrayLike<number>,
+    ys: ArrayLike<number>,
+    solid: boolean,
+    px: number,
+    py: number,
+    reach: number,
+    start: { qx: number; qy: number; nx: number; ny: number; d: number; below: boolean } | null,
+  ): { qx: number; qy: number; nx: number; ny: number; d: number; below: boolean } | null {
+    let best = start;
+    for (let i = segIndex(xs, px - reach); i < xs.length - 1 && xs[i]! <= px + reach; i++) {
       const ax = xs[i]!;
       const ay = ys[i]!;
       const ex = xs[i + 1]! - ax;
@@ -73,12 +107,13 @@ export class Ground {
       const d = Math.hypot(px - qx, py - qy);
       if (best && d >= best.d) continue;
       const len = Math.sqrt(len2);
-      // Upward normal of the segment: (-ey, ex) / len.
       const nx = -ey / len;
       const ny = ex / len;
-      best = { qx, qy, nx, ny, d, below: (px - qx) * nx + (py - qy) * ny < 0 };
+      const below = (px - qx) * nx + (py - qy) * ny < 0;
+      if (below && !solid) continue;
+      best = { qx, qy, nx, ny, d, below };
     }
-    return best && best.d <= reach ? best : null;
+    return best;
   }
 }
 
@@ -86,7 +121,7 @@ export class Ground {
 export type Knot = readonly [x: number, y: number, slope: number];
 
 export interface Feature {
-  kind: 'kicker' | 'drop' | 'gap' | 'bridge' | 'rollers';
+  kind: 'kicker' | 'drop' | 'bigdrop' | 'gap' | 'bridge' | 'rollers' | 'whoops' | 'logs' | 'skinny' | 'berm' | 'swell';
   x0: number;
   x1: number;
   /** Take-off lip x for jumps. */
@@ -99,6 +134,7 @@ export class PathBuilder {
   ys: number[] = [0];
   slope: number;
   readonly pits: { x0: number; x1: number }[] = [];
+  readonly decks: Deck[] = [];
   readonly features: Feature[] = [];
 
   constructor(baseSlope: number) {
