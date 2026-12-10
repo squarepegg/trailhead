@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { Bike, NO_INPUT, STEP, TUNING, wrap, type Controls } from './bike.ts';
 import { Ground } from './ground.ts';
+import { NO_TRICKS } from './tricks.ts';
 
 const flat = new Ground([0, 400], [0, 0]);
 const slope = new Ground([0, 400], [0, -40]);
@@ -31,7 +32,7 @@ describe('bike', () => {
       const b = new Bike(hill, undefined, 2, 12);
       let c: Controls = NO_INPUT;
       for (let i = 0; i < 120 * 20 && !b.crashed; i++) {
-        if (rnd() < 0.03) c = { pedal: rnd() < 0.5, brake: rnd() < 0.2, pump: rnd() < 0.2, stroke: rnd() < 0.1 ? 1 : 0, lean: [-1, 0, 1][Math.floor(rnd() * 3)] as -1 | 0 | 1 };
+        if (rnd() < 0.03) c = { pedal: rnd() < 0.5, brake: rnd() < 0.2, pump: rnd() < 0.2, stroke: rnd() < 0.1 ? 1 : 0, tricks: NO_TRICKS, lean: [-1, 0, 1][Math.floor(rnd() * 3)] as -1 | 0 | 1 };
         b.step(c);
         expect(b.y).toBeGreaterThan(hill.height(b.x));
       }

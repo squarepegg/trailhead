@@ -6,6 +6,7 @@ import { Fx } from './fx.ts';
 import { PEDAL, PEDAL_LABEL, PEDAL_MODES, Pedaler, type PedalMode } from './pedaling.ts';
 import { draw, type View } from './render.ts';
 import { Run } from './run.ts';
+import { tricksFromKeys } from './tricks.ts';
 import { buildSandbox, SANDBOX } from './sandbox.ts';
 import { Telemetry, type LapRecord } from './telemetry.ts';
 import { mountTune } from './tune.ts';
@@ -26,6 +27,8 @@ const pedaler = new Pedaler();
 const camera = new Camera();
 const sound = new Sound(localStorage.getItem(MUTE_KEY) === '1');
 const keys = new Set<string>();
+/** Keys pressed since the last sim tick, so a tap shorter than one tick still counts. */
+const latched = new Set<string>();
 const modeTime: Record<PedalMode, number> = { auto: 0, hold: 0, tap: 0, cadence: 0 };
 const startMode = params.get('mode');
 let mode: PedalMode = PEDAL_MODES.includes(startMode as PedalMode) ? (startMode as PedalMode) : 'auto';
@@ -82,7 +85,7 @@ function download(): void {
   URL.revokeObjectURL(a.href);
 }
 
-const GAME_KEYS = new Set(['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space', 'KeyW', 'KeyA', 'KeyS', 'KeyD', 'KeyR', 'KeyM', 'KeyE', 'KeyH', 'Tab', 'Digit1', 'Digit2', 'Digit3', 'Digit4', 'Digit5']);
+const GAME_KEYS = new Set(['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space', 'KeyW', 'KeyA', 'KeyS', 'KeyD', 'KeyR', 'KeyM', 'KeyE', 'KeyH', 'KeyZ', 'KeyX', 'KeyC', 'Tab', 'Digit1', 'Digit2', 'Digit3', 'Digit4', 'Digit5']);
 addEventListener('keydown', (e) => {
   if ((e.target as Element).closest?.('#tune')) return;
   if (!GAME_KEYS.has(e.code)) return;
@@ -110,6 +113,7 @@ addEventListener('keydown', (e) => {
   }
   if (e.repeat) return;
   keys.add(e.code);
+  latched.add(e.code);
   const side = e.code === 'ArrowLeft' || e.code === 'KeyA' ? 'L' : e.code === 'ArrowRight' || e.code === 'KeyD' ? 'R' : null;
   if (side && !card) {
     const s = pedaler.press(side, simNow);
@@ -123,6 +127,12 @@ addEventListener('keyup', (e) => keys.delete(e.code));
 addEventListener('blur', () => keys.clear());
 
 function controls(): Controls {
+  const result = controlsNow();
+  latched.clear();
+  return result;
+}
+
+function controlsNow(): Controls {
   const left = keys.has('ArrowLeft') || keys.has('KeyA');
   const right = keys.has('ArrowRight') || keys.has('KeyD');
   const leaning = left === right ? 0 : left ? -1 : 1;
@@ -136,6 +146,7 @@ function controls(): Controls {
     // In the tap modes left/right are the pedals on the ground and the spin control in the air.
     lean: (mode === 'tap' || mode === 'cadence') && run.bike.grounded ? 0 : leaning,
     stroke,
+    tricks: tricksFromKeys(new Set([...keys, ...latched])),
   };
 }
 

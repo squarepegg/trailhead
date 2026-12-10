@@ -1,4 +1,5 @@
 import type { Ground } from './ground.ts';
+import { NO_TRICKS, TrickTracker, type TrickId, type Tricks } from './tricks.ts';
 
 /** Every tunable of the bike. Mutable on purpose: `?tune` edits it live. SI units, angles in radians, y up. */
 export interface Tuning {
@@ -102,6 +103,8 @@ export interface Controls {
   pump: boolean;
   /** A pedal stroke this tick, strength 0..1 (0 = none). Held `pedal` and strokes are separate inputs. */
   stroke: number;
+  /** Air tricks held or tapped this tick. Ignored on the ground and for the first moments of a jump. */
+  tricks: Tricks;
   /** +1 leans forward (nose down, front flip), -1 leans back (nose up, back flip). */
   lean: -1 | 0 | 1;
 }
@@ -114,9 +117,12 @@ export interface Landing {
   flips: number;
   /** Points awarded (0 when sketchy). */
   points: number;
+  /** Distinct air tricks completed in this jump, and what they were worth before the combo multiplier. */
+  tricks: TrickId[];
+  trickPoints: number;
 }
 
-export const NO_INPUT: Controls = { pedal: false, brake: false, pump: false, lean: 0, stroke: 0 };
+export const NO_INPUT: Controls = { pedal: false, brake: false, pump: false, lean: 0, stroke: 0, tricks: NO_TRICKS };
 
 const HEAD = { x: 0.1, y: 1.05, r: 0.22 };
 const FRAME = { x: 0, y: -0.15, r: 0.2 };
@@ -136,7 +142,7 @@ export class Bike {
   frontOn = false;
   crashed = false;
   /** Why the last crash happened. */
-  crashCause: 'head' | 'landing' | null = null;
+  crashCause: 'head' | 'landing' | 'trick' | null = null;
   /** Rider weight offset along the bike's up axis (m): negative loaded, positive pushed. */
   ext = 0;
   time = 0;
@@ -165,6 +171,8 @@ export class Bike {
   #pending: { at: number; landing: Landing } | null = null;
   #wasAir = false;
   #approach = 0;
+  /** The air tricks of the jump in progress (pose to draw, whether landing now would botch). */
+  readonly jumpTricks = new TrickTracker();
 
   constructor(ground: Ground, tuning: Tuning = TUNING, x = 2, speed = 10) {
     this.ground = ground;
@@ -194,6 +202,22 @@ export class Bike {
     return this.grounded ? this.ground.surfaceAt(this.x, this.y) : 'air';
   }
 
+  /**
+   * Seconds until the wheels meet the ground on the current flight (drag ignored), or null if beyond 2.5 s or already down. A guide for
+   * the HUD and bots; the sim never uses it.
+   */
+  get timeToLand(): number | null {
+    if (this.grounded) return null;
+    const t = this.tuning;
+    const clearance = t.wheelRadius + t.wheelDrop;
+    for (let s = 0.02; s <= 2.5; s += 0.02) {
+      const x = this.x + this.vx * s;
+      const y = this.y + this.vy * s - 0.5 * t.gravity * s * s;
+      if (y - clearance <= this.ground.height(x)) return s;
+    }
+    return null;
+  }
+
   get grounded(): boolean {
     return this.rearOn || this.frontOn;
   }
@@ -217,6 +241,7 @@ export class Bike {
     this.#pushTo = null;
     this.#wasHeld = false;
     this.#strokeLeft = 0;
+    this.jumpTricks.reset();
     this.combo = 0;
     this.#pending = null;
     this.airRot = 0;
@@ -227,6 +252,7 @@ export class Bike {
 
   step(c: Controls): void {
     this.#pump(c.pump);
+    if (!this.grounded) this.jumpTricks.update(STEP, c.tricks, this.airTime);
     if (c.stroke > 0) {
       this.#strokeLeft = this.tuning.strokeTime;
       this.#strokeAmp = Math.min(1, c.stroke);
@@ -378,14 +404,19 @@ export class Bike {
       this.impact = this.#approach;
       this.impactSeq++;
       this.#approach = 0;
+      const trick = this.jumpTricks.finish();
       if (this.impact >= t.bailImpact && !this.crashed) {
         this.crashed = true;
         this.crashCause = 'landing';
       }
+      if (trick.botched === 'hold' && !this.crashed) {
+        this.crashed = true;
+        this.crashCause = 'trick';
+      }
       if (this.airTime >= t.minAir) {
         const misalign = Math.abs(wrap(this.angle - Math.atan(this.ground.slope(this.x))));
         const flips = Math.floor(Math.abs(this.airRot) / TAU + 0.2);
-        this.#pending = { at: this.time + 0.4, landing: { clean: misalign < t.cleanAngle, misalign, airTime: this.airTime, flips, points: 0 } };
+        this.#pending = { at: this.time + 0.4, landing: { clean: misalign < t.cleanAngle && trick.botched !== 'tap', misalign, airTime: this.airTime, flips, points: 0, tricks: trick.names, trickPoints: trick.points } };
       }
       this.airTime = 0;
       this.airRot = 0;
@@ -401,7 +432,7 @@ export class Bike {
       const l = p.landing;
       this.totalAir += l.airTime;
       if (l.clean) {
-        l.points = Math.round((20 + l.flips * 150 + l.airTime * 40) * this.multiplier);
+        l.points = Math.round((20 + l.flips * 150 + l.airTime * 40 + l.trickPoints) * this.multiplier);
         this.points += l.points;
         this.combo++;
         this.clean++;

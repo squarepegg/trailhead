@@ -2,6 +2,7 @@ import type { Bike } from './bike.ts';
 import { stretchAt } from './course.ts';
 import { FEEL } from './feel.ts';
 import { lineStrength, type Fx } from './fx.ts';
+import type { TrickId } from './tricks.ts';
 import type { Run } from './run.ts';
 
 export interface View {
@@ -77,6 +78,7 @@ export function draw(v: View): void {
   drawBike(v, run.bike);
   ctx.restore();
   drawSpeedLines(v);
+  drawAirHint(v);
   if (v.hud) drawHud(v);
 }
 
@@ -263,9 +265,14 @@ function drawFeatures(v: View, left: number, right: number): void {
   }
 }
 
-function drawBikeShape(v: View, b: { x: number; y: number; angle: number }, color: string, spin: number, squash = 0, ext = 0): void {
+const lerp = (a: number, b: number, p: number): number => a + (b - a) * p;
+
+/** Bike and rider in local coordinates (x forward, y down, origin at the chassis). `pose` is an air trick and how far into it we are (0..1). */
+function drawBikeShape(v: View, b: { x: number; y: number; angle: number }, color: string, spin: number, squash = 0, ext = 0, pose: { id: TrickId; p: number } | null = null): void {
   const { ctx } = v;
   const k = v.scale;
+  const p = pose?.p ?? 0;
+  const id = pose?.id;
   ctx.save();
   ctx.translate(sx(v, b.x), sy(v, b.y));
   ctx.rotate(-b.angle);
@@ -278,37 +285,80 @@ function drawBikeShape(v: View, b: { x: number; y: number; angle: number }, colo
   ctx.strokeStyle = color;
   ctx.fillStyle = color;
   ctx.lineWidth = Math.max(1.5, 0.1 * k);
+  const wy = (0.35 + ext) * k;
+  // The bike. A whip spins the frame around the steering axis (it flips across the screen); a tabletop lays the bike over (it flattens).
+  ctx.save();
+  if (id === 'whip') ctx.scale(Math.cos(2 * Math.PI * p), 1);
+  if (id === 'table') {
+    ctx.translate(0, wy);
+    ctx.scale(1, 1 - 0.7 * p);
+    ctx.translate(0, -wy);
+  }
   for (const wx of [-0.55, 0.55]) {
     ctx.beginPath();
-    ctx.arc(wx * k, (0.35 + ext) * k, 0.34 * k, 0, Math.PI * 2);
+    ctx.arc(wx * k, wy, 0.34 * k, 0, Math.PI * 2);
     ctx.stroke();
     ctx.beginPath();
-    ctx.moveTo(wx * k, (0.35 + ext) * k);
-    ctx.lineTo(wx * k + Math.cos(spin) * 0.3 * k, (0.35 + ext) * k + Math.sin(spin) * 0.3 * k);
+    ctx.moveTo(wx * k, wy);
+    ctx.lineTo(wx * k + Math.cos(spin) * 0.3 * k, wy + Math.sin(spin) * 0.3 * k);
     ctx.stroke();
   }
   ctx.beginPath();
-  ctx.moveTo(-0.55 * k, (0.35 + ext) * k);
+  ctx.moveTo(-0.55 * k, wy);
   ctx.lineTo(-0.05 * k, -0.1 * k);
   ctx.lineTo(0.45 * k, -0.1 * k);
-  ctx.lineTo(0.55 * k, (0.35 + ext) * k);
+  ctx.lineTo(0.55 * k, wy);
   ctx.moveTo(0.45 * k, -0.1 * k);
   ctx.lineTo(0.4 * k, -0.3 * k);
   ctx.stroke();
-  // Rider: torso and head.
+  if (id === 'barspin') {
+    // The bars whirl round the stem.
+    const a = 4 * Math.PI * p;
+    ctx.beginPath();
+    ctx.moveTo(0.4 * k - Math.cos(a) * 0.35 * k, -0.3 * k - Math.sin(a) * 0.35 * k);
+    ctx.lineTo(0.4 * k + Math.cos(a) * 0.35 * k, -0.3 * k + Math.sin(a) * 0.35 * k);
+    ctx.stroke();
+  }
+  ctx.restore();
+  // Rider. Superman stretches out behind the saddle; a tabletop lifts the rider off the laid-over bike.
+  const sup = id === 'superman' ? p : 0;
+  const lift = id === 'table' ? -0.35 * p * k : 0;
+  const hip = [-0.1 * k, -0.15 * k + lift];
+  const shoulder = [lerp(0.05, -0.7, sup) * k, lerp(-0.85, -0.35, sup) * k + lift];
+  const head = [lerp(0.12, -0.95, sup) * k, lerp(-1.05, -0.45, sup) * k + lift];
   ctx.beginPath();
-  ctx.moveTo(-0.1 * k, -0.15 * k);
-  ctx.lineTo(0.05 * k, -0.85 * k);
-  ctx.lineTo(0.4 * k, -0.4 * k);
+  ctx.moveTo(hip[0]!, hip[1]!);
+  ctx.lineTo(shoulder[0]!, shoulder[1]!);
   ctx.stroke();
+  // Arms: to the bars, or thrown up for a no-hander, or forward for superman.
   ctx.beginPath();
-  ctx.arc(0.12 * k, -1.05 * k, 0.2 * k, 0, Math.PI * 2);
+  if (id === 'hands') {
+    const up = p * 0.45 * k;
+    ctx.moveTo(shoulder[0]!, shoulder[1]!);
+    ctx.lineTo(shoulder[0]! - 0.25 * k, shoulder[1]! - up);
+    ctx.moveTo(shoulder[0]!, shoulder[1]!);
+    ctx.lineTo(shoulder[0]! + 0.3 * k, shoulder[1]! - up);
+  } else {
+    ctx.moveTo(shoulder[0]!, shoulder[1]!);
+    ctx.lineTo(0.4 * k, -0.4 * k);
+  }
+  ctx.stroke();
+  if (id === 'kick') {
+    // Can-can: a leg swings out over the top tube.
+    const out = Math.sin(Math.PI * p);
+    ctx.beginPath();
+    ctx.moveTo(hip[0]!, hip[1]!);
+    ctx.lineTo(0.2 * k + out * 0.8 * k, 0.1 * k - out * 0.5 * k);
+    ctx.stroke();
+  }
+  ctx.beginPath();
+  ctx.arc(head[0]!, head[1]!, 0.2 * k, 0, Math.PI * 2);
   ctx.fill();
   ctx.restore();
 }
 
 function drawBike(v: View, b: Bike): void {
-  drawBikeShape(v, b, b.crashed ? '#c33' : '#222', b.spinRear, v.fx.squash, b.ext);
+  drawBikeShape(v, b, b.crashed ? '#c33' : '#222', b.spinRear, v.fx.squash, b.ext, b.jumpTricks.pose);
 }
 
 const PARTICLE_COLOR = { dust: '196 170 128', chip: '150 105 60', scrub: '70 70 70' } as const;
@@ -323,6 +373,24 @@ function drawParticles(v: View): void {
     ctx.arc(sx(v, p.x), sy(v, p.y), Math.max(1.5, p.size * (p.kind === 'chip' ? 1 : 1 + 1.6 * u) * v.scale), 0, Math.PI * 2);
     ctx.fill();
   }
+}
+
+/** In the air: what to press, and a warning when a trick must be finished or released now. */
+function drawAirHint(v: View): void {
+  const b = v.run.bike;
+  if (v.phase === 'over' || b.grounded || b.crashed) return;
+  const { ctx, W, H } = v;
+  ctx.textAlign = 'center';
+  const ttl = b.timeToLand;
+  if (b.jumpTricks.risky && ttl !== null && ttl < 0.7) {
+    ctx.fillStyle = '#c33';
+    ctx.font = '700 22px system-ui, sans-serif';
+    ctx.fillText(b.jumpTricks.pose?.id && ['whip', 'barspin', 'kick'].includes(b.jumpTricks.pose.id) ? 'FINISH IT' : 'LET GO', W / 2, H * 0.78);
+    return;
+  }
+  ctx.fillStyle = '#222a';
+  ctx.font = '12px system-ui, sans-serif';
+  ctx.fillText('tricks: Z whip · X barspin · C can-can · ↑ no-hander · ↓ tabletop · Space superman · ← → flip · let go before you land', W / 2, H - 14);
 }
 
 /** Streaks that rush past once you are fast, pointing along the direction of travel. Screen space, not world. */
@@ -437,7 +505,7 @@ function drawHud(v: View): void {
     ctx.font = '600 20px system-ui, sans-serif';
     ctx.fillText('Press Space or ↑ to start · 3 lives · R restarts · M sound', W / 2, H * 0.2);
     ctx.font = '13px system-ui, sans-serif';
-    ctx.fillText('pedalling is automatic · ↓ brake · Space: hold to load, let go to pump or hop · ← lean back · → lean forward · land on the slope for combos · flip for more', W / 2, H * 0.2 + 24);
+    ctx.fillText('pedalling is automatic · ↓ brake · Space: hold to load, let go to pump or hop · in the air: ← → flip, Z X C ↑ ↓ Space tricks', W / 2, H * 0.2 + 24);
   }
   if (v.phase === 'over') {
     const w = 360;

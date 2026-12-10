@@ -31,7 +31,7 @@ export class Run {
   /** Increments on every crash, so a renderer can react. */
   crashSeq = 0;
   /** What caused the latest crash. */
-  lastCrash: 'head' | 'landing' | 'fell' | 'stalled' | null = null;
+  lastCrash: 'head' | 'landing' | 'trick' | 'fell' | 'stalled' | null = null;
   #stall = 0;
   #checkpoint = 0;
 

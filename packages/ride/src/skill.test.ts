@@ -21,6 +21,7 @@ describe('what skill is worth on a whole course', () => {
   const steady = ride(expertBot({ pumpTerrain: false, pop: false }), T);
   const pump = ride(expertBot({ pumpTerrain: true, pop: false }), T);
   const expert = ride(expertBot(), T);
+  const trickster = ride(expertBot({ pumpTerrain: true, pop: true, tricks: true }), T);
 
   it('a rider who does nothing, or only pedals, does not get through the course', () => {
     expect(finished(ride(coastBot, T))).toBe(false);
@@ -39,6 +40,12 @@ describe('what skill is worth on a whole course', () => {
     expect(finished(expert)).toBe(true);
     expect(expert.crashes).toBe(0);
     expect(expert.score).toBeGreaterThan(pump.score * 1.2);
+  });
+
+  it('adding air tricks on top scores clearly more again and still finishes without a crash', () => {
+    expect(finished(trickster)).toBe(true);
+    expect(trickster.crashes).toBe(0);
+    expect(trickster.score).toBeGreaterThan(expert.score * 1.15);
   });
 
   it('the expert scores at least 3x the pedal-only rider', () => {

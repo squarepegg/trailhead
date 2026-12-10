@@ -1,4 +1,5 @@
 import { NO_INPUT, type Controls } from './bike.ts';
+import { NO_TRICKS, TRICK } from './tricks.ts';
 import type { Run } from './run.ts';
 
 /** A scripted rider: reads the run, returns the controls for this tick. Used by tests to measure what skill is worth. */
@@ -30,6 +31,8 @@ export interface Skills {
   pumpTerrain: boolean;
   /** Pop every lip and hop every log. */
   pop: boolean;
+  /** Whip and barspin in the air whenever there is time to finish before touchdown. */
+  tricks?: boolean;
 }
 
 /**
@@ -38,6 +41,7 @@ export interface Skills {
  */
 export function expertBot(skills: Skills = { pumpTerrain: true, pop: true }, baseSlope = -0.12): Bot {
   let loading = false;
+  let nextTrick: 'whip' | 'barspin' = 'whip';
   /** Log crests (local maxima of the ground inside a logs feature), found once. */
   let crests: number[] | null = null;
   return (run) => {
@@ -77,7 +81,17 @@ export function expertBot(skills: Skills = { pumpTerrain: true, pop: true }, bas
       else if (loading && r < -0.01 && r > -EXPERT.pushWithin && !flattening) loading = false;
       pump = loading;
     } else loading = false;
-    return { pedal: true, brake: brake && !pump, pump, lean: 0, stroke: 0 };
+    let tricks = NO_TRICKS;
+    if (skills.tricks && !b.grounded && b.airTime > 0.2 && !b.jumpTricks.pose) {
+      const ttl = b.timeToLand;
+      const need = nextTrick === 'whip' ? TRICK.whipTime : TRICK.barspinTime;
+      // A tap is a rising edge: press only while no trick is running, then the pose shows and the press is dropped.
+      if (ttl !== null && ttl > need + 0.25) {
+        tricks = { ...NO_TRICKS, [nextTrick]: true };
+        nextTrick = nextTrick === 'whip' ? 'barspin' : 'whip';
+      }
+    }
+    return { pedal: true, brake: brake && !pump, pump, lean: 0, stroke: 0, tricks };
   };
 }
 

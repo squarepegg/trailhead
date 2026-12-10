@@ -7,12 +7,13 @@ import { FEEL } from './feel.ts';
 import { Fx } from './fx.ts';
 import { draw, type View } from './render.ts';
 import { Run } from './run.ts';
+import { TRICK_LABEL, tricksFromKeys } from './tricks.ts';
 import { mountTune } from './tune.ts';
 
 const params = new URLSearchParams(location.search);
 const BEST_KEY = 'trailhead.ride2.best';
 const MUTE_KEY = 'trailhead.ride2.mute';
-const CRASH_TEXT = { head: 'WIPEOUT', landing: 'CASED IT', fell: 'SHORT: INTO THE GAP', stalled: 'STALLED' } as const;
+const CRASH_TEXT = { head: 'WIPEOUT', landing: 'CASED IT', trick: 'BOTCHED A TRICK', fell: 'SHORT: INTO THE GAP', stalled: 'STALLED' } as const;
 /** A finished run's card ignores key presses for this long so a mashed key does not skip it. */
 const CARD_LOCK_MS = 350;
 const canvas = document.querySelector<HTMLCanvasElement>('#c')!;
@@ -25,6 +26,8 @@ let course: Course | null = null;
 let phase: View['phase'] = 'ready';
 let best = Number(localStorage.getItem(BEST_KEY) ?? 0);
 const keys = new Set<string>();
+/** Keys pressed since the last sim tick, so a tap shorter than one tick still counts. */
+const latched = new Set<string>();
 let overAt = 0;
 let seenLandings = 0;
 let seenCrash = 0;
@@ -71,6 +74,12 @@ async function load(): Promise<void> {
 }
 
 function controls(): Controls {
+  const result = controlsNow();
+  latched.clear();
+  return result;
+}
+
+function controlsNow(): Controls {
   const left = keys.has('ArrowLeft') || keys.has('KeyA');
   const right = keys.has('ArrowRight') || keys.has('KeyD');
   return {
@@ -80,6 +89,7 @@ function controls(): Controls {
     brake: keys.has('ArrowDown') || keys.has('KeyS'),
     lean: left === right ? 0 : left ? -1 : 1,
     stroke: 0,
+    tricks: tricksFromKeys(new Set([...keys, ...latched])),
   };
 }
 
@@ -97,12 +107,13 @@ function start(force = false): void {
   phase = 'run';
 }
 
-const GAME_KEYS = new Set(['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space', 'KeyW', 'KeyA', 'KeyS', 'KeyD', 'KeyR', 'KeyM', 'Enter']);
+const GAME_KEYS = new Set(['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space', 'KeyW', 'KeyA', 'KeyS', 'KeyD', 'KeyR', 'KeyM', 'Enter', 'KeyZ', 'KeyX', 'KeyC']);
 addEventListener('keydown', (e) => {
   if ((e.target as Element).closest?.('#tune')) return;
   if (!GAME_KEYS.has(e.code)) return;
   e.preventDefault();
   keys.add(e.code);
+  latched.add(e.code);
   sound.unlock();
   if (e.code === 'KeyM') {
     sound.setMuted(!sound.muted);
@@ -147,7 +158,7 @@ function frame(now: number): void {
         seenLandings = b.landings;
         const l = b.last;
         if (l.clean) sound.chime(b.combo);
-        toasts.push(l.clean ? { text: `${l.flips ? `${l.flips} FLIP${l.flips > 1 ? 'S' : ''} · ` : ''}CLEAN +${l.points}`, age: 0, color: '#2a7a3b' } : { text: 'SKETCHY', age: 0, color: '#b36b00' });
+        toasts.push(l.clean ? { text: `${l.tricks.map((t) => TRICK_LABEL[t]).join(' + ')}${l.tricks.length ? ' · ' : ''}${l.flips ? `${l.flips} FLIP${l.flips > 1 ? 'S' : ''} · ` : ''}CLEAN +${l.points}`, age: 0, color: '#2a7a3b' } : { text: 'SKETCHY', age: 0, color: '#b36b00' });
       }
       if (run.crashSeq !== seenCrash) {
         seenCrash = run.crashSeq;
@@ -187,5 +198,7 @@ function frame(now: number): void {
   requestAnimationFrame(frame);
 }
 
+// Read-only handle for headless checks.
+Object.assign(window, { __ride: { get run() { return run; } } });
 void load();
 requestAnimationFrame(frame);
