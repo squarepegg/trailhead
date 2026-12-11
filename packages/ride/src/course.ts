@@ -33,7 +33,7 @@ export type Style = 'flow' | 'tech' | 'send' | 'woods';
 
 /**
  * Baseline grade of a run (downhill rise over run, positive) by style; dormant repos get the mellow one whatever their style.
- * Every chunk in the run sits on this grade and ends on it. Mutable for `?tune` (R rebuilds the course).
+ * It is the baseline each section offsets from via SECTION_GRADE; a section's chunks sit on that sum and end on it. Mutable for `?tune` (R rebuilds the course).
  * Coasting top speed on each (measured, airDrag 0.6): 0.14 13.2 m/s, 0.16 14.1, 0.18 15.0, 0.20 15.8, 0.22 16.6.
  */
 export const GRADE: Record<Style | 'dormant', number> = {
@@ -56,7 +56,7 @@ export interface Stretch {
   rating: 'green' | 'blue' | 'black';
   /** Slope of the opening drop-in, from heat (positive, downhill). */
   pitch: number;
-  /** Baseline grade of the run (positive, downhill), from its style: every feature in the stretch sits on it. */
+  /** Baseline grade of the run (positive, downhill), from its style; each section sits on this plus its SECTION_GRADE offset. */
   grade: number;
   /** The opening drop-in: dirt, or rock for a tech stretch. */
   dropIn: 'steep' | 'slab';
