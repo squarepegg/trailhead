@@ -61,7 +61,7 @@ export interface Stretch {
   /** The opening drop-in: dirt, or rock for a tech stretch. */
   dropIn: 'steep' | 'slab';
   style: Style;
-  /** Man-made features in the run, in order, each from the style's pool (kickers, rollers and the drop-in aside). */
+  /** The pool features the sections placed, in order. Kickers, rollers and the drop-in are not in it. */
   extras: Extra[];
   /** The run as named sections, top to bottom: a drop-in, then the style's mix, then a finish line. */
   sections: Section[];
