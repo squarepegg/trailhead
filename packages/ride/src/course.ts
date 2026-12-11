@@ -102,22 +102,23 @@ const MIX: Record<Style, Exclude<SectionKind, 'drop-in' | 'finish'>[]> = {
   woods: ['tech', 'flow'],
 };
 
-export type Extra = 'berm' | 'skinny' | 'logs' | 'whoops' | 'bigdrop' | 'bridge' | 'drop' | 'double' | 'table' | 'stepup' | 'stepdown' | 'rockroll' | 'wallride';
+export type Extra = 'berm' | 'skinny' | 'logs' | 'whoops' | 'bigdrop' | 'bridge' | 'drop' | 'double' | 'table' | 'stepup' | 'stepdown' | 'rockroll' | 'wallride' | 'manual' | 'fork';
 
 /**
  * The pool: every extra (an `Extra`) a style's run places, and no other; its sections decide where. Kickers, gaps and rollers are not
  * extras: the jump line (events) and the age rollers go on every run whatever its style. A dormant run places only berms from the pool.
  * `table` on the list is also what puts tables in the flow section and the finish line; `stepup` puts a step-up in every second
- * table's place in a flow section (A-Line style: berm, table, berm, step-up); `wallride` puts a wall in a flow section without tables.
+ * table's place in a flow section (A-Line style: berm, table, berm, step-up); `wallride` puts a wall in a flow section without tables;
+ * `manual` puts a manual pad in the pump section (bare rock on a tech run).
  */
 export const STYLES: Record<Style, Extra[]> = {
-  flow: ['berm', 'table', 'stepup', 'whoops'],
-  tech: ['logs', 'skinny', 'bridge', 'rockroll', 'whoops'],
+  flow: ['berm', 'table', 'stepup', 'whoops', 'manual'],
+  tech: ['logs', 'skinny', 'bridge', 'rockroll', 'fork', 'whoops', 'manual'],
   send: ['bigdrop', 'double', 'drop', 'stepdown', 'berm', 'table'],
-  woods: ['logs', 'skinny', 'bridge', 'rockroll', 'berm', 'wallride'],
+  woods: ['logs', 'skinny', 'bridge', 'rockroll', 'fork', 'berm', 'wallride'],
 };
 /** Features a tech section and a send section pick from, in the order the hash rotates. */
-export const TECH: Extra[] = ['logs', 'rockroll', 'skinny', 'bridge'];
+export const TECH: Extra[] = ['logs', 'rockroll', 'fork', 'skinny', 'bridge'];
 export const SEND: Extra[] = ['stepdown', 'bigdrop', 'double', 'drop'];
 const STYLE_NAMES = Object.keys(STYLES) as Style[];
 
@@ -136,6 +137,8 @@ const place = (p: PathBuilder, e: Extra): void => {
     case 'stepdown': return C.stepDown(p);
     case 'rockroll': return C.rockRoll(p);
     case 'wallride': return C.wallride(p);
+    case 'manual': return C.manualPad(p);
+    case 'fork': return C.fork(p);
   }
 };
 
@@ -283,6 +286,12 @@ export function buildCourse(views: readonly ProjectView[], now = Date.now()): Co
           }
           case 'pump':
             C.rollers(p, rolls);
+            if (!dormant && has('manual')) {
+              if (style === 'tech') {
+                C.manualPad(p, true);
+                extras.push('manual');
+              } else put('manual');
+            }
             if (!dormant) put('whoops');
             break;
         }

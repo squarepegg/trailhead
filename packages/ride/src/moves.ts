@@ -1,14 +1,16 @@
 import type { Bike, Controls } from './bike.ts';
 import type { Feature } from './ground.ts';
 
-/** The one natural move each stage (c) feature offers. */
-export type MoveId = 'stepup' | 'stepdown' | 'rockroll' | 'wallride';
+/** The one natural move each feature from stage (c) on offers. */
+export type MoveId = 'stepup' | 'stepdown' | 'rockroll' | 'wallride' | 'manual' | 'highline';
 
 export const MOVE_LABEL: Record<MoveId, string> = {
   stepup: 'STEPPED UP',
   stepdown: 'SENT DEEP',
   rockroll: 'COMMITTED',
   wallride: 'WALLRIDE',
+  manual: 'MANUAL',
+  highline: 'HIGH LINE',
 };
 
 /** Points for each move. Mutable for `?tune`. Added to the score as they are, outside the landing combo. */
@@ -17,6 +19,8 @@ export const MOVES: Record<MoveId, number> = {
   stepdown: 120,
   rockroll: 100,
   wallride: 200,
+  manual: 150,
+  highline: 150,
 };
 
 /** Metres past a step-up's lip by which the rider must have let go of a load for it to count as a pop. */
@@ -28,19 +32,30 @@ const ROCK_ON = 0.5;
 /** What a wallride asks: the share of the wall you must ride with the wheels on it. */
 const WALL_ON = 0.9;
 
+/** What a manual asks: the share of the pad's top you must ride on the back wheel. */
+const MANUAL_ON = 0.8;
+
+/** What a high line asks: the share of the second half of a fork's deck you must ride on it (the first half has the hop in it). */
+const DECK_ON = 0.8;
+
+/** Metres past a fork's end that a fast rider's drop can still land and pay HIGH LINE. */
+const HIGH_LONG = 10;
+
 /**
  * Judges the natural moves. Pure: call `update` once per tick after the bike steps and survives, `reset` after a crash.
  * - step-up: pop its lip (load the bike in the last 3 m before it, let go by `POP_LATE` past it) and land clean on its top (`zone`), not short on its face.
  * - step-down: a clean landing in its sweet spot (`zone`), not short and not flat beyond it.
  * - rock roll: the whole face (`zone`) with the brake never touched and the wheels on the rock at least half the way.
  * - wallride: the whole wall (`zone`) without sliding off, wheels on it nearly all the way.
+ * - manual: a pad's top (`zone`) on the back wheel, front up at least `MANUAL_ON` of the way.
+ * - high line: a fork's deck (`zone`) ridden to its end, then a clean landing off its drop before the fork ends.
  */
 export class MoveTracker {
   points = 0;
   /** Increments on every move, so a renderer can toast it. */
   seq = 0;
   last: MoveId | null = null;
-  readonly count: Record<MoveId, number> = { stepup: 0, stepdown: 0, rockroll: 0, wallride: 0 };
+  readonly count: Record<MoveId, number> = { stepup: 0, stepdown: 0, rockroll: 0, wallride: 0, manual: 0, highline: 0 };
   #landings = 0;
   /** Step-up lips: how deep the rider loaded on the approach, and whether the lip was popped. */
   #load = 0;
@@ -51,6 +66,10 @@ export class MoveTracker {
   #prevX = 0;
   #rock: { f: Feature; braked: boolean; on: number; ticks: number } | null = null;
   #wall: { f: Feature; on: number; ticks: number; lost: boolean } | null = null;
+  #pad: { f: Feature; on: number; ticks: number } | null = null;
+  #deck: { f: Feature; on: number; ticks: number } | null = null;
+  /** A fork whose deck was ridden to its end: its drop's landing is what pays. */
+  #high: Feature | null = null;
 
   /** After a crash: drop every attempt in progress and pick up from where the bike is now (its respawn point). */
   reset(b?: Pick<Bike, 'landings' | 'x'>): void {
@@ -60,6 +79,9 @@ export class MoveTracker {
     }
     this.#rock = null;
     this.#wall = null;
+    this.#pad = null;
+    this.#deck = null;
+    this.#high = null;
     this.#popped.clear();
     this.#paid.clear();
     this.#load = 0;
@@ -91,6 +113,11 @@ export class MoveTracker {
           this.#award(f.kind as MoveId);
         }
       }
+      const h = this.#high;
+      if (h) {
+        if (l?.clean && l.x >= h.zone!.x1 && l.x <= h.x1 + HIGH_LONG) this.#award('highline');
+        this.#high = null;
+      }
     }
     const here = (kind: Feature['kind']) => features.find((f) => f.kind === kind && f.zone && b.x >= f.zone.x0 && b.x < f.zone.x1);
 
@@ -120,6 +147,37 @@ export class MoveTracker {
       } else {
         if (!w.lost && w.on >= WALL_ON * w.ticks) this.#award('wallride');
         this.#wall = null;
+      }
+    }
+
+    const pad = here('manual');
+    if (pad && this.#pad?.f !== pad) this.#pad = { f: pad, on: 0, ticks: 0 };
+    if (this.#pad) {
+      const k = this.#pad;
+      if (b.x < k.f.zone!.x1) {
+        k.ticks++;
+        if (b.manualing) k.on++;
+      } else {
+        if (k.on >= MANUAL_ON * k.ticks) this.#award('manual');
+        this.#pad = null;
+      }
+    }
+
+    // A drop rolled too short to be a graded landing pays nothing, and is forgotten once the rider is past it.
+    if (this.#high && b.x > this.#high.x1 + HIGH_LONG) this.#high = null;
+    const fork = here('fork');
+    if (fork && this.#deck?.f !== fork) this.#deck = { f: fork, on: 0, ticks: 0 };
+    if (this.#deck) {
+      const k = this.#deck;
+      const z = k.f.zone!;
+      if (b.x < z.x1) {
+        if (b.x >= (z.x0 + z.x1) / 2) {
+          k.ticks++;
+          if (b.surface === 'wood') k.on++;
+        }
+      } else {
+        if (k.ticks > 0 && k.on >= DECK_ON * k.ticks) this.#high = k.f;
+        this.#deck = null;
       }
     }
   }

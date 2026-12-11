@@ -45,6 +45,9 @@ const FAIR: [string, (p: PathBuilder) => void, number[]][] = [
   ['stepDown', C.stepDown, [10, 12, 14, 16, 18, 20]],
   ['rockRoll', C.rockRoll, [8, 10, 12, 14, 16, 18, 20]],
   ['wallride', C.wallride, [8, 10, 12, 14, 16, 18, 20]],
+  ['manualPad', C.manualPad, [8, 10, 12, 14, 16, 18, 20]],
+  ['manualPad (rock)', (p) => C.manualPad(p, true), [8, 10, 12, 14, 16, 18, 20]],
+  ['fork', C.fork, [8, 10, 12, 14, 16, 18, 20]],
 ];
 
 /** Every baseline a course can use: the old fixed one, and each run grade with each section's offset (8% to 23% today). */

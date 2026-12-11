@@ -230,7 +230,7 @@ function textPlane(w: number, h: number, draw: (ctx: CanvasRenderingContext2D, c
   return m;
 }
 
-const FEATURE_COLOR: Partial<Record<string, string>> = { logs: '#4a321c', whoops: '#a98a5c', berm: '#c9a77a', kicker: '#a98a5c', gap: '#a98a5c', double: '#a98a5c', table: '#b8925f', steep: '#8b6a45', bridge: '#b98b52', stepup: '#b8925f', stepdown: '#a98a5c' };
+const FEATURE_COLOR: Partial<Record<string, string>> = { logs: '#4a321c', whoops: '#a98a5c', berm: '#c9a77a', kicker: '#a98a5c', gap: '#a98a5c', double: '#a98a5c', table: '#b8925f', steep: '#8b6a45', bridge: '#b98b52', stepup: '#b8925f', stepdown: '#a98a5c', manual: '#c9a77a' };
 
 export interface Label {
   text: string;

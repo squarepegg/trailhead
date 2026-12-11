@@ -107,6 +107,8 @@ export const LABEL: Partial<Record<string, [string, string]>> = {
   stepdown: ['STEP-DOWN', '#7a4bd1'],
   rockroll: ['ROCK ROLL', '#5d5d66'],
   wallride: ['WALLRIDE', '#a0622c'],
+  manual: ['MANUAL', '#2a6a9a'],
+  fork: ['FORK: HOP HIGH', '#d33'],
 };
 
 const rand = (n: number): number => {
@@ -227,6 +229,8 @@ function drawFeatures(v: View, left: number, right: number): void {
     else if (f.kind === 'whoops') stroke(v, f.x0, f.x1, '#a98a5c', 0.45);
     else if (f.kind === 'kicker' || f.kind === 'gap' || f.kind === 'double' || f.kind === 'table' || f.kind === 'stepup' || f.kind === 'stepdown') stroke(v, f.x0, f.lip!, '#a98a5c', 0.6);
     else if (f.kind === 'slab') stroke(v, f.x0, f.x1, '#8d8a85', 0.7);
+    else if (f.kind === 'manual') stroke(v, f.zone!.x0, f.zone!.x1, '#c9a77a', 0.5);
+    else if (f.kind === 'fork') stroke(v, f.zone!.x0 + 2, f.zone!.x1 - 4, '#4a321c', 0.3);
     const label = LABEL[f.kind];
     if (label) sign(v, f.x0 - 3, label[0], label[1]);
     if (f.lip !== undefined) {
@@ -499,12 +503,14 @@ function drawHud(v: View): void {
 
   // Controls, always on screen: the ground moves, then the air tricks (taps finish before landing, holds let go 0.3 s before).
   const legend = [
-    'GROUND   Space hold = load, let go = pump / hop   ↓ brake',
+    'GROUND   Space hold = load, let go = pump / hop   ↓ brake   ← manual',
     'AIR      ← → flip   Space superman (hold)',
     '         Z whip   X barspin   C can-can   (taps: finish before you land)',
     '         ↑ no-hander   ↓ tabletop   (holds: let go 0.3 s before you land)',
     'LINES    step-up: pop the lip, land on top   step-down: land deep, not flat',
     '         rock roll: no brake on the face   wallride: keep 10 m/s or slide off',
+    '         manual: hold ← on the pad, let go for a blink before you loop out',
+    '         fork: hop onto the deck for the fast high line, or roll the roots under it',
     'R restart   M sound   V 2D / 3D',
   ];
   ctx.font = '12px ui-monospace, Menlo, monospace';

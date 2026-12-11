@@ -48,6 +48,15 @@ export interface Tuning {
   /** On the ground: lean torque (back/forward) and angular damping. */
   leanTorque: number;
   angularDamping: number;
+  /**
+   * Manual: holding back on the ground with the rear wheel down shifts the rider's weight back and lifts the front toward
+   * `manualBalance` (rad over the surface) with this gain (N m per rad). The balance point drifts up `manualCreep` rad/s for as long
+   * as you hold, so a held manual loops out: let go and press again to bring it back. Past `loopOut` the rider steps off the back.
+   */
+  manualHold: number;
+  manualBalance: number;
+  manualCreep: number;
+  loopOut: number;
   /** In the air: leaning commands this spin rate (rad/s); the bike follows it with a rate controller of this gain (N m per rad/s). */
   airSpin: number;
   airRate: number;
@@ -87,6 +96,10 @@ export const TUNING: Tuning = {
   strokeTime: 0.3,
   leanTorque: 330,
   angularDamping: 56,
+  manualHold: 1500,
+  manualBalance: 0.4,
+  manualCreep: 0.3,
+  loopOut: 0.9,
   airSpin: 8,
   airRate: 250,
   landingAssist: 1,
@@ -95,6 +108,8 @@ export const TUNING: Tuning = {
 };
 
 export const STEP = 1 / 120;
+/** Extra angular damping (N m per rad/s) while a manual is held, so it settles on its balance point instead of swinging past it. */
+const MANUAL_DAMPING = 300;
 const SUBSTEPS = 4;
 const TAU = Math.PI * 2;
 export const wrap = (a: number): number => a - TAU * Math.round(a / TAU);
@@ -147,7 +162,7 @@ export class Bike {
   frontOn = false;
   crashed = false;
   /** Why the last crash happened. */
-  crashCause: 'head' | 'landing' | 'trick' | null = null;
+  crashCause: 'head' | 'landing' | 'trick' | 'loopout' | null = null;
   /** Rider weight offset along the bike's up axis (m): negative loaded, positive pushed. */
   ext = 0;
   time = 0;
@@ -180,6 +195,11 @@ export class Bike {
   readonly jumpTricks = new TrickTracker();
   /** Slid off the wall you are on: it does not take you back until you are past it. */
   #offWall = false;
+  /** Seconds the current manual has been held (lean back on the ground with the rear down), and the rear wheel's surface angle. */
+  #manualTime = 0;
+  /** In a manual the rider pulled up (held back with the front off), until the front comes down or the rear leaves the ground. */
+  #inManual = false;
+  #rearSurf = 0;
 
   /** A wall holds you: you are at least `WALL.stickSpeed` and have not slid off this wall. */
   get holdingWall(): boolean {
@@ -210,6 +230,16 @@ export class Bike {
   }
 
   /** What the wheels are on, for sound and dust. */
+  /** Nose-up angle (rad) over the surface under the rear wheel. */
+  get pitch(): number {
+    return wrap(this.angle - this.#rearSurf);
+  }
+
+  /** On the back wheel: rear down, front up. */
+  get manualing(): boolean {
+    return this.rearOn && !this.frontOn && this.pitch > 0.05;
+  }
+
   get surface(): 'air' | 'dirt' | 'wood' | 'rock' {
     return this.grounded ? this.ground.surfaceAt(this.x, this.y) : 'air';
   }
@@ -249,6 +279,8 @@ export class Bike {
     this.crashed = false;
     this.crashCause = null;
     this.#offWall = false;
+    this.#manualTime = 0;
+    this.#inManual = false;
     this.ext = 0;
     this.#extVel = 0;
     this.#pushTo = null;
@@ -276,6 +308,14 @@ export class Bike {
     for (let i = 0; i < SUBSTEPS; i++) this.#sub(c, dt);
     this.time += STEP;
     this.#strokeLeft = Math.max(0, this.#strokeLeft - STEP);
+    this.#manualTime = c.lean === -1 && this.rearOn ? this.#manualTime + STEP : 0;
+    if (!this.rearOn || this.frontOn) this.#inManual = false;
+    else if (this.#manualTime > 0) this.#inManual = true;
+    // Past the loop-out angle a manual cannot be saved, held or not: letting go there still falls back over.
+    if (this.#inManual && this.pitch > this.tuning.loopOut && !this.crashed) {
+      this.crashed = true;
+      this.crashCause = 'loopout';
+    }
     this.#grade();
   }
 
@@ -350,6 +390,7 @@ export class Bike {
         const cy = hit.below ? py - ny * hit.d : hit.qy;
         torque += (cx - this.x) * Fy - (cy - this.y) * Fx;
         reaction = t.wheelRadius * ft;
+        if (wh.rear) this.#rearSurf = Math.atan2(-nx, ny);
         if (wh.rear) rearOn = true;
         else frontOn = true;
       } else if (this.holdingWall) {
@@ -374,7 +415,7 @@ export class Bike {
       const ry = pt.x * sin + pt.y * cos;
       const px = this.x + rx;
       const py = this.y + ry;
-      const hit = this.ground.nearest(px, py, pt.r, this.holdingWall);
+      const hit = this.ground.nearest(px, py, pt.r, this.holdingWall, true);
       if (!hit) continue;
       if (isHead) {
         if (!this.crashed) this.crashCause = 'head';
@@ -401,7 +442,11 @@ export class Bike {
       }
       torque += Math.max(-600, Math.min(600, t.airRate * (target - this.w)));
     } else {
-      torque -= c.lean * t.leanTorque + t.angularDamping * this.w;
+      if (c.lean === -1 && rearOn) {
+        // Manual: the rider's weight goes back and holds the front up at a balance point, which drifts up for as long as you hold.
+        const target = t.manualBalance + t.manualCreep * this.#manualTime;
+        torque += t.manualHold * (target - wrap(this.angle - this.#rearSurf)) - (t.angularDamping + MANUAL_DAMPING) * this.w;
+      } else torque -= c.lean * t.leanTorque + t.angularDamping * this.w;
     }
 
     this.vx += (fx / t.mass) * dt;

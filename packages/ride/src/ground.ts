@@ -4,6 +4,8 @@ export interface Deck {
   ys: number[];
   /** A wallride's wall: it only holds a rider going at least `WALL.stickSpeed`. Slower, it is not there and the rider drops to the dirt under it. */
   wall?: boolean;
+  /** A fork's high line: only wheels ride it, so a rider who does not hop onto it passes under it, body and all. */
+  hop?: boolean;
 }
 
 /** The wallride rule. Mutable for `?tune`. */
@@ -103,13 +105,14 @@ export class Ground {
   /**
    * Nearest surface point to (px, py) within `reach`, and the surface's upward normal there.
    * `below` is true when the point is under the ground (tunnelled), so callers can push it back out.
-   * Decks only count from above, and wall decks only when `walls` (the rider is holding a wall: `Bike`).
+   * Decks only count from above, wall decks only when `walls` (the rider is holding a wall: `Bike`), and hop decks only for a wheel
+   * (not `body`).
    */
-  nearest(px: number, py: number, reach: number, walls = true): { qx: number; qy: number; nx: number; ny: number; d: number; below: boolean } | null {
+  nearest(px: number, py: number, reach: number, walls = true, body = false): { qx: number; qy: number; nx: number; ny: number; d: number; below: boolean } | null {
     let best = this.#scan(this.xs, this.ys, true, px, py, reach, null);
     for (const d of this.decks) {
       if (px + reach < d.xs[0]! || px - reach > d.xs[d.xs.length - 1]!) continue;
-      if (d.wall && !walls) continue;
+      if ((d.wall && !walls) || (d.hop && body)) continue;
       best = this.#scan(d.xs, d.ys, false, px, py, reach, best);
     }
     return best && best.d <= reach ? best : null;
@@ -168,12 +171,15 @@ export type Knot = readonly [x: number, y: number, slope: number];
 export interface Feature {
   kind:
     | 'kicker' | 'drop' | 'bigdrop' | 'gap' | 'double' | 'bridge' | 'rollers' | 'whoops' | 'logs' | 'skinny' | 'berm' | 'swell' | 'steep' | 'slab' | 'table'
-    | 'stepup' | 'stepdown' | 'rockroll' | 'wallride';
+    | 'stepup' | 'stepdown' | 'rockroll' | 'wallride' | 'manual' | 'fork';
   x0: number;
   x1: number;
   /** Take-off lip x for jumps. */
   lip?: number;
-  /** Where the feature's natural move is judged (`moves.ts`): a step-up's top, a step-down's sweet spot, a rock roll's face, a wall. */
+  /**
+   * Where the feature's natural move is judged (`moves.ts`): a step-up's top, a step-down's sweet spot, a rock roll's face, a wall, a
+   * manual pad's top, a fork's high line (its deck).
+   */
   zone?: { x0: number; x1: number };
 }
 

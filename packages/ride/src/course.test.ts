@@ -108,7 +108,7 @@ describe('a stretch is more than rolling dirt', () => {
       expect(a.stretches[0]!.style).toBe(style);
     }
     const flow = buildCourse([view(named('flow'), 60, 1, 8)], now).stretches[0]!;
-    expect(flow.extras.every((e) => ['berm', 'table', 'stepup', 'whoops', 'drop'].includes(e))).toBe(true);
+    expect(flow.extras.every((e) => ['berm', 'table', 'stepup', 'whoops', 'manual', 'drop'].includes(e))).toBe(true);
   });
 
   it('each run has its own baseline grade by style, steeper than the old fixed 12%, and a dormant run is the mellowest', () => {
@@ -197,7 +197,7 @@ describe('a run is a sequence of named sections', () => {
   });
 
   // Many repos of every style, hot and quiet, fresh and not, plus dormant ones: every way a run can be built.
-  const EXTRA = new Set<string>(['berm', 'skinny', 'logs', 'whoops', 'bigdrop', 'bridge', 'drop', 'double', 'table', 'stepup', 'stepdown', 'rockroll', 'wallride']);
+  const EXTRA = new Set<string>(['berm', 'skinny', 'logs', 'whoops', 'bigdrop', 'bridge', 'drop', 'double', 'table', 'stepup', 'stepdown', 'rockroll', 'wallride', 'manual', 'fork']);
   const many = STYLE_ORDER.flatMap((style) =>
     Array.from({ length: 12 }, (_, k) => {
       const v = view(named(style, k), 50 + k, k % 3 === 0 ? 2 : k % 3 === 1 ? 30 : 200, k % 2 ? 5 : 1, 1 + k);
@@ -240,7 +240,7 @@ describe('a run is a sequence of named sections', () => {
               break;
             }
             case 'pump':
-              expect(got, why).toEqual(s.dormant ? [] : ['whoops']);
+              expect(got, why).toEqual(s.dormant ? [] : STYLES[s.style].includes('manual') ? ['manual', 'whoops'] : ['whoops']);
               break;
             case 'finish':
               expect(got, why).toEqual(table ? ['table'] : []);
