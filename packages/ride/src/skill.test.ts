@@ -15,7 +15,8 @@ function ride(bot: Bot, seconds: number): Run {
 }
 
 describe('what skill is worth on a whole course', () => {
-  const T = 260;
+  // The slowest finishers (the expert and the trickster, who slow for every lip) take 350 s on the demo course: about 9% headroom.
+  const T = 380;
   const finished = (r: Run) => r.over && !r.dead;
   const pedal = ride(pedalBot, T);
   const steady = ride(expertBot({ pumpTerrain: false, pop: false }), T);
@@ -36,7 +37,9 @@ describe('what skill is worth on a whole course', () => {
 
   it('pumping the terrain adds score on top, and popping lips and hopping logs adds more', () => {
     expect(finished(pump)).toBe(true);
-    expect(pump.score).toBeGreaterThan(steady.score * 1.15);
+    // The A-Line tables give every rider more landing points, so pumping's gain (about 2.8k on the demo course, as it was before
+    // the sections) is a smaller share of the whole than the 1.15x it used to be.
+    expect(pump.score).toBeGreaterThan(steady.score * 1.1);
     expect(finished(expert)).toBe(true);
     expect(expert.crashes).toBe(0);
     expect(expert.score).toBeGreaterThan(pump.score * 1.2);
@@ -65,16 +68,26 @@ describe('every style of run, at its own grade, is rideable with skill', () => {
     for (let i = 0, n = 0; ; i++) if (STYLES[hash32(`/r${i}`) % 4] === style && n++ === k) return `r${i}`;
   };
 
+  const go = (c: ReturnType<typeof buildCourse>, bot: Bot) => {
+    const r = new Run(c);
+    for (let i = 0; i < 120 * 200 && !r.over; i++) r.step(bot(r));
+    return r;
+  };
+
+  it('two dormant runs (the flattest grades, 8% in the pump section): the safe rider and the expert finish without a crash', () => {
+    const c = buildCourse([view(named('tech', 2), 400, 200, 0, 1), view(named('flow', 2), 300, 120, 0, 1)], now);
+    expect(c.stretches.every((s) => s.dormant)).toBe(true);
+    const steady = go(c, expertBot({ pumpTerrain: false, pop: false }));
+    const expert = go(c, expertBot());
+    expect([finishedClean(steady), finishedClean(expert)]).toEqual([true, true]);
+    expect(expert.score).toBeGreaterThan(steady.score);
+  });
+
   for (const style of STYLES) {
     it(`two ${style} runs, hot and fresh: the safe rider and the expert finish without a crash, and the expert scores more`, () => {
       const c = buildCourse([view(named(style, 0), 90, 1, 9, 40), view(named(style, 1), 60, 3, 2, 5)], now);
-      const go = (bot: Bot) => {
-        const r = new Run(c);
-        for (let i = 0; i < 120 * 200 && !r.over; i++) r.step(bot(r));
-        return r;
-      };
-      const steady = go(expertBot({ pumpTerrain: false, pop: false }));
-      const expert = go(expertBot());
+      const steady = go(c, expertBot({ pumpTerrain: false, pop: false }));
+      const expert = go(c, expertBot());
       expect([finishedClean(steady), finishedClean(expert)]).toEqual([true, true]);
       expect(expert.score).toBeGreaterThan(steady.score * 1.5);
     });

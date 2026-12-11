@@ -1,22 +1,28 @@
 /**
- * `?tune`: one slider per tunable, editing the live TUNING and FEEL objects, plus a button per action
+ * `?tune`: one slider per tunable, editing the live objects (TUNING, FEEL, ...) under a heading each, plus a button per action
  * (keys pressed inside the panel stay in it, so an action such as "rebuild course" needs a button).
+ * A section holding any negative value (an offset, such as SECTION_GRADE) gets sliders that run as far below 0 as above it.
  */
-export function mountTune(sections: object[], actions: Record<string, () => void> = {}): void {
+export function mountTune(sections: Record<string, object>, actions: Record<string, () => void> = {}): void {
   const box = document.createElement('div');
   box.id = 'tune';
-  for (const section of sections) {
-    // Each section is a flat, live object of numbers (TUNING, FEEL).
+  for (const [name, section] of Object.entries(sections)) {
+    // Each section is a flat, live object of numbers.
     const knobs = section as Record<string, number>;
+    const signed = Object.values(knobs).some((x) => x < 0);
+    const heading = document.createElement('b');
+    heading.textContent = name;
+    box.append(heading);
     for (const key of Object.keys(knobs)) {
       const v = knobs[key]!;
       const label = document.createElement('label');
       const range = document.createElement('input');
       const num = document.createElement('span');
+      const max = Math.max(Math.abs(v) * 3, 1);
       range.type = 'range';
-      range.min = '0';
-      range.max = String(Math.max(v * 3, 1));
-      range.step = String(Math.max(v, 1) / 200);
+      range.min = String(signed ? -max : 0);
+      range.max = String(max);
+      range.step = String(Math.max(Math.abs(v), 1) / 200);
       range.value = String(v);
       num.textContent = String(v);
       range.oninput = () => {

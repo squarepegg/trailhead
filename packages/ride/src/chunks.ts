@@ -11,6 +11,12 @@ const G = 9.81;
 /** Bench after a steep pitch or a long landing: flatter than any baseline so the speed it built is shed before the next feature. */
 const BENCH_SLOPE = -0.02;
 
+/** Ease the trail from slope `from` onto the run's current baseline (`p.slope`) over `len` metres: the join between two sections of different grade. */
+export function regrade(p: PathBuilder, from: number, len = 10): void {
+  if (Math.abs(from - p.slope) < 1e-9) return;
+  p.blendTo(len, p.slope, from);
+}
+
 /** Rolling bumps: `rolls` crest-and-trough pairs on an average downhill `slope` (default the course baseline). */
 export function rollers(p: PathBuilder, rolls: number, roll = 14, amp = 0.9, kind: 'rollers' | 'whoops' | 'swell' = 'rollers', slope = p.slope): void {
   const x0 = p.x;

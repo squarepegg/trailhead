@@ -59,7 +59,8 @@ export function expertBot(skills: Skills = { pumpTerrain: true, pop: true }, bas
       if (f.lip !== undefined && f.lip > b.x) {
         const d = f.lip - b.x;
         if (d < EXPERT.popWindow) {
-          pump = skills.pop;
+          // A skinny's deck end is rolled, not popped: a pop off it on a steep section noses the bike into the landing.
+          pump = skills.pop && f.kind !== 'skinny';
           special = true;
         } else {
           // Settle before a jump: no pumping on the approach, shed speed if it would overshoot.

@@ -1,5 +1,5 @@
 import type { Bike } from './bike.ts';
-import { stretchAt } from './course.ts';
+import { sectionAt, signText, stretchAt } from './course.ts';
 import { FEEL } from './feel.ts';
 import { lineStrength, type Fx } from './fx.ts';
 import type { TrickId } from './tricks.ts';
@@ -272,7 +272,7 @@ function drawFeatures(v: View, left: number, right: number): void {
     ctx.fillText(s.view.name, x + 2.6 * k, y - 6.3 * k, w - 3 * k);
     ctx.font = `${Math.max(9, 0.8 * k)}px system-ui, sans-serif`;
     ctx.fillStyle = '#333';
-    ctx.fillText(`${s.style} · ${s.dropIn === 'slab' ? 'slab' : 'drop-in'} · ${s.kickers} jumps${s.fresh ? ' · fresh gap' : ''}${s.dormant ? ' · dormant' : ''}${s.extras.length ? ` · ${s.extras.join(', ')}` : ''}`, x + 0.5 * k, y - 4.7 * k, w - k);
+    ctx.fillText(signText(s), x + 0.5 * k, y - 4.7 * k, w - k);
   }
 }
 
@@ -517,7 +517,10 @@ function drawHud(v: View): void {
     ctx.font = '600 14px system-ui, sans-serif';
     ctx.fillText(s.view.name, W / 2, 28);
     ctx.font = '12px system-ui, sans-serif';
-    ctx.fillText(`${s.style} ${Math.round(s.grade * 100)}% grade · ${s.view.events} events → ${s.kickers} jumps · active ${Math.round(days)} d → ${s.rolls} rollers · heat ${s.view.heat.toFixed(1)} → ${Math.round(s.pitch * 100)}% drop-in, pace`, W / 2, 46);
+    const sec = sectionAt(s, b.x);
+    // The drop-in's face is the pitch; its section grade is the run grade it lands on.
+    const where = sec?.kind === 'drop-in' ? `drop-in ${Math.round(s.pitch * 100)}% onto ${Math.round(sec.grade * 100)}%` : `${sec?.kind ?? ''} ${Math.round((sec?.grade ?? s.grade) * 100)}% grade`;
+    ctx.fillText(`${s.style} · ${where} · ${s.view.events} events → ${s.kickers} jumps · active ${Math.round(days)} d → ${s.rolls} rollers · heat ${s.view.heat.toFixed(1)} → ${Math.round(s.pitch * 100)}% drop-in, pace`, W / 2, 46);
   }
 
   ctx.textAlign = 'center';
