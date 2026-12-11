@@ -54,6 +54,10 @@ describe('a step-up', () => {
     const short = ride(C.stepUp, 9, pop).r;
     expect(short.crashes).toBe(0);
     expect(short.moves.count.stepup).toBe(0);
+    // Loading and holding it through takeoff is not a pop: letting go is what pushes you up.
+    const held = ride(C.stepUp, 15, (r, f) => ({ pump: f.lip! - r.bike.x < 3 && r.bike.x < f.lip! + 3 })).r;
+    expect(held.crashes).toBe(0);
+    expect(held.moves.count.stepup).toBe(0);
   });
 });
 
@@ -107,6 +111,16 @@ describe('a rock roll', () => {
     const braked = ride(C.rockRoll, 12, (r, f) => ({ brake: r.bike.x > f.zone!.x0 && r.bike.x < f.zone!.x1 })).r;
     expect(braked.crashes).toBe(0);
     expect(braked.moves.count.rockroll).toBe(0);
+  });
+
+  it('pays nothing for flying over the face: at 16 m/s you clear it without touching the rock', () => {
+    let on = 0;
+    const flown = ride(C.rockRoll, 16, () => ({}), (r, f) => {
+      if (r.bike.x > f.zone!.x0 && r.bike.x < f.zone!.x1 && r.bike.surface === 'rock') on++;
+    }).r;
+    expect(flown.crashes).toBe(0);
+    expect(on).toBe(0);
+    expect(flown.moves.count.rockroll).toBe(0);
   });
 
   it('a crash on the tick you finish the face pays nothing', () => {
