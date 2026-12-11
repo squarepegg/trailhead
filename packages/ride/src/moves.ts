@@ -39,6 +39,8 @@ export class MoveTracker {
   /** Step-up lips: how deep the rider loaded on the approach, and whether the lip was popped. */
   #load = 0;
   readonly #popped = new Set<Feature>();
+  /** Step-ups and step-downs already paid since the last crash: a second clean landing in the same zone pays nothing. */
+  readonly #paid = new Set<Feature>();
   #prevX = 0;
   #rock: { f: Feature; braked: boolean } | null = null;
   #wall: { f: Feature; on: number; ticks: number; lost: boolean } | null = null;
@@ -47,6 +49,7 @@ export class MoveTracker {
     this.#rock = null;
     this.#wall = null;
     this.#popped.clear();
+    this.#paid.clear();
     this.#load = 0;
   }
 
@@ -66,7 +69,10 @@ export class MoveTracker {
       const l = b.last;
       if (l?.clean) {
         const f = features.find((f) => (f.kind === 'stepup' || f.kind === 'stepdown') && f.zone && l.x >= f.zone.x0 && l.x <= f.zone.x1);
-        if (f && (f.kind === 'stepdown' || this.#popped.has(f))) this.#award(f.kind as MoveId);
+        if (f && !this.#paid.has(f) && (f.kind === 'stepdown' || this.#popped.has(f))) {
+          this.#paid.add(f);
+          this.#award(f.kind as MoveId);
+        }
       }
     }
     const here = (kind: Feature['kind']) => features.find((f) => f.kind === kind && f.zone && b.x >= f.zone.x0 && b.x < f.zone.x1);

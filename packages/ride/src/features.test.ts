@@ -4,7 +4,7 @@ import { expertBot } from './bots.ts';
 import * as C from './chunks.ts';
 import { GRADE, SECTION_GRADE } from './course.ts';
 import { Ground, PathBuilder, WALL, type Feature } from './ground.ts';
-import { MOVES } from './moves.ts';
+import { MOVES, MoveTracker } from './moves.ts';
 import { Run } from './run.ts';
 
 /** One feature on a run of `grade`, with run-in and run-out, as a course a `Run` can ride. */
@@ -72,6 +72,23 @@ describe('a step-down', () => {
     const short = ride(C.stepDown, 8).r;
     expect(short.crashes).toBe(0);
     expect(short.moves.count.stepdown).toBe(0);
+  });
+
+  it('pays once: a second clean landing in the same sweet spot pays nothing until a crash resets it', () => {
+    const { c, feature } = course(C.stepDown);
+    const at = (feature.zone!.x0 + feature.zone!.x1) / 2;
+    const bike = { x: at, ext: 0, grounded: true, holdingWall: false, landings: 0, last: { clean: true, x: at } };
+    const m = new MoveTracker();
+    const land = () => {
+      bike.landings++;
+      m.update((c as { features: Feature[] }).features, bike as never, NO_INPUT);
+    };
+    land();
+    land();
+    expect(m.count.stepdown).toBe(1);
+    m.reset();
+    land();
+    expect(m.count.stepdown).toBe(2);
   });
 });
 
@@ -155,11 +172,17 @@ describe('a wallride', () => {
     const { c, feature } = course(C.wallride);
     const r = new Run(c, undefined, feature.x0 + 4, 8);
     // Slide off near its start, then pedal on under it.
-    for (let i = 0; i < 120 * 4 && r.bike.x < feature.zone!.x1; i++) {
+    let fastUnder = 0;
+    for (let i = 0; i < 120 * 6 && r.bike.x < feature.zone!.x1; i++) {
       r.step({ ...NO_INPUT, pedal: true });
-      if (r.bike.x > feature.x0 + 8) expect(r.bike.holdingWall).toBe(false);
+      if (r.bike.x > feature.x0 + 8) {
+        expect(r.bike.holdingWall).toBe(false);
+        if (r.bike.speed >= WALL.stickSpeed) fastUnder++;
+      }
     }
     expect(r.crashes).toBe(0);
+    // It really got fast again while still under the wall, so the wall had its chance to take the rider back.
+    expect(fastUnder).toBeGreaterThan(60);
   });
 });
 
