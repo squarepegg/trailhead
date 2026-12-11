@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import type { Course } from './course.ts';
+import { signText, type Course } from './course.ts';
 import { FEEL } from './feel.ts';
 import type { Pose } from './plan.ts';
 import { LABEL, type View } from './render.ts';
@@ -702,7 +702,7 @@ class Group3D {
         ctx.fillText(s.view.name, h * 0.8, h * 0.36, w - h);
         ctx.fillStyle = '#333';
         ctx.font = `${Math.round(h * 0.17)}px system-ui, sans-serif`;
-        ctx.fillText(`${s.style} · ${s.dropIn === 'slab' ? 'slab' : 'drop-in'} · ${s.kickers} jumps${s.fresh ? ' · fresh gap' : ''}${s.dormant ? ' · dormant' : ''}${s.extras.length ? ` · ${s.extras.join(', ')}` : ''}`, h * 0.8, h * 0.75, w - h);
+        ctx.fillText(signText(s), h * 0.8, h * 0.75, w - h);
       });
       at(s.x0, -8.5, 6.2, board, 7.2);
     }

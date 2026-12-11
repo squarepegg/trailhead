@@ -15,7 +15,7 @@ function ride(bot: Bot, seconds: number): Run {
 }
 
 describe('what skill is worth on a whole course', () => {
-  const T = 260;
+  const T = 420;
   const finished = (r: Run) => r.over && !r.dead;
   const pedal = ride(pedalBot, T);
   const steady = ride(expertBot({ pumpTerrain: false, pop: false }), T);
@@ -36,7 +36,9 @@ describe('what skill is worth on a whole course', () => {
 
   it('pumping the terrain adds score on top, and popping lips and hopping logs adds more', () => {
     expect(finished(pump)).toBe(true);
-    expect(pump.score).toBeGreaterThan(steady.score * 1.15);
+    // The A-Line tables give every rider more landing points, so pumping's gain (about 2.8k on the demo course, as it was before
+    // the sections) is a smaller share of the whole than the 1.15x it used to be.
+    expect(pump.score).toBeGreaterThan(steady.score * 1.1);
     expect(finished(expert)).toBe(true);
     expect(expert.crashes).toBe(0);
     expect(expert.score).toBeGreaterThan(pump.score * 1.2);

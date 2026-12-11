@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { Bike, NO_INPUT, TUNING } from './bike.ts';
 import * as C from './chunks.ts';
-import { GRADE } from './course.ts';
+import { GRADE, SECTION_GRADE } from './course.ts';
 import { Ground, PathBuilder } from './ground.ts';
 
 /** The chunk on a run whose baseline is `slope` (default the old fixed baseline), with run-in and a roller after. */
@@ -23,13 +23,13 @@ function ride(chunk: (p: PathBuilder) => void, v: number, slope = C.S0) {
 }
 
 /**
- * Entry speeds a rider who does nothing must survive, per chunk. Coasting tops out at 13.2 m/s on the mellowest run and 16.3 on the
- * steepest; a long landing (a gap's) can throw a rider into the next feature at up to about 22, which is why gaps are not fair.
+ * Entry speeds a rider who does nothing must survive, per chunk. Coasting tops out at 9.8 m/s on the flattest section (a dormant
+ * run's pump section, 8%) and 16.9 on the steepest (a tech section, 23%); a long landing (a gap's) can throw a rider into the next feature at up to about 22, which is why gaps are not fair.
  */
 const FAIR: [string, (p: PathBuilder) => void, number[]][] = [
   ['kicker', (p) => C.kicker(p), [10, 12, 14, 16, 18, 20]],
   ['drop', C.drop, [10, 12, 14, 16, 18, 20]],
-  ['bridge', (p) => C.bridge(p), [10, 12, 14, 18, 20]],
+  ['bridge', (p) => C.bridge(p), [11, 12, 14, 16, 18, 20]],
   ['rollers', (p) => C.rollers(p, 3), [8, 12, 16, 20]],
   ['bigDrop', C.bigDrop, [10, 12, 14, 16, 18, 20]],
   ['berm', C.berm, [12, 14, 16, 18, 20]],
@@ -41,10 +41,10 @@ const FAIR: [string, (p: PathBuilder) => void, number[]][] = [
   ['slab', (p) => C.slab(p), [8, 12, 16, 20]],
 ];
 
-/** Every baseline a course can use: the old fixed one and each run grade. */
-const GRADES = [...new Set([-C.S0, ...Object.values(GRADE)])].sort((a, b) => a - b);
+/** Every baseline a course can use: the old fixed one, and each run grade with each section's offset (8% to 23% today). */
+const GRADES = [...new Set([-C.S0, ...Object.values(GRADE).flatMap((g) => [g, ...Object.values(SECTION_GRADE).map((o) => Math.round((g + o) * 1000) / 1000)])])].sort((a, b) => a - b);
 
-describe('every chunk is fair to a rider who does nothing, on every run grade', () => {
+describe('every chunk is fair to a rider who does nothing, on every section grade', () => {
   for (const g of GRADES) {
     for (const [name, chunk, speeds] of FAIR) {
       it(`${name} on a ${Math.round(g * 100)}% run at ${speeds.join(', ')} m/s: no crash, no sketchy landing, finishes`, () => {

@@ -1,6 +1,6 @@
 import { DAY_MS, hash32, type ProjectView } from '@viz/core';
 import { describe, expect, it } from 'vitest';
-import { buildCourse, GRADE, gradeAt, kickersFor, MAP, pitchFor, rollsFor } from './course.ts';
+import { buildCourse, FLOW_REPS, GRADE, gradeAt, kickersFor, MAP, pitchFor, rollsFor, SECTION_GRADE, sectionAt, STYLES } from './course.ts';
 import { paceFor } from './rivals.ts';
 import { Run } from './run.ts';
 import { NO_INPUT } from './bike.ts';
@@ -36,7 +36,9 @@ describe('repos to course', () => {
     expect(c.features.some((x) => x.kind === 'gap' && x.x0 >= f!.x0 && x.x1 <= f!.x1)).toBe(true);
     expect(d!.dormant).toBe(true);
     expect(d!.kickers).toBe(1);
-    expect(d!.extras).toEqual([]);
+    // A dormant run is a pump section, a berm-roller-berm flow section and one small kicker: no drops, doubles, gaps or whoops.
+    expect(d!.extras.every((e) => e === 'berm')).toBe(true);
+    expect(d!.sections.map((k) => k.kind)).toEqual(['drop-in', 'pump', 'flow', 'finish']);
     expect(d!.rating).toBe('green');
     expect(f!.rating).toBe('black');
     expect(c.features.some((x) => x.kind === 'gap' && x.x0 >= d!.x0 && x.x1 <= d!.x1)).toBe(false);
@@ -117,7 +119,7 @@ describe('a stretch is more than rolling dirt', () => {
       expect(s.grade).toBeGreaterThanOrEqual(GRADE.dormant);
       // Every stretch ends with a 12 m roller whose two troughs sit on the run's baseline, so they are one grade apart.
       expect((c.ground.height(s.x1) - c.ground.height(s.x1 - 12)) / 12).toBeCloseTo(-s.grade, 6);
-      expect(gradeAt(c, (s.x0 + s.x1) / 2)).toBe(s.grade);
+      for (const k of s.sections) expect(gradeAt(c, (k.x0 + k.x1) / 2)).toBe(k.grade);
       // The drop-in is steeper than the run it opens.
       expect(s.pitch).toBeGreaterThan(s.grade);
     }
@@ -126,3 +128,68 @@ describe('a stretch is more than rolling dirt', () => {
   });
 });
 
+describe('a run is a sequence of named sections', () => {
+  const STYLE_ORDER = ['flow', 'tech', 'send', 'woods'];
+  const named = (style: string, k = 0): string => {
+    for (let i = 0, n = 0; ; i++) if (STYLE_ORDER[hash32(`/r${i}`) % 4] === style && n++ === k) return `r${i}`;
+  };
+  const all = buildCourse(
+    [view(named('flow'), 90, 1, 9, 40), view(named('tech'), 80, 2, 4), view(named('send'), 70, 3, 1, 3), view(named('woods'), 60, 4, 4), view('quiet', 400, 200, 0)],
+    now,
+  );
+
+  it('sections tile each run: a drop-in first, a finish line last, contiguous from start to end', () => {
+    for (const s of all.stretches) {
+      const ks = s.sections;
+      expect(ks[0]!.kind).toBe('drop-in');
+      expect(ks[ks.length - 1]!.kind).toBe('finish');
+      expect(ks[0]!.x0).toBe(s.x0);
+      expect(ks[ks.length - 1]!.x1).toBe(s.x1);
+      for (let i = 1; i < ks.length; i++) expect(ks[i]!.x0).toBe(ks[i - 1]!.x1);
+      expect(sectionAt(s, (ks[1]!.x0 + ks[1]!.x1) / 2)).toBe(ks[1]);
+    }
+  });
+
+  it('the style picks the mix of sections; the hash only picks their order', () => {
+    const mix: Record<string, string[]> = { flow: ['flow', 'pump'], tech: ['pump', 'tech'], send: ['flow', 'send'], woods: ['flow', 'tech'] };
+    for (const s of all.stretches.filter((x) => !x.dormant)) {
+      expect(s.sections.slice(1, -1).map((k) => k.kind).sort()).toEqual(mix[s.style]);
+    }
+  });
+
+  it('each section sits on the run grade plus its own offset: pump flatter, tech steeper, and the ground there follows it', () => {
+    expect(SECTION_GRADE.pump).toBeLessThan(0);
+    expect(SECTION_GRADE.tech).toBeGreaterThan(0);
+    for (const s of all.stretches) {
+      s.sections.slice(1).forEach((k, i) => {
+        expect(k.grade).toBeCloseTo(s.grade + SECTION_GRADE[k.kind as keyof typeof SECTION_GRADE], 9);
+        // The 10 m join arrives tangent to the section's baseline (a section on the same grade as the one before has no join).
+        if (Math.abs(k.grade - s.sections[i]!.grade) > 1e-9) expect(all.ground.slope(k.x0 + 9.95)).toBeCloseTo(-k.grade, 2);
+      });
+    }
+  });
+
+  it('a flow run is the long A-Line style run: three or more berm and table pairs in one flow section, longer than any other run', () => {
+    const flow = all.stretches.find((s) => s.style === 'flow')!;
+    const sec = flow.sections.find((k) => k.kind === 'flow')!;
+    const inside = all.features.filter((f) => f.x0 >= sec.x0 && f.x1 <= sec.x1).map((f) => f.kind);
+    expect(inside.filter((k) => k === 'berm').length).toBeGreaterThanOrEqual(FLOW_REPS.aLine);
+    expect(inside.filter((k) => k === 'table').length).toBeGreaterThanOrEqual(FLOW_REPS.aLine);
+    // The repo is hot, so it earns one more pair.
+    expect(inside.filter((k) => k === 'table').length).toBe(FLOW_REPS.aLine + 1);
+    for (const s of all.stretches.filter((x) => x !== flow)) expect(flow.x1 - flow.x0).toBeGreaterThan(s.x1 - s.x0);
+  });
+
+  it('the jump line (events to kickers) goes in the send section when there is one, else in the finish line, and a fresh gap with it', () => {
+    for (const s of all.stretches) {
+      const line = s.sections.find((k) => k.kind === 'send') ?? s.sections[s.sections.length - 1]!;
+      const inside = all.features.filter((f) => f.x0 >= line.x0 && f.x1 <= line.x1);
+      expect(inside.filter((f) => f.kind === 'kicker').length).toBe(s.kickers);
+      expect(inside.some((f) => f.kind === 'gap')).toBe(s.fresh);
+    }
+  });
+
+  it('every man-made feature in a run comes from its style', () => {
+    for (const s of all.stretches) expect(s.extras.every((e) => STYLES[s.style].includes(e))).toBe(true);
+  });
+});

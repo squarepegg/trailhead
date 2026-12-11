@@ -4,7 +4,7 @@ Repo: `~/projects/me/viz` (github.com/squarepegg/trailhead, public). Live demo: 
 
 ## Ride (packages/ride), state at 2026-12-10
 
-A 2D bike-park game over your repos. `pnpm --filter @viz/ride dev` (port 5200): the game at `/` (`?demo` = simulated repos, `?at=<x>` starts mid-course, `?tune` sliders), the pump-track sandbox at `/sandbox.html`. Checks: `pnpm typecheck && pnpm test && pnpm --filter @viz/ride build` (167 ride tests at last run). Commits so far: `0e7a4fa` S0 juice, `f048076` pump/consequences/doubles, `72b7261` sandbox, `866483c` lives + auto-pedal + flat sandbox, `f352fb6` air tricks. Feel is unjudged by any agent; headless runs prove mechanics, not fun.
+A 2D bike-park game over your repos. `pnpm --filter @viz/ride dev` (port 5200): the game at `/` (`?demo` = simulated repos, `?at=<x>` starts mid-course, `?tune` sliders), the pump-track sandbox at `/sandbox.html`. Checks: `pnpm typecheck && pnpm test && pnpm --filter @viz/ride build` (257 ride tests at last run). Commits so far: `0e7a4fa` S0 juice, `f048076` pump/consequences/doubles, `72b7261` sandbox, `866483c` lives + auto-pedal + flat sandbox, `f352fb6` air tricks. Feel is unjudged by any agent; headless runs prove mechanics, not fun.
 
 ### How it plays now
 
@@ -52,10 +52,10 @@ Each stretch now opens with a drop-in (`chunks.ts` `steep`: ease onto a pitch of
 ### Owner feedback, round 2 (2026-12-10)
 
 - Nothing on screen said how to do the tricks. Done: `drawHud` has an always-on controls legend (ground, air, taps, holds, R/M/V), also over the 3D view.
-- "The slopes are too gentle, I want a proper downhill bike course like Whistler, e.g. A-Line, and other fun tracks." Stage (a) of the plan below is built (grade per run); (b) onward is not. Before stage (a) the baseline was `S0` = -0.12 (about 7 degrees) with 20 to 35 percent drop-ins; coasting tops out near 13 m/s (`airDrag` 0.6) and jumps are drawn for `DESIGN_SPEED` 14 m/s.
+- "The slopes are too gentle, I want a proper downhill bike course like Whistler, e.g. A-Line, and other fun tracks." Stages (a) (grade per run) and (b) (sections, A-Line flow run) of the plan below are built; (c) onward is not. Before stage (a) the baseline was `S0` = -0.12 (about 7 degrees) with 20 to 35 percent drop-ins; coasting tops out near 13 m/s (`airDrag` 0.6) and jumps are drawn for `DESIGN_SPEED` 14 m/s.
 - Earlier: each repo should be its own fixed run (like a named Whistler trail), different route, jumps, gaps, wall rides, slabs; tricks must be discoverable (done: legend; planned: one natural trick per feature).
 
-### Plan: a proper downhill course (agreed direction; stage (a) built 2026-12-11)
+### Plan: a proper downhill course (agreed direction; stages (a) and (b) built 2026-12-11)
 
 Facts about real parks are from general knowledge, not checked against sources here: Whistler's A-Line is a flow trail of linked tables, berms and step-ups at a steady fast grade; other trails there mix steeper tech (rock rolls, wood features, roots). Aim for that feel, not a replica.
 
@@ -66,7 +66,7 @@ Facts about real parks are from general knowledge, not checked against sources h
 5. **3D to match:** steep faces need to look steep (camera pitch is in; consider a lower camera and wider FOV on descents), berms need real banked walls (banking exists, the wall does not), wood features with planks, switchback legs (the plan already alternates headings).
 6. **Order, with a play stop after each:** (a) grade parameter plus speed re-budget on the current features, so existing runs simply feel steeper and faster; (b) the section grammar and a longer A-Line style run; (c) step-up/step-down/wallride/rock roll; (d) forks and manuals. The owner plays and decides at each stop.
 
-### Stage (a): grade per run (2026-12-11, waiting on the owner to play it)
+### Stage (a): grade per run (2026-12-11; owner played it: "Feels good")
 
 - **Grade is a run parameter.** Every chunk reads `p.slope` (the run's baseline) instead of `S0` and ends on it; `S0` (-0.12) is only the default for a bare `PathBuilder`. `course.ts` `GRADE` (mutable, on `?tune`; R or the panel's "rebuild course" button rebuilds the course with the new numbers) gives each style a grade: flow 0.18, tech 0.21, send 0.20, woods 0.16, dormant 0.14 (all steeper than the old 0.12). `gradeAt(course, x)` reads it back. The drop-in pitch is now over the run's grade: grade + 0.08 + 0.15(1 - e^(-heat/6)), dormant grade + 0.05, a tech slab grade + `SLAB_OVER` 0.22. `steep`/`slab` take a `from` slope so a drop-in can ease from one run's grade onto the next. The HUD sign shows the grade.
 - **Measured coasting terminal speed** (`airDrag` 0.6, straight slope, coast and pedal identical above 12 m/s): 12% 12.2 m/s, 14% 13.2, 16% 14.1, 18% 15.0, 20% 15.8, 22% 16.6, 25% 17.7. The plan's estimate of 17 m/s at 20% was high. For comparison `airDrag` 0.5 gives 16.3 at 20%, 0.7 gives 13.9.
@@ -75,6 +75,17 @@ Facts about real parks are from general knowledge, not checked against sources h
 - **Ladder, demo course, 400 s cap, before -> after:** coast 50 (3 crashes, out at x 200) -> 3.8k (3 landing crashes, out at x 913); pedal-only 1.8k (out) -> 3.8k (out at the same double); brake-only 10.4k -> 13.1k, 0 crashes, finishes; plus pump 15.2k -> 16.1k; expert 23.1k -> 24.8k, 0 crashes; plus tricks 118k -> 132k, 0 crashes. Safe rider average speed 13.2 -> 14.1 m/s, top 22.6. Expert is 6.5x pedal-only. The do-nothing riders still die at the gap-then-double (a gap throws them into the next feature at about 22 m/s; gaps are unfair by design). The demo course is all flow and send.
 - **Seen, not changed:** logs at 16 to 18 m/s on 14% and steeper runs cost the combo (sketchy, not a crash), so logs are only listed fair to 15 m/s. Rivals (`rivals.ts`) still pace on the old 12% slope factor. A tech run has no double in its pool, so a coaster can finish one (as before).
 - **Owner decides feel.** Nothing here says it is fun; play it before stage (b).
+
+### Stage (b): sections and the A-Line run (2026-12-11, waiting on the owner to play it)
+
+- **A run is named sections** (`course.ts` `Section`, `Stretch.sections`, `sectionAt`): drop-in, then the style's mix, then a finish line. Mix by style, order rotated by the path hash: flow = flow + pump, tech = tech + pump, send = send + flow, woods = tech + flow; a dormant run is always pump then a berm-roller-berm flow section. Same repo, same run.
+- **Each section has its own grade:** run grade plus `SECTION_GRADE` (on `?tune`): flow 0, tech +0.02, send +0.01, pump -0.06, finish 0. `C.regrade` eases 10 m between sections. `gradeAt` now returns the section's grade, which the expert bot's pump detection reads. Section grades run from 8% (dormant pump) to 23% (tech section on a tech run). Coasting top speed measured: 8% 9.8 m/s, 10% 11.1, 12% 12.2, 15% 13.7, 23% 16.9.
+- **Contents.** Flow: berm and table pairs; on a flow run this is the A-Line section, `FLOW_REPS.aLine` 3 pairs (4 when hot); elsewhere 1 pair (woods has no tables: berm, roller, berm). Tech: 2 (3 when hot) of logs, skinny, bridge, with a straight 10 m lead-in between (a short roller there launched riders at 15 m/s onto the bridge on 23%). Send: the jump line, a fresh gap, then 1 (2 when hot) of big drop, double, drop. Pump: rollers by age span, then whoops (none when dormant). Finish: the jump line if there was no send section, a table where the style has tables, the closing roller. Events still set the kicker count, heat the drop-in pitch and the extras, age the rollers. The trail sign lists the sections (`signText`); the HUD shows the current section and its grade.
+- **Length.** Demo course 2683 m -> 3964 m (flow runs 650 to 810 m, send runs about 550 m). Safe rider 211 s -> 319 s; expert 228 s -> 345 s. `MAP.maxStretches` (6) is unchanged; dropping it to 4 would bring a lap back near 3.5 minutes.
+- **Ladder, demo course, 600 s cap, stage (a) -> (b):** coast 3.8k -> 10.4k (out at x 913 -> 1289, still dies at the first gap and double); pedal-only 3.8k -> 10.2k (out, same spot); brake-only 13.1k -> 20.9k, 0 crashes; plus pump 16.1k -> 23.7k; expert 24.8k -> 38.6k, 0 crashes; plus tricks 132k -> 173k, 0 crashes. Expert is 3.8x pedal-only (was 6.5x: the A-Line tables score for everyone before the gap stops them). Pumping adds about 2.8k, as before, but that is now 1.13x the safe rider (was 1.23x), so `skill.test.ts` asks for 1.1x instead of 1.15x; the whole-course cap is 420 s (was 260).
+- **Per style** (two runs each, hot and quiet, in `skill.test.ts`): every style finishes with 0 crashes for the safe rider and the expert, expert over 1.5x safe. Seen, not changed: on woods runs pumping scores slightly less than not pumping (4.9k vs 5.1k), because the score pays for air, not speed.
+- **Tests.** Chunk fairness now runs on every section grade (8% to 23%); the bridge's fair window starts at 11 m/s (it throws a 10 m/s coaster on 8 to 10%, where no bridge sits today). New `course.test.ts` checks: sections tile each run in order, the style picks the mix, each section sits on its grade and the join arrives tangent to it, the flow run's A-Line has the berm and table pairs and is the longest run, the jump line and fresh gap sit in the send section or the finish, every feature comes from its style's pool. 257 ride tests.
+- Not done in (b): step-up, step-down, wallride, rock roll (stage c); rivals still pace on the old 12% slope; the 3D view draws the same features but was not checked in a browser for this stage.
 
 ### Prompt for the next session
 
