@@ -23,7 +23,7 @@ export const MOVES: Record<MoveId, number> = {
 const WALL_ON = 0.9;
 
 /**
- * Judges the natural moves. Pure: call `update` once per tick after the bike steps, `reset` after a crash.
+ * Judges the natural moves. Pure: call `update` once per tick after the bike steps and survives, `reset` after a crash.
  * - step-up: pop its lip (load the bike in the last 3 m before it) and land clean on its top (`zone`), not short on its face.
  * - step-down: a clean landing in its sweet spot (`zone`), not short and not flat beyond it.
  * - rock roll: the whole face (`zone`) with the brake never touched.
@@ -45,7 +45,12 @@ export class MoveTracker {
   #rock: { f: Feature; braked: boolean } | null = null;
   #wall: { f: Feature; on: number; ticks: number; lost: boolean } | null = null;
 
-  reset(): void {
+  /** After a crash: drop every attempt in progress and pick up from where the bike is now (its respawn point). */
+  reset(b?: Pick<Bike, 'landings' | 'x'>): void {
+    if (b) {
+      this.#landings = b.landings;
+      this.#prevX = b.x;
+    }
     this.#rock = null;
     this.#wall = null;
     this.#popped.clear();

@@ -109,6 +109,22 @@ describe('a rock roll', () => {
     expect(braked.moves.count.rockroll).toBe(0);
   });
 
+  it('a crash on the tick you finish the face pays nothing', () => {
+    const { c, feature } = course(C.rockRoll);
+    const r = new Run(c, undefined, feature.x0 - 14, 12);
+    const step = r.bike.step.bind(r.bike);
+    // Crash the bike on the very tick it crosses the end of the face.
+    r.bike.step = (ctl) => {
+      const before = r.bike.x;
+      step(ctl);
+      if (before < feature.zone!.x1 && r.bike.x >= feature.zone!.x1) r.bike.crashed = true;
+    };
+    for (let i = 0; i < 120 * 10 && r.crashes === 0; i++) r.step(NO_INPUT);
+    expect(r.crashes).toBe(1);
+    expect(r.moves.count.rockroll).toBe(0);
+    expect(r.moves.points).toBe(0);
+  });
+
   it('brakes barely bite on it: braking down the face still ends faster than it started', () => {
     let top = 0;
     let bottom = 0;

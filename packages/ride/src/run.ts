@@ -65,7 +65,6 @@ export class Run {
     const before = b.x;
     const prev = this.rivals.map((r) => r.x);
     b.step(c);
-    this.moves.update(this.course.features, b, c);
     stepRivals(this.course, this.rivals, dt);
     this.passes += passed(before, b.x, this.rivals, prev);
     const cps = this.course.checkpoints;
@@ -79,11 +78,13 @@ export class Run {
       this.crashes++;
       this.crashSeq++;
       this.lives--;
-      this.moves.reset();
       if (this.lives <= 0) this.over = true;
       else b.respawn(cps[this.#checkpoint]!, RUN.respawnSpeed);
+      this.moves.reset(b);
       return;
     }
+    // Moves are judged only on ticks the rider survives, so a crash on the tick you finish a feature does not pay it.
+    this.moves.update(this.course.features, b, c);
     if (b.x >= this.course.ground.length - 5) this.over = true;
   }
 }
