@@ -1,6 +1,6 @@
 import { DAY_MS, hash32, type ProjectView } from '@viz/core';
 import { describe, expect, it } from 'vitest';
-import { buildCourse, kickersFor, MAP, pitchFor, rollsFor } from './course.ts';
+import { buildCourse, GRADE, gradeAt, kickersFor, MAP, pitchFor, rollsFor } from './course.ts';
 import { paceFor } from './rivals.ts';
 import { Run } from './run.ts';
 import { NO_INPUT } from './bike.ts';
@@ -108,4 +108,21 @@ describe('a stretch is more than rolling dirt', () => {
     const flow = buildCourse([view(named('flow'), 60, 1, 8)], now).stretches[0]!;
     expect(flow.extras.every((e) => ['berm', 'table', 'whoops', 'drop'].includes(e))).toBe(true);
   });
+
+  it('each run has its own baseline grade by style, steeper than the old fixed 12%, and a dormant run is the mellowest', () => {
+    const c = buildCourse([view(named('flow'), 90, 1, 4), view(named('send'), 80, 2, 4), view(named('tech'), 70, 3, 4), view(named('woods'), 60, 4, 4), view('quiet', 400, 200, 0)], now);
+    for (const s of c.stretches) {
+      expect(s.grade).toBe(s.dormant ? GRADE.dormant : GRADE[s.style]);
+      expect(s.grade).toBeGreaterThan(0.12);
+      expect(s.grade).toBeGreaterThanOrEqual(GRADE.dormant);
+      // Every stretch ends with a 12 m roller whose two troughs sit on the run's baseline, so they are one grade apart.
+      expect((c.ground.height(s.x1) - c.ground.height(s.x1 - 12)) / 12).toBeCloseTo(-s.grade, 6);
+      expect(gradeAt(c, (s.x0 + s.x1) / 2)).toBe(s.grade);
+      // The drop-in is steeper than the run it opens.
+      expect(s.pitch).toBeGreaterThan(s.grade);
+    }
+    expect(gradeAt(c, -10)).toBe(c.stretches[0]!.grade);
+    expect(gradeAt(c, c.ground.length)).toBe(c.stretches[c.stretches.length - 1]!.grade);
+  });
 });
+

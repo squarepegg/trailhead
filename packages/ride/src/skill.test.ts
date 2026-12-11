@@ -1,4 +1,4 @@
-import { Demo } from '@viz/core';
+import { DAY_MS, Demo, hash32, type ProjectView } from '@viz/core';
 import { describe, expect, it } from 'vitest';
 import { NO_INPUT } from './bike.ts';
 import { coastBot, expertBot, pedalBot, type Bot } from './bots.ts';
@@ -52,6 +52,38 @@ describe('what skill is worth on a whole course', () => {
     expect(expert.score).toBeGreaterThanOrEqual(3 * pedal.score);
   });
 });
+
+describe('every style of run, at its own grade, is rideable with skill', () => {
+  const now = 1_800_000_000_000;
+  const view = (name: string, ageDays: number, idleDays: number, heat: number, events: number): ProjectView => ({
+    path: `/${name}`, name, url: '', stage: 'climb', progress: 0, heat,
+    firstSeen: now - ageDays * DAY_MS, lastTouched: now - idleDays * DAY_MS, hue: 100, size: 1, events,
+  });
+  const STYLES = ['flow', 'tech', 'send', 'woods'];
+  /** The k-th repo name whose path hashes to this style. */
+  const named = (style: string, k: number): string => {
+    for (let i = 0, n = 0; ; i++) if (STYLES[hash32(`/r${i}`) % 4] === style && n++ === k) return `r${i}`;
+  };
+
+  for (const style of STYLES) {
+    it(`two ${style} runs, hot and fresh: the safe rider and the expert finish without a crash, and the expert scores more`, () => {
+      const c = buildCourse([view(named(style, 0), 90, 1, 9, 40), view(named(style, 1), 60, 3, 2, 5)], now);
+      const go = (bot: Bot) => {
+        const r = new Run(c);
+        for (let i = 0; i < 120 * 200 && !r.over; i++) r.step(bot(r));
+        return r;
+      };
+      const steady = go(expertBot({ pumpTerrain: false, pop: false }));
+      const expert = go(expertBot());
+      expect([finishedClean(steady), finishedClean(expert)]).toEqual([true, true]);
+      expect(expert.score).toBeGreaterThan(steady.score * 1.5);
+    });
+  }
+});
+
+function finishedClean(r: Run): boolean {
+  return r.over && !r.dead && r.crashes === 0;
+}
 
 describe('run consequences', () => {
   it('a crash costs a life and respawns; the third crash ends the run with no respawn', () => {

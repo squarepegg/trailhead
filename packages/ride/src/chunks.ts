@@ -1,13 +1,18 @@
 import { PathBuilder } from './ground.ts';
 
-/** Baseline slope between features: a steady 5.7 degrees down, so riders carry speed through the whole course. */
+/**
+ * The default baseline slope (about 7 degrees down). A course gives each run its own baseline (`PathBuilder.slope`); every chunk
+ * reads that and ends on it. This value is what tests and builders use when nothing else is given.
+ */
 export const S0 = -0.12;
 /** The speed (m/s) at a lip that jumps are drawn for. Landings stay clean from about 0.75x to 1.4x of it. */
 export const DESIGN_SPEED = 14;
 const G = 9.81;
+/** Bench after a steep pitch or a long landing: flatter than any baseline so the speed it built is shed before the next feature. */
+const BENCH_SLOPE = -0.02;
 
 /** Rolling bumps: `rolls` crest-and-trough pairs on an average downhill `slope` (default the course baseline). */
-export function rollers(p: PathBuilder, rolls: number, roll = 14, amp = 0.9, kind: 'rollers' | 'whoops' | 'swell' = 'rollers', slope = S0): void {
+export function rollers(p: PathBuilder, rolls: number, roll = 14, amp = 0.9, kind: 'rollers' | 'whoops' | 'swell' = 'rollers', slope = p.slope): void {
   const x0 = p.x;
   const y0 = p.y;
   const a = roll / 2;
@@ -53,9 +58,9 @@ export function jump(p: PathBuilder, o: JumpOptions, kind: 'kicker' | 'drop' | '
   const y0 = p.y;
   const clear = o.clear ?? 0.45;
   const rise = o.lipRise ?? 0;
-  const startSlope = o.startSlope ?? S0;
-  if (o.ramp > 0) p.spline([[x0, y0, startSlope], [x0 + o.ramp, y0 + S0 * o.ramp + o.lipHeight, o.lipSlope]]);
-  else if ((o.edge ?? 5) > 0) p.spline([[x0, y0, startSlope], [x0 + (o.edge ?? 5), y0 + S0 * (o.edge ?? 5) * 0.5, 0]]);
+  const startSlope = o.startSlope ?? p.slope;
+  if (o.ramp > 0) p.spline([[x0, y0, startSlope], [x0 + o.ramp, y0 + p.slope * o.ramp + o.lipHeight, o.lipSlope]]);
+  else if ((o.edge ?? 5) > 0) p.spline([[x0, y0, startSlope], [x0 + (o.edge ?? 5), y0 + p.slope * (o.edge ?? 5) * 0.5, 0]]);
   const lx = p.x;
   const ly = p.y + rise;
   const sl = o.ramp > 0 ? o.lipSlope : 0;
@@ -81,7 +86,7 @@ export function jump(p: PathBuilder, o: JumpOptions, kind: 'kicker' | 'drop' | '
     const n = Math.ceil(uL / 0.25);
     for (let i = 1; i <= n; i++) {
       const u = (uL * i) / n;
-      p.line(lx + u, Math.min(base + S0 * u, ly + arc(u) - clear));
+      p.line(lx + u, Math.min(base + p.slope * u, ly + arc(u) - clear));
     }
   } else {
     const a1 = 3.5;
@@ -96,7 +101,7 @@ export function jump(p: PathBuilder, o: JumpOptions, kind: 'kicker' | 'drop' | '
   const mL = arcSlope(uL);
   const lin = o.landLen ?? 5;
   p.line(lx + uL + lin, ly + arc(uL) - clear + mL * lin);
-  p.blendTo(9, S0, mL);
+  p.blendTo(9, p.slope, mL);
   p.features.push({ kind, x0, x1: p.x, lip: lx });
 }
 
@@ -120,7 +125,7 @@ export function double(p: PathBuilder): void {
   const y0 = p.y;
   const sl = 0.65;
   const v = 11;
-  p.spline([[x0, y0, S0], [x0 + 8, y0 + S0 * 8 + 1.3, sl]]);
+  p.spline([[x0, y0, p.slope], [x0 + 8, y0 + p.slope * 8 + 1.3, sl]]);
   const lx = p.x;
   const ly = p.y;
   const kappa = (G * (1 + sl * sl)) / (2 * v * v);
@@ -131,7 +136,7 @@ export function double(p: PathBuilder): void {
   p.line(lx + uW - 1.2, floor);
   p.line(lx + uW, top);
   p.pits.push({ x0: lx, x1: lx + uW });
-  p.line(lx + uW + 8, top + S0 * 8);
+  p.line(lx + uW + 8, top + p.slope * 8);
   jump(p, { ramp: 0, lipHeight: 0, lipSlope: 0, landAt: 12, speed: v, edge: 3 }, 'drop');
   const tail = p.features.pop()!;
   p.features.push({ kind: 'double', x0, x1: tail.x1, lip: lx });
@@ -140,12 +145,12 @@ export function double(p: PathBuilder): void {
 /** Short planks with holes between them. */
 export function bridge(p: PathBuilder, gaps = 2, gapLen = 3.2, plank = 6): void {
   const x0 = p.x;
-  p.line(p.x + 4, p.y + S0 * 4);
+  p.line(p.x + 4, p.y + p.slope * 4);
   for (let i = 0; i < gaps; i++) {
     const x = p.x;
     const y = p.y;
     // The far side sits a little lower, so a wheel lands on the plank instead of catching its edge.
-    const yEnd = y + S0 * gapLen - 0.25;
+    const yEnd = y + p.slope * gapLen - 0.25;
     // Chamfered edges so a wheel rolls over them instead of hitting a corner.
     p.line(x + 0.4, y - 0.4);
     p.line(x + 0.9, y - 4);
@@ -153,19 +158,19 @@ export function bridge(p: PathBuilder, gaps = 2, gapLen = 3.2, plank = 6): void 
     p.line(x + gapLen - 0.4, yEnd - 0.4);
     p.line(x + gapLen, yEnd);
     p.pits.push({ x0: x, x1: x + gapLen });
-    p.line(p.x + plank, p.y + S0 * plank);
+    p.line(p.x + plank, p.y + p.slope * plank);
   }
   p.features.push({ kind: 'bridge', x0, x1: p.x });
 }
 
 /** A whole step-down: a flat edge and a long arc landing 5 m or more below. Speed-forgiving because the landing is the arc. */
-export const bigDrop = (p: PathBuilder): void => jump(p, { ramp: 0, lipHeight: 0, lipSlope: 0, landAt: 15, speed: 12 }, 'bigdrop');
+export const bigDrop = (p: PathBuilder): void => jump(p, { ramp: 0, lipHeight: 0, lipSlope: 0, landAt: 16, speed: 16 }, 'bigdrop');
 
 /** A scoop to compress in, then a steep wall that throws you up: pump the dip, hit the wall. */
 export function berm(p: PathBuilder): void {
   const x0 = p.x;
   const y0 = p.y;
-  p.spline([[x0, y0, S0], [x0 + 11, y0 + S0 * 11 - 3, 0]]);
+  p.spline([[x0, y0, p.slope], [x0 + 11, y0 + p.slope * 11 - 3, 0]]);
   jump(p, { ramp: 9, lipHeight: 4, lipSlope: 0.85, landAt: 20, startSlope: 0, speed: 13 }, 'berm');
   p.features[p.features.length - 1]!.x0 = x0;
 }
@@ -183,14 +188,14 @@ export function skinny(p: PathBuilder, plank = 14, h = 2.4): void {
     const t = i / n;
     const x = x0 + ramp * t;
     xs.push(x);
-    ys.push(y0 + S0 * ramp * t + h * (3 * t * t - 2 * t * t * t));
+    ys.push(y0 + p.slope * ramp * t + h * (3 * t * t - 2 * t * t * t));
   }
   const xe = x0 + ramp + plank;
   xs.push(xe);
-  ys.push(y0 + S0 * (ramp + plank) + h);
+  ys.push(y0 + p.slope * (ramp + plank) + h);
   p.decks.push({ xs, ys });
   // The ground runs on underneath; the deck end is the lip of a drop.
-  p.line(xe, y0 + S0 * (ramp + plank));
+  p.line(xe, y0 + p.slope * (ramp + plank));
   jump(p, { ramp: 0, lipHeight: 0, lipSlope: 0, landAt: 11, edge: 0, lipRise: h, speed: 12 }, 'skinny');
   p.features[p.features.length - 1]!.x0 = x0;
 }
@@ -199,12 +204,12 @@ export function skinny(p: PathBuilder, plank = 14, h = 2.4): void {
 export function logs(p: PathBuilder, count = 3, spacing = 9, h = 0.3): void {
   const x0 = p.x;
   for (let i = 0; i < count; i++) {
-    p.line(p.x + spacing, p.y + S0 * spacing);
+    p.line(p.x + spacing, p.y + p.slope * spacing);
     const x = p.x;
     const y = p.y;
-    for (const [dx, f] of [[0.12, 0.35], [0.3, 0.8], [0.55, 1], [0.8, 0.8], [0.98, 0.35], [1.1, 0]] as const) p.line(x + dx, y + S0 * dx + h * f);
+    for (const [dx, f] of [[0.12, 0.35], [0.3, 0.8], [0.55, 1], [0.8, 0.8], [0.98, 0.35], [1.1, 0]] as const) p.line(x + dx, y + p.slope * dx + h * f);
   }
-  p.line(p.x + 4, p.y + S0 * 4);
+  p.line(p.x + 4, p.y + p.slope * 4);
   p.features.push({ kind: 'logs', x0, x1: p.x });
 }
 
@@ -214,34 +219,35 @@ export const whoops = (p: PathBuilder, n = 5): void => rollers(p, n, 7, 0.8, 'wh
 /** A long, big swell: terrain with a real shape. */
 export const swell = (p: PathBuilder, amp: number): void => rollers(p, 1, 30, amp, 'swell');
 
-/** Bench after a steep pitch: flatter than the baseline so the speed the pitch built is shed before the next feature. */
-const BENCH_SLOPE = -0.02;
-
 /**
  * A drop-in: ease onto a steep pitch, hold it, ease out onto a bench. The descent is the point: it builds speed the rider has to
- * manage (brake on the face, carry it through the bench). Ends on the baseline like every chunk.
+ * manage (brake on the face, carry it through the bench). Ends on the run's baseline (`p.slope`) like every chunk; `from` is the
+ * slope the ground arrives on, when a new run with a different baseline starts here.
  */
-export function steep(p: PathBuilder, slope = -0.3, len = 30, kind: 'steep' | 'slab' = 'steep'): void {
+export function steep(p: PathBuilder, slope = p.slope - 0.18, len = 30, kind: 'steep' | 'slab' = 'steep', from = p.slope): void {
   const x0 = p.x;
-  p.blendTo(8, slope, S0);
+  p.blendTo(8, slope, from);
   const faceStart = p.x;
   p.line(p.x + len, p.y + slope * len);
   p.blendTo(12, BENCH_SLOPE, slope);
   const faceEnd = p.x;
   p.line(p.x + 22, p.y + BENCH_SLOPE * 22);
-  p.blendTo(8, S0, BENCH_SLOPE);
+  p.blendTo(8, p.slope, BENCH_SLOPE);
   if (kind === 'slab') p.rocks.push({ x0: faceStart - 4, x1: faceEnd });
   p.features.push({ kind, x0, x1: p.x });
 }
 
+/** How much steeper than the run's baseline a rock slab is. */
+export const SLAB_OVER = 0.22;
+
 /** A rock slab: a steeper, shorter pitch of bare rock. Less grip than dirt, so it is braked on early and rolled straight. */
-export const slab = (p: PathBuilder): void => steep(p, -0.34, 24, 'slab');
+export const slab = (p: PathBuilder, from = p.slope): void => steep(p, p.slope - SLAB_OVER, 24, 'slab', from);
 
 /** A table: a ramp onto a flat top and a drop-off landing. Roll it, pop it, or throw tricks off the end. */
 export function table(p: PathBuilder): void {
   const x0 = p.x;
   const ramp = 7;
-  p.spline([[x0, p.y, S0], [x0 + ramp, p.y + S0 * ramp + 1.3, 0]]);
+  p.spline([[x0, p.y, p.slope], [x0 + ramp, p.y + p.slope * ramp + 1.3, 0]]);
   p.line(p.x + 7, p.y);
   jump(p, { ramp: 0, lipHeight: 0, lipSlope: 0, landAt: 12, speed: 14, edge: 0 }, 'drop');
   const tail = p.features.pop()!;

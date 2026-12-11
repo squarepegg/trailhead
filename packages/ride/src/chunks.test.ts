@@ -1,51 +1,95 @@
 import { describe, expect, it } from 'vitest';
 import { Bike, NO_INPUT, TUNING } from './bike.ts';
 import * as C from './chunks.ts';
+import { GRADE } from './course.ts';
 import { Ground, PathBuilder } from './ground.ts';
 
-function build(chunk: (p: PathBuilder) => void) {
-  const p = new PathBuilder(C.S0);
-  p.line(30, 30 * C.S0);
+/** The chunk on a run whose baseline is `slope` (default the old fixed baseline), with run-in and a roller after. */
+function build(chunk: (p: PathBuilder) => void, slope = C.S0) {
+  const p = new PathBuilder(slope);
+  p.line(30, 30 * slope);
   chunk(p);
   C.rollers(p, 1);
-  return { ground: new Ground(p.xs, p.ys, p.pits, p.decks), feature: p.features.find((f) => f.lip !== undefined) ?? p.features[0]! };
+  return { ground: new Ground(p.xs, p.ys, p.pits, p.decks, p.rocks), feature: p.features.find((f) => f.lip !== undefined) ?? p.features[0]!, end: p.slope };
 }
 
 /** A rider who does nothing at all enters the chunk 14 m before it at speed v. */
-function ride(chunk: (p: PathBuilder) => void, v: number) {
-  const { ground, feature } = build(chunk);
+function ride(chunk: (p: PathBuilder) => void, v: number, slope = C.S0) {
+  const { ground, feature } = build(chunk, slope);
   const b = new Bike(ground, { ...TUNING }, feature.x0 - 14, v);
   let ticks = 0;
   while (b.x < ground.length - 5 && !b.crashed && ticks++ < 120 * 15) b.step(NO_INPUT);
   return { b, ground };
 }
 
+/**
+ * Entry speeds a rider who does nothing must survive, per chunk. Coasting tops out at 13.2 m/s on the mellowest run and 16.3 on the
+ * steepest; a long landing (a gap's) can throw a rider into the next feature at up to about 22, which is why gaps are not fair.
+ */
 const FAIR: [string, (p: PathBuilder) => void, number[]][] = [
-  ['kicker', (p) => C.kicker(p), [10, 12, 14, 16]],
-  ['drop', C.drop, [10, 12, 14, 16, 18]],
-  ['bridge', (p) => C.bridge(p), [10, 12, 14, 18]],
+  ['kicker', (p) => C.kicker(p), [10, 12, 14, 16, 18, 20]],
+  ['drop', C.drop, [10, 12, 14, 16, 18, 20]],
+  ['bridge', (p) => C.bridge(p), [10, 12, 14, 18, 20]],
   ['rollers', (p) => C.rollers(p, 3), [8, 12, 16, 20]],
-  ['bigDrop', C.bigDrop, [10, 12, 14, 16]],
-  ['berm', C.berm, [12, 14, 16]],
-  ['skinny', (p) => C.skinny(p), [10, 12, 14, 16]],
-  ['whoops', (p) => C.whoops(p), [8, 12, 16]],
-  ['logs', (p) => C.logs(p), [8, 12, 16]],
-  ['table', C.table, [10, 12, 14, 16, 18]],
-  ['steep', (p) => C.steep(p), [8, 12, 16]],
-  ['slab', C.slab, [8, 12, 16]],
+  ['bigDrop', C.bigDrop, [10, 12, 14, 16, 18, 20]],
+  ['berm', C.berm, [12, 14, 16, 18, 20]],
+  ['skinny', (p) => C.skinny(p), [10, 12, 14, 16, 18]],
+  ['whoops', (p) => C.whoops(p), [8, 12, 16, 20]],
+  ['logs', (p) => C.logs(p), [8, 12, 15]],
+  ['table', C.table, [10, 12, 14, 16, 18, 20]],
+  ['steep', (p) => C.steep(p), [8, 12, 16, 20]],
+  ['slab', (p) => C.slab(p), [8, 12, 16, 20]],
 ];
 
-describe('every chunk is fair to a rider who does nothing', () => {
-  for (const [name, chunk, speeds] of FAIR) {
-    for (const v of speeds) {
-      it(`${name} at ${v} m/s: no crash, no sketchy landing, finishes`, () => {
-        const { b, ground } = ride(chunk, v);
-        expect(b.crashed).toBe(false);
-        expect(b.sketchy).toBe(0);
-        expect(b.x).toBeGreaterThanOrEqual(ground.length - 5);
+/** Every baseline a course can use: the old fixed one and each run grade. */
+const GRADES = [...new Set([-C.S0, ...Object.values(GRADE)])].sort((a, b) => a - b);
+
+describe('every chunk is fair to a rider who does nothing, on every run grade', () => {
+  for (const g of GRADES) {
+    for (const [name, chunk, speeds] of FAIR) {
+      it(`${name} on a ${Math.round(g * 100)}% run at ${speeds.join(', ')} m/s: no crash, no sketchy landing, finishes`, () => {
+        for (const v of speeds) {
+          const { b, ground } = ride(chunk, v, -g);
+          expect({ v, crashed: b.crashed, sketchy: b.sketchy }).toEqual({ v, crashed: false, sketchy: 0 });
+          expect(b.x).toBeGreaterThanOrEqual(ground.length - 5);
+        }
       });
     }
   }
+
+  it('every chunk ends on the baseline of the run it is built on', () => {
+    for (const g of GRADES) {
+      for (const [, chunk] of [...FAIR, ['gap', C.gap], ['double', C.double]] as [string, (p: PathBuilder) => void][]) {
+        const p = new PathBuilder(-g);
+        p.line(30, -30 * g);
+        chunk(p);
+        const n = p.xs.length;
+        // Most chunks end on a curve sampled every 0.25 m that arrives tangent to the baseline, so a plain end
+        // chord is off by half a sample of curvature: fit a parabola through the last three points and read its
+        // slope at the end. Bridge and logs end on one long straight segment, where the chord is the slope.
+        const [x0, x1, x2] = [p.xs[n - 3]!, p.xs[n - 2]!, p.xs[n - 1]!];
+        const [y0, y1, y2] = [p.ys[n - 3]!, p.ys[n - 2]!, p.ys[n - 1]!];
+        const tangent =
+          x2 - x1 > 1
+            ? (y2 - y1) / (x2 - x1)
+            : (y0 * (x2 - x1)) / ((x0 - x1) * (x0 - x2)) +
+              (y1 * (x2 - x0)) / ((x1 - x0) * (x1 - x2)) +
+              (y2 * (2 * x2 - x0 - x1)) / ((x2 - x0) * (x2 - x1));
+        expect(Math.abs(tangent + g)).toBeLessThan(0.005);
+      }
+    }
+  });
+
+  it('a drop-in can start on one run grade and land on another', () => {
+    const p = new PathBuilder(-0.14);
+    p.line(30, -30 * 0.14);
+    const from = p.slope;
+    p.slope = -0.21;
+    C.steep(p, -0.4, 30, 'steep', from);
+    const n = p.xs.length;
+    expect((p.ys[1]! - p.ys[0]!) / (p.xs[1]! - p.xs[0]!)).toBeCloseTo(-0.14, 2);
+    expect((p.ys[n - 1]! - p.ys[n - 2]!) / (p.xs[n - 1]! - p.xs[n - 2]!)).toBeCloseTo(-0.21, 2);
+  });
 
   it('jumps really are jumps: a rider carrying speed (and popping the lip) gets real air and a graded clean landing', () => {
     for (const chunk of [C.kicker, C.drop]) {
