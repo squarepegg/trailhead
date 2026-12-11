@@ -46,7 +46,7 @@ let seenCycles = 0;
 const toasts: { text: string; age: number; color: string }[] = [];
 const view: View = { ctx, W: 0, H: 0, run: null as unknown as Run, best: 0, status: '', toasts: [], phase: 'run', camX: 0, camY: 0, scale: 30, shakeX: 0, shakeY: 0, time: 0, fx: null as unknown as Fx, hud: false, ghost: null };
 
-if (params.has('tune')) mountTune(TUNING, FEEL, PEDAL);
+if (params.has('tune')) mountTune([TUNING, FEEL, PEDAL]);
 
 function newLap(): void {
   run = new Run(course, TUNING, 2, SANDBOX.startSpeed);

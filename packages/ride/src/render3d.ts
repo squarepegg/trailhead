@@ -334,7 +334,12 @@ export class Scene3D {
       this.#scene.add(gm.root);
       return gm;
     });
-    this.#dust?.dispose();
+    if (this.#dust) {
+      this.#scene.remove(this.#dust);
+      this.#dust.geometry.dispose();
+      (this.#dust.material as THREE.Material).dispose();
+      this.#dust.dispose();
+    }
     this.#dust = new THREE.InstancedMesh(new THREE.IcosahedronGeometry(0.5, 0), new THREE.MeshBasicMaterial({ transparent: true, opacity: 0.55, fog: false }), 300);
     this.#dust.frustumCulled = false;
     this.#dust.count = 0;

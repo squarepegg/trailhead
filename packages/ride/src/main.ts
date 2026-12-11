@@ -2,7 +2,7 @@ import { Demo, fetchGithubProjects, buildViews, type ProjectView } from '@viz/co
 import { Sound } from './audio.ts';
 import { TUNING, type Controls } from './bike.ts';
 import { Camera } from './camera.ts';
-import { buildCourse, type Course } from './course.ts';
+import { buildCourse, GRADE, type Course } from './course.ts';
 import { FEEL } from './feel.ts';
 import { Fx } from './fx.ts';
 import { draw, drawOverlay, type View } from './render.ts';
@@ -24,6 +24,8 @@ let pending: { course: Course; why: string } | null = null;
 let status = '';
 let run: Run | null = null;
 let course: Course | null = null;
+/** Builds the course again from the same repos: with `?tune`, R does this so grade changes take effect. */
+let rebuild: (() => Course) | null = null;
 let phase: View['phase'] = 'ready';
 let best = Number(localStorage.getItem(BEST_KEY) ?? 0);
 const keys = new Set<string>();
@@ -38,7 +40,7 @@ const sound = new Sound(localStorage.getItem(MUTE_KEY) === '1');
 const toasts: View['toasts'] = [];
 const view: View = { ctx, W: 0, H: 0, run: null as unknown as Run, best, status, toasts, phase, camX: 0, camY: 0, scale: 30, shakeX: 0, shakeY: 0, time: 0, fx: null as unknown as Fx, hud: true, ghost: null };
 
-if (params.has('tune')) mountTune(TUNING, FEEL);
+if (params.has('tune')) mountTune([TUNING, FEEL, GRADE], { 'rebuild course (R)': () => start(true) });
 
 /** The same run in the 2.5D renderer: `?view=3d`, or V in the game. three.js loads on first use so the 2D page stays light. */
 let want3d = false;
@@ -78,12 +80,18 @@ function apply(c: Course, why: string): void {
 }
 
 async function load(): Promise<void> {
-  const demo = () => apply(buildCourse(new Demo().snapshot()), 'simulated repos');
+  const demo = () => {
+    const views = new Demo().snapshot();
+    rebuild = () => buildCourse(views);
+    apply(rebuild(), 'simulated repos');
+  };
   if (params.has('demo')) return demo();
   const user = params.get('user') ?? 'squarepegg';
   try {
     const views: ProjectView[] = buildViews(await fetchGithubProjects(user), Date.now());
-    apply(buildCourse(views), `live · github.com/${user}`);
+    const built = buildCourse(views);
+    rebuild = () => buildCourse(views);
+    apply(built, `live · github.com/${user}`);
   } catch {
     demo();
     if (!pending) status = 'github unavailable, showing simulated repos';
@@ -120,6 +128,7 @@ function start(force = false): void {
     pending = null;
   }
   if (!course) return;
+  if (force && params.has('tune') && rebuild) course = rebuild();
   run = newRun(course);
   phase = 'run';
 }

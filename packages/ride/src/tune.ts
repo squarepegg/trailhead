@@ -1,5 +1,8 @@
-/** `?tune`: one slider per tunable, editing the live TUNING and FEEL objects. */
-export function mountTune(...sections: object[]): void {
+/**
+ * `?tune`: one slider per tunable, editing the live TUNING and FEEL objects, plus a button per action
+ * (keys pressed inside the panel stay in it, so an action such as "rebuild course" needs a button).
+ */
+export function mountTune(sections: object[], actions: Record<string, () => void> = {}): void {
   const box = document.createElement('div');
   box.id = 'tune';
   for (const section of sections) {
@@ -24,6 +27,15 @@ export function mountTune(...sections: object[]): void {
       box.append(label);
     }
     box.append(document.createElement('hr'));
+  }
+  for (const [name, run] of Object.entries(actions)) {
+    const button = document.createElement('button');
+    button.textContent = name;
+    button.onclick = () => {
+      button.blur(); // hand the keys back to the game
+      run();
+    };
+    box.append(button);
   }
   // Keep key presses from moving sliders while playing.
   box.addEventListener('keydown', (e) => e.stopPropagation());
