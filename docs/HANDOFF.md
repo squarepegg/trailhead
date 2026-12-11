@@ -49,10 +49,29 @@ Runs, not one lap: each repo is its own fixed run down the mountain (like Whistl
 
 Each stretch now opens with a drop-in (`chunks.ts` `steep`: ease onto a pitch of 20 to 35 percent by heat, hold 30 m, ease onto a flat bench that sheds the speed it built). A repo whose hash says `tech` (not dormant) drops in on a rock `slab` instead (`Ground.rocks`, surface `rock`, `TUNING.rockGrip` 0.3: brakes and drive bite less, so braking on it barely holds speed). `buildCourse` picks a style per repo by hash (`flow`, `tech`, `send`, `woods`; decoration, shown on the sign) and two features (three when hot) from that style's pool, plus a new `table` chunk (ramp, flat top, drop-off). Run is about 2.6 km and 3 to 4 minutes on the demo. 3D: lip flags, boulders beside slabs, grey rock, camera on the right so travel reads left to right and the view pitches down steep faces. Fair-to-do-nothing tests cover `steep`, `slab`, `table`; the bot ladder still holds (`skill.test.ts` now 260 s). Tuning I had to do: a 14 m bench at -0.04 sent the popping bot into a big drop at 17 m/s, so the bench is 22 m at -0.02. Not built: wallride, manual, forks, `pump` style, rock roll, rivals that ride the new terrain. Difficulty is not retuned: steeps add speed that must be braked.
 
+### Owner feedback, round 2 (2026-12-10)
+
+- Nothing on screen said how to do the tricks. Done: `drawHud` has an always-on controls legend (ground, air, taps, holds, R/M/V), also over the 3D view.
+- "The slopes are too gentle, I want a proper downhill bike course like Whistler, e.g. A-Line, and other fun tracks." Not done; plan below. Today the baseline is `S0` = -0.12 (about 7 degrees) with 20 to 35 percent drop-ins; coasting tops out near 13 m/s (`airDrag` 0.6) and jumps are drawn for `DESIGN_SPEED` 14 m/s.
+- Earlier: each repo should be its own fixed run (like a named Whistler trail), different route, jumps, gaps, wall rides, slabs; tricks must be discoverable (done: legend; planned: one natural trick per feature).
+
+### Plan: a proper downhill course (agreed direction, not built)
+
+Facts about real parks are from general knowledge, not checked against sources here: Whistler's A-Line is a flow trail of linked tables, berms and step-ups at a steady fast grade; other trails there mix steeper tech (rock rolls, wood features, roots). Aim for that feel, not a replica.
+
+1. **Make grade a parameter, not a constant.** `S0` is imported by every chunk. `PathBuilder` already carries `slope`: change chunks to read `p.slope`, and give each run a baseline grade (flow about -0.18 to -0.22, tech steeper and slower, send about -0.2). Chunks must still end on the baseline.
+2. **Re-budget speed.** At -0.2 coasting terminal speed is about 17 m/s with the current drag (inference, from m g sin(theta) / drag; measure it). Retune `airDrag`, `DESIGN_SPEED` and the fair windows (`chunks.test.ts` `FAIR` speed lists, `bots.ts` `maxLipSpeed`) together so a do-nothing rider is still never hurt by a jump, and the brake and pump still matter. The bot ladder in `skill.test.ts` is the gate: safe rider finishes with 0 crashes, expert far ahead of pedal-only.
+3. **Sections instead of a feature list.** A run is a sequence of named sections with a grade each: drop-in, flow rhythm (berm, table, berm, step-up, repeat; the A-Line section), steep tech (rock roll, slab, roots, wood), a send section (big gaps, doubles, step-downs), a pump section (whoops, rollers) and a finish jump line. Style picks the section mix; heat picks steepness; events pick jump count; the path hash picks the order and the details. Same repo gives the same run every time.
+4. **Features still to build:** step-up, step-down, wallride (wall-tagged surface that sticks above a speed and angle, exits with a push-off), rock roll (steep rock with a commit line), manual on flats and slabs, A/B lines as decks over the ground (a fast risky high line, a slow safe low line), roots/chatter on tech sections. Each gets a natural trick and a legend line.
+5. **3D to match:** steep faces need to look steep (camera pitch is in; consider a lower camera and wider FOV on descents), berms need real banked walls (banking exists, the wall does not), wood features with planks, switchback legs (the plan already alternates headings).
+6. **Order, with a play stop after each:** (a) grade parameter plus speed re-budget on the current features, so existing runs simply feel steeper and faster; (b) the section grammar and a longer A-Line style run; (c) step-up/step-down/wallride/rock roll; (d) forks and manuals. The owner plays and decides at each stop.
+
 ### Prompt for the next session
 
 ```text
 Work in ~/projects/me/viz (Trailhead). Read docs/HANDOFF.md "Ride" first, then personal-brain/workstreams/trailhead/STATE.md. Do not touch packages/web.
+
+Current owner priority (2026-12-10): do "Plan: a proper downhill course" (above) before the score system and rivals.
 
 Goal: a skill game you can hone (3 lives, high score kept, bike-park and pump-track skills). Mechanics exist: auto-pedal, pump, bail, gaps/doubles, tricks, lives. Start by asking the owner what the latest play showed; do not guess feel. Then, in gated steps, stop after each and ask the owner to play it:
 1. Skill score: chain clean landings and tricks into a flow multiplier that is lost on a crash or sketchy landing; a greedy line per feature (higher, faster, riskier, better multiplier). Measure with the bot ladder first (extend skill.test.ts so the expert beats the safe rider by a wide margin and the do-nothing rider stays alive but slow where it can).

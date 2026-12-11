@@ -492,6 +492,23 @@ function drawHud(v: View): void {
   ctx.fillStyle = '#d33';
   ctx.fillRect(mx + (b.x / g.length) * mw - 3, my + 40 - ((b.y - lo) / (hi - lo)) * 40 - 7, 6, 6);
 
+  // Controls, always on screen: the ground moves, then the air tricks (taps finish before landing, holds let go 0.3 s before).
+  const legend = [
+    'GROUND   Space hold = load, let go = pump / hop   ↓ brake',
+    'AIR      ← → flip   Space superman (hold)',
+    '         Z whip   X barspin   C can-can   (taps: finish before you land)',
+    '         ↑ no-hander   ↓ tabletop   (holds: let go 0.3 s before you land)',
+    'R restart   M sound   V 2D / 3D',
+  ];
+  ctx.font = '12px ui-monospace, Menlo, monospace';
+  ctx.textAlign = 'left';
+  const lw = Math.max(...legend.map((l) => ctx.measureText(l).width)) + 20;
+  const ly = my - 10 - (legend.length * 16 + 10);
+  ctx.fillStyle = '#fffb';
+  ctx.fillRect(10, ly, lw, legend.length * 16 + 10);
+  ctx.fillStyle = '#222';
+  legend.forEach((l, i) => ctx.fillText(l, 20, ly + 20 + i * 16));
+
   const s = stretchAt(run.course, b.x);
   if (s) {
     const days = Math.max(0, s.view.lastTouched - s.view.firstSeen) / 86_400_000;
