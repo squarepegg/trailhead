@@ -4,7 +4,7 @@ import { EXPERT, expertBot } from './bots.ts';
 import * as C from './chunks.ts';
 import { GRADE, SECTION_GRADE } from './course.ts';
 import { Ground, PathBuilder, type Feature } from './ground.ts';
-import { MOVES } from './moves.ts';
+import { MOVES, MoveTracker } from './moves.ts';
 import { Run } from './run.ts';
 
 /** One feature on a run of `grade`, with run-in and run-out, as a course a `Run` can ride. */
@@ -127,8 +127,43 @@ describe('a manual pad', () => {
   });
 });
 
-describe('the expert survives forks and manual pads, on every section grade, at 10 to 17 m/s in 0.1 m/s steps', () => {
-  const FEATURES: [string, (p: PathBuilder) => void, boolean][] = [['fork', C.fork, false], ['manualPad', C.manualPad, true], ['manualPad (rock)', (p) => C.manualPad(p, true), true]];
+describe('HIGH LINE grading', () => {
+  it('pays a touchdown inside the window even when it counts after the rider has passed the window', () => {
+    const { c, feature: f } = course(C.fork);
+    const features = (c as { features: Feature[] }).features;
+    const z = f.zone!;
+    const bike = { x: (z.x0 + z.x1) / 2 + 1, ext: 0, grounded: true, surface: 'wood', manualing: false, holdingWall: false, landingPending: false, landings: 0, last: null as { clean: boolean; x: number } | null };
+    const m = new MoveTracker();
+    const at = (x: number, b: Partial<typeof bike> = {}) => {
+      Object.assign(bike, { x }, b);
+      m.update(features, bike as never, NO_INPUT);
+    };
+    for (let x = bike.x; x < z.x1; x += 0.2) at(x);
+    at(z.x1 + 0.1, { grounded: false, surface: 'dirt' });
+    // Touchdown 5 m past the design landing at 20 m/s: 0.4 s later, when it counts, the rider is 8 m further on.
+    at(f.x1 + 5, { grounded: true, landingPending: true });
+    at(f.x1 + 12);
+    at(f.x1 + 13, { landingPending: false, landings: 1, last: { clean: true, x: f.x1 + 5 } });
+    expect(m.count.highline).toBe(1);
+    // Past the window with nothing waiting, the attempt is forgotten.
+    const late = new MoveTracker();
+    Object.assign(bike, { landings: 0, last: null, landingPending: false, surface: 'wood', grounded: true });
+    for (let x = (z.x0 + z.x1) / 2 + 1; x < z.x1; x += 0.2) {
+      bike.x = x;
+      late.update(features, bike as never, NO_INPUT);
+    }
+    for (const x of [z.x1 + 0.1, f.x1 + 12]) {
+      bike.x = x;
+      late.update(features, bike as never, NO_INPUT);
+    }
+    Object.assign(bike, { x: f.x1 + 13, landings: 1, last: { clean: true, x: f.x1 + 5 } });
+    late.update(features, bike as never, NO_INPUT);
+    expect(late.count.highline).toBe(0);
+  });
+});
+
+describe('the expert survives forks and manual pads with clean landings, on every section grade, at 10 to 17 m/s in 0.1 m/s steps', () => {
+  const FEATURES: [string, (p: PathBuilder) => void, boolean][] = [['fork', C.fork, false], ['fork (tricks)', C.fork, true], ['manualPad', C.manualPad, true], ['manualPad (rock)', (p) => C.manualPad(p, true), true]];
   for (const [name, chunk, tricks] of FEATURES) {
     it(name, () => {
       const crashes: string[] = [];
@@ -138,8 +173,17 @@ describe('the expert survives forks and manual pads, on every section grade, at 
           const v = 10 + i / 10;
           const r = new Run(c, undefined, feature.x0 - 14, v);
           const bot = expertBot({ pumpTerrain: true, pop: true, tricks }, -g);
-          for (let t = 0; t < 120 * 20 && !r.over && r.crashes === 0; t++) r.step(bot(r));
+          let landings = 0;
+          let unclean = 0;
+          for (let t = 0; t < 120 * 20 && !r.over && r.crashes === 0; t++) {
+            r.step(bot(r));
+            if (r.bike.landings !== landings) {
+              landings = r.bike.landings;
+              if (!r.bike.last!.clean) unclean++;
+            }
+          }
           if (r.crashes) crashes.push(`${Math.round(g * 100)}% at ${v.toFixed(1)}: ${r.lastCrash}`);
+          else if (unclean) crashes.push(`${Math.round(g * 100)}% at ${v.toFixed(1)}: ${unclean} sketchy landing(s)`);
           else if (feature.kind === 'fork' && r.moves.count.highline !== 1) crashes.push(`${Math.round(g * 100)}% at ${v.toFixed(1)}: no high line`);
           else if (feature.kind === 'manual' && r.moves.count.manual !== 1) crashes.push(`${Math.round(g * 100)}% at ${v.toFixed(1)}: no manual`);
         }

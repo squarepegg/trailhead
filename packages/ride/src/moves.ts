@@ -163,8 +163,9 @@ export class MoveTracker {
       }
     }
 
-    // A drop rolled too short to be a graded landing pays nothing, and is forgotten once the rider is past it.
-    if (this.#high && b.x > this.#high.x1 + HIGH_LONG) this.#high = null;
+    // A drop rolled too short to be a graded landing pays nothing, and is forgotten once the rider is past it. A touchdown counts 0.4 s
+    // late, so one still waiting (inside the window, the rider already past it at speed) keeps the attempt until it is graded.
+    if (this.#high && b.x > this.#high.x1 + HIGH_LONG && !b.landingPending) this.#high = null;
     const fork = here('fork');
     if (fork && this.#deck?.f !== fork) this.#deck = { f: fork, on: 0, ticks: 0 };
     if (this.#deck) {

@@ -260,6 +260,11 @@ export class Bike {
     return null;
   }
 
+  /** A touchdown is waiting out its 0.4 s before it counts as a landing (see `#resolve`). */
+  get landingPending(): boolean {
+    return this.#pending !== null;
+  }
+
   get grounded(): boolean {
     return this.rearOn || this.frontOn;
   }

@@ -117,7 +117,10 @@ export function expertBot(skills: Skills = { pumpTerrain: true, pop: true }, bas
     } else loading = false;
     if (lean === 0 && !run.course.features.some((f) => f.kind === 'manual' && b.x > f.zone!.x0 - EXPERT.manualFrom && b.x < f.zone!.x1)) manualAt = null;
     let tricks = NO_TRICKS;
-    if (skills.tricks && !b.grounded && b.airTime > 0.2 && !b.jumpTricks.pose) {
+    // No tricks on the hop onto a fork's deck: the landing guess reads the dirt under the deck, so a trick would still be running when the
+    // wheels hit the wood.
+    const forkEntry = run.course.features.some((f) => f.kind === 'fork' && b.x >= f.x0 && b.x < f.zone!.x1);
+    if (skills.tricks && !forkEntry && !b.grounded && b.airTime > 0.2 && !b.jumpTricks.pose) {
       const ttl = b.timeToLand;
       const need = nextTrick === 'whip' ? TRICK.whipTime : TRICK.barspinTime;
       // A tap is a rising edge: press only while no trick is running, then the pose shows and the press is dropped.
