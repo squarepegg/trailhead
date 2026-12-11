@@ -105,7 +105,8 @@ const MIX: Record<Style, Exclude<SectionKind, 'drop-in' | 'finish'>[]> = {
 export type Extra = 'berm' | 'skinny' | 'logs' | 'whoops' | 'bigdrop' | 'bridge' | 'drop' | 'double' | 'table';
 
 /**
- * Every man-made feature a style's run places (its sections decide where), and no other. A dormant run places only berms.
+ * The pool: every extra (an `Extra`) a style's run places, and no other; its sections decide where. Kickers, gaps and rollers are not
+ * extras: the jump line (events) and the age rollers go on every run whatever its style. A dormant run places only berms from the pool.
  * `table` on the list is also what puts tables in the flow section and the finish line.
  */
 export const STYLES: Record<Style, Extra[]> = {
