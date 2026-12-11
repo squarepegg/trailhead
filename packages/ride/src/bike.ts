@@ -1,4 +1,4 @@
-import type { Ground } from './ground.ts';
+import { WALL, type Ground } from './ground.ts';
 import { NO_TRICKS, TrickTracker, type TrickId, type Tricks } from './tricks.ts';
 
 /** Every tunable of the bike. Mutable on purpose: `?tune` edits it live. SI units, angles in radians, y up. */
@@ -123,6 +123,8 @@ export interface Landing {
   /** Distinct air tricks completed in this jump, and what they were worth before the combo multiplier. */
   tricks: TrickId[];
   trickPoints: number;
+  /** Where the wheels touched down. */
+  x: number;
 }
 
 export const NO_INPUT: Controls = { pedal: false, brake: false, pump: false, lean: 0, stroke: 0, tricks: NO_TRICKS };
@@ -176,6 +178,13 @@ export class Bike {
   #approach = 0;
   /** The air tricks of the jump in progress (pose to draw, whether landing now would botch). */
   readonly jumpTricks = new TrickTracker();
+  /** Slid off the wall you are on: it does not take you back until you are past it. */
+  #offWall = false;
+
+  /** A wall holds you: you are at least `WALL.stickSpeed` and have not slid off this wall. */
+  get holdingWall(): boolean {
+    return !this.#offWall && this.speed >= WALL.stickSpeed;
+  }
 
   constructor(ground: Ground, tuning: Tuning = TUNING, x = 2, speed = 10) {
     this.ground = ground;
@@ -239,6 +248,7 @@ export class Bike {
     this.spinRear = this.spinFront = speed / this.tuning.wheelRadius;
     this.crashed = false;
     this.crashCause = null;
+    this.#offWall = false;
     this.ext = 0;
     this.#extVel = 0;
     this.#pushTo = null;
@@ -254,6 +264,8 @@ export class Bike {
   }
 
   step(c: Controls): void {
+    if (!this.ground.inWall(this.x)) this.#offWall = false;
+    else if (this.speed < WALL.stickSpeed) this.#offWall = true;
     this.#pump(c.pump);
     if (!this.grounded) this.jumpTricks.update(STEP, c.tricks, this.airTime);
     if (c.stroke > 0) {
@@ -315,7 +327,7 @@ export class Bike {
       if (wh.rear && this.#strokeLeft > 0) drive += this.#strokeAmp * Math.min(t.strokeTorque, t.strokePower / Math.max(Math.abs(spin), 4));
       if (c.brake) drive -= Math.sign(spin) * Math.min(t.brakeTorque, Math.abs(spin) * t.wheelInertia * 60);
       let reaction = 0;
-      const hit = this.ground.nearest(px, py, t.wheelRadius);
+      const hit = this.ground.nearest(px, py, t.wheelRadius, this.holdingWall);
       if (hit) {
         const nx = hit.below ? hit.nx : hit.d > 1e-6 ? (px - hit.qx) / hit.d : hit.nx;
         const ny = hit.below ? hit.ny : hit.d > 1e-6 ? (py - hit.qy) / hit.d : hit.ny;
@@ -340,6 +352,17 @@ export class Bike {
         reaction = t.wheelRadius * ft;
         if (wh.rear) rearOn = true;
         else frontOn = true;
+      } else if (this.holdingWall) {
+        // A held wall pulls a wheel that has come off it back on: you stick over its curve.
+        const w = this.ground.nearestWall(px, py, t.wheelRadius + WALL.reach);
+        if (w && !w.below) {
+          const pull = Math.min(1, (w.d - t.wheelRadius) / WALL.reach) * WALL.pull * t.mass * t.gravity * 0.5;
+          fx -= pull * w.nx;
+          fy -= pull * w.ny;
+          torque -= (w.qx - this.x) * pull * w.ny - (w.qy - this.y) * pull * w.nx;
+          if (wh.rear) rearOn = true;
+          else frontOn = true;
+        }
       }
       const d = (drive - reaction - 0.05 * spin) / t.wheelInertia;
       if (wh.rear) dRear = d;
@@ -351,7 +374,7 @@ export class Bike {
       const ry = pt.x * sin + pt.y * cos;
       const px = this.x + rx;
       const py = this.y + ry;
-      const hit = this.ground.nearest(px, py, pt.r);
+      const hit = this.ground.nearest(px, py, pt.r, this.holdingWall);
       if (!hit) continue;
       if (isHead) {
         if (!this.crashed) this.crashCause = 'head';
@@ -419,7 +442,7 @@ export class Bike {
       if (this.airTime >= t.minAir) {
         const misalign = Math.abs(wrap(this.angle - Math.atan(this.ground.slope(this.x))));
         const flips = Math.floor(Math.abs(this.airRot) / TAU + 0.2);
-        this.#pending = { at: this.time + 0.4, landing: { clean: misalign < t.cleanAngle && trick.botched !== 'tap', misalign, airTime: this.airTime, flips, points: 0, tricks: trick.names, trickPoints: trick.points } };
+        this.#pending = { at: this.time + 0.4, landing: { clean: misalign < t.cleanAngle && trick.botched !== 'tap', misalign, airTime: this.airTime, flips, points: 0, tricks: trick.names, trickPoints: trick.points, x: this.x } };
       }
       this.airTime = 0;
       this.airRot = 0;

@@ -1,6 +1,6 @@
 import { DAY_MS, hash32, type ProjectView } from '@viz/core';
 import { describe, expect, it } from 'vitest';
-import { buildCourse, FLOW_REPS, GRADE, gradeAt, kickersFor, MAP, pitchFor, rollsFor, SECTION_GRADE, sectionAt, STYLES } from './course.ts';
+import { buildCourse, FLOW_REPS, GRADE, gradeAt, kickersFor, MAP, pitchFor, rollsFor, SECTION_GRADE, sectionAt, SEND, STYLES, TECH } from './course.ts';
 import { paceFor } from './rivals.ts';
 import { Run } from './run.ts';
 import { NO_INPUT } from './bike.ts';
@@ -108,7 +108,7 @@ describe('a stretch is more than rolling dirt', () => {
       expect(a.stretches[0]!.style).toBe(style);
     }
     const flow = buildCourse([view(named('flow'), 60, 1, 8)], now).stretches[0]!;
-    expect(flow.extras.every((e) => ['berm', 'table', 'whoops', 'drop'].includes(e))).toBe(true);
+    expect(flow.extras.every((e) => ['berm', 'table', 'stepup', 'whoops', 'drop'].includes(e))).toBe(true);
   });
 
   it('each run has its own baseline grade by style, steeper than the old fixed 12%, and a dormant run is the mellowest', () => {
@@ -169,14 +169,15 @@ describe('a run is a sequence of named sections', () => {
     }
   });
 
-  it('a flow run is the long A-Line style run: three or more berm and table pairs in one flow section, longer than any other run', () => {
+  it('a flow run is the long A-Line style run: three or more berm and table (or step-up) pairs in one flow section, longer than any other run', () => {
     const flow = all.stretches.find((s) => s.style === 'flow')!;
     const sec = flow.sections.find((k) => k.kind === 'flow')!;
     const inside = all.features.filter((f) => f.x0 >= sec.x0 && f.x1 <= sec.x1).map((f) => f.kind);
+    const tops = inside.filter((k) => k === 'table' || k === 'stepup').length;
     expect(inside.filter((k) => k === 'berm').length).toBeGreaterThanOrEqual(FLOW_REPS.aLine);
-    expect(inside.filter((k) => k === 'table').length).toBeGreaterThanOrEqual(FLOW_REPS.aLine);
-    // The repo is hot, so it earns one more pair.
-    expect(inside.filter((k) => k === 'table').length).toBe(FLOW_REPS.aLine + 1);
+    // The repo is hot, so it earns one more pair; every second one is a step-up.
+    expect(tops).toBe(FLOW_REPS.aLine + 1);
+    expect(inside.filter((k) => k === 'stepup').length).toBe(Math.floor(tops / 2));
     for (const s of all.stretches.filter((x) => x !== flow)) expect(flow.x1 - flow.x0).toBeGreaterThan(s.x1 - s.x0);
   });
 
@@ -196,7 +197,7 @@ describe('a run is a sequence of named sections', () => {
   });
 
   // Many repos of every style, hot and quiet, fresh and not, plus dormant ones: every way a run can be built.
-  const EXTRA = new Set<string>(['berm', 'skinny', 'logs', 'whoops', 'bigdrop', 'bridge', 'drop', 'double', 'table']);
+  const EXTRA = new Set<string>(['berm', 'skinny', 'logs', 'whoops', 'bigdrop', 'bridge', 'drop', 'double', 'table', 'stepup', 'stepdown', 'rockroll', 'wallride']);
   const many = STYLE_ORDER.flatMap((style) =>
     Array.from({ length: 12 }, (_, k) => {
       const v = view(named(style, k), 50 + k, k % 3 === 0 ? 2 : k % 3 === 1 ? 30 : 200, k % 2 ? 5 : 1, 1 + k);
@@ -205,9 +206,7 @@ describe('a run is a sequence of named sections', () => {
   );
 
   it('each section builds exactly its own features', () => {
-    const TECH = ['logs', 'skinny', 'bridge'];
-    const SEND = ['bigdrop', 'double', 'drop'];
-    const rotating = (got: string[], ring: string[]) => got.every((e, i) => i === 0 || ring.indexOf(e) === (ring.indexOf(got[i - 1]!) + 1) % ring.length);
+    const rotating = (got: string[], ring: readonly string[]) => got.every((e, i) => i === 0 || ring.indexOf(e) === (ring.indexOf(got[i - 1]!) + 1) % ring.length);
     for (const c of [all, ...many]) {
       for (const s of c.stretches) {
         const hot = s.view.heat >= MAP.threeFeatureHeat;
@@ -221,18 +220,23 @@ describe('a run is a sequence of named sections', () => {
               break;
             case 'flow': {
               const reps = s.dormant ? 1 : s.style === 'flow' ? FLOW_REPS.aLine + (hot ? 1 : 0) : FLOW_REPS.short;
-              const want = table ? Array.from({ length: reps }, () => ['berm', 'table']).flat() : Array.from({ length: reps + 1 }, () => 'berm');
+              const wall = STYLES[s.style].includes('wallride') && !s.dormant;
+              const want = table
+                ? Array.from({ length: reps }, (_, i) => ['berm', i % 2 === 1 && STYLES[s.style].includes('stepup') ? 'stepup' : 'table']).flat()
+                : wall
+                  ? [...Array.from({ length: reps }, () => ['berm', 'wallride']).flat(), 'berm']
+                  : Array.from({ length: reps + 1 }, () => 'berm');
               expect(got, why).toEqual(want);
               break;
             }
             case 'tech':
               expect(got.length, why).toBe(hot ? 3 : 2);
-              expect(got.every((e) => TECH.includes(e)) && rotating(got, TECH), why).toBe(true);
+              expect(got.every((e) => TECH.includes(e as never)) && rotating(got, TECH), why).toBe(true);
               break;
             case 'send': {
               const sends = got;
               expect(sends.length, why).toBe(hot ? 2 : 1);
-              expect(sends.every((e) => SEND.includes(e)) && rotating(sends, SEND), why).toBe(true);
+              expect(sends.every((e) => SEND.includes(e as never)) && rotating(sends, SEND), why).toBe(true);
               break;
             }
             case 'pump':

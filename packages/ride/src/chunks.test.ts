@@ -41,6 +41,10 @@ const FAIR: [string, (p: PathBuilder) => void, number[]][] = [
   ['table', C.table, [10, 12, 14, 16, 18, 20]],
   ['steep', (p) => C.steep(p), [8, 12, 16, 20]],
   ['slab', (p) => C.slab(p), [8, 12, 16, 20]],
+  ['stepUp', C.stepUp, [10, 12, 14, 16, 18, 20]],
+  ['stepDown', C.stepDown, [10, 12, 14, 16, 18, 20]],
+  ['rockRoll', C.rockRoll, [8, 10, 12, 14, 16, 18, 20]],
+  ['wallride', C.wallride, [8, 10, 12, 14, 16, 18, 20]],
 ];
 
 /** Every baseline a course can use: the old fixed one, and each run grade with each section's offset (8% to 23% today). */
@@ -146,6 +150,7 @@ function rideExpert(chunk: (p: PathBuilder) => void, grade: number, v: number) {
  * so this sweeps entry speed in 0.1 m/s steps across every section grade, up to where the expert starts braking.
  */
 describe('the expert survives every feature with a lip or logs, on every section grade, at 10 to 17 m/s', () => {
+  // Step-ups, step-downs, rock rolls and walls get the same sweep in features.test.ts, so no one test file runs long enough to stall the test runner.
   const LIPS: [string, (p: PathBuilder) => void][] = [['kicker', (p) => C.kicker(p)], ['drop', C.drop], ['bigDrop', C.bigDrop], ['skinny', (p) => C.skinny(p)], ['table', C.table], ['bridge', (p) => C.bridge(p)], ['berm', C.berm], ['logs', (p) => C.logs(p)]];
   for (const [name, chunk] of LIPS) {
     it(`${name}`, () => {

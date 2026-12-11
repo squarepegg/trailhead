@@ -2,7 +2,18 @@
 export interface Deck {
   xs: number[];
   ys: number[];
+  /** A wallride's wall: it only holds a rider going at least `WALL.stickSpeed`. Slower, it is not there and the rider drops to the dirt under it. */
+  wall?: boolean;
 }
+
+/** The wallride rule. Mutable for `?tune`. */
+export const WALL = {
+  /** Speed (m/s) a wall holds you at. Below it you slide off onto the trail under the wall, and it does not take you back. */
+  stickSpeed: 10,
+  /** How hard a wall holds a wheel that is within `reach` metres of it (in g, per bike): what keeps you on over its curve. */
+  pull: 1.5,
+  reach: 0.5,
+};
 
 function segIndex(xs: ArrayLike<number>, x: number): number {
   let lo = 0;
@@ -92,15 +103,31 @@ export class Ground {
   /**
    * Nearest surface point to (px, py) within `reach`, and the surface's upward normal there.
    * `below` is true when the point is under the ground (tunnelled), so callers can push it back out.
-   * Decks only count from above.
+   * Decks only count from above, and wall decks only when `walls` (the rider is holding a wall: `Bike`).
    */
-  nearest(px: number, py: number, reach: number): { qx: number; qy: number; nx: number; ny: number; d: number; below: boolean } | null {
+  nearest(px: number, py: number, reach: number, walls = true): { qx: number; qy: number; nx: number; ny: number; d: number; below: boolean } | null {
     let best = this.#scan(this.xs, this.ys, true, px, py, reach, null);
     for (const d of this.decks) {
       if (px + reach < d.xs[0]! || px - reach > d.xs[d.xs.length - 1]!) continue;
+      if (d.wall && !walls) continue;
       best = this.#scan(d.xs, d.ys, false, px, py, reach, best);
     }
     return best && best.d <= reach ? best : null;
+  }
+
+  /** Nearest point on a wall deck within `reach`, from above: what a held wall pulls a wheel onto. */
+  nearestWall(px: number, py: number, reach: number): { qx: number; qy: number; nx: number; ny: number; d: number; below: boolean } | null {
+    let best: { qx: number; qy: number; nx: number; ny: number; d: number; below: boolean } | null = null;
+    for (const d of this.decks) {
+      if (!d.wall || px + reach < d.xs[0]! || px - reach > d.xs[d.xs.length - 1]!) continue;
+      best = this.#scan(d.xs, d.ys, false, px, py, reach, best);
+    }
+    return best && best.d <= reach ? best : null;
+  }
+
+  /** True inside a wall's span. */
+  inWall(x: number): boolean {
+    return this.decks.some((d) => d.wall && x >= d.xs[0]! && x <= d.xs[d.xs.length - 1]!);
   }
 
   #scan(
@@ -139,11 +166,15 @@ export class Ground {
 export type Knot = readonly [x: number, y: number, slope: number];
 
 export interface Feature {
-  kind: 'kicker' | 'drop' | 'bigdrop' | 'gap' | 'double' | 'bridge' | 'rollers' | 'whoops' | 'logs' | 'skinny' | 'berm' | 'swell' | 'steep' | 'slab' | 'table';
+  kind:
+    | 'kicker' | 'drop' | 'bigdrop' | 'gap' | 'double' | 'bridge' | 'rollers' | 'whoops' | 'logs' | 'skinny' | 'berm' | 'swell' | 'steep' | 'slab' | 'table'
+    | 'stepup' | 'stepdown' | 'rockroll' | 'wallride';
   x0: number;
   x1: number;
   /** Take-off lip x for jumps. */
   lip?: number;
+  /** Where the feature's natural move is judged (`moves.ts`): a step-up's top, a step-down's sweet spot, a rock roll's face, a wall. */
+  zone?: { x0: number; x1: number };
 }
 
 /** Builds a ground left to right. Chunks append through the cursor and always end on the baseline slope, so they compose. */

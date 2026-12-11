@@ -1,5 +1,6 @@
 import { Bike, NO_INPUT, TUNING, type Controls, type Tuning } from './bike.ts';
 import type { Course } from './course.ts';
+import { MoveTracker } from './moves.ts';
 import { makeRivals, passed, stepRivals, type Rival } from './rivals.ts';
 
 export const RUN = {
@@ -23,6 +24,8 @@ export class Run {
   readonly course: Course;
   readonly bike: Bike;
   readonly rivals: Rival[];
+  /** The natural moves done on the stage (c) features (`moves.ts`). */
+  readonly moves = new MoveTracker();
   crashes = 0;
   passes = 0;
   over = false;
@@ -48,7 +51,7 @@ export class Run {
   }
 
   get score(): number {
-    return Math.round(this.bike.x * RUN.distScore + this.bike.points + this.passes * RUN.passScore);
+    return Math.round(this.bike.x * RUN.distScore + this.bike.points + this.moves.points + this.passes * RUN.passScore);
   }
 
   /** Where the player ranks among repos, 1 = in front of all of them. */
@@ -77,8 +80,11 @@ export class Run {
       this.lives--;
       if (this.lives <= 0) this.over = true;
       else b.respawn(cps[this.#checkpoint]!, RUN.respawnSpeed);
+      this.moves.reset(b);
       return;
     }
+    // Moves are judged only on ticks the rider survives, so a crash on the tick you finish a feature does not pay it.
+    this.moves.update(this.course.features, b, c);
     if (b.x >= this.course.ground.length - 5) this.over = true;
   }
 }
