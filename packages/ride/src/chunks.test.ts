@@ -85,9 +85,12 @@ describe('every chunk is fair to a rider who does nothing, on every run grade', 
     p.line(30, -30 * 0.14);
     const from = p.slope;
     p.slope = -0.21;
+    const k = p.xs.length - 1; // the join: the last run-in point, where the drop-in starts
     C.steep(p, -0.4, 30, 'steep', from);
     const n = p.xs.length;
-    expect((p.ys[1]! - p.ys[0]!) / (p.xs[1]! - p.xs[0]!)).toBeCloseTo(-0.14, 2);
+    // The drop-in's first sample leaves the join on the old run's grade (within half a sample of curvature),
+    // not on the new run's -0.21.
+    expect(Math.abs((p.ys[k + 1]! - p.ys[k]!) / (p.xs[k + 1]! - p.xs[k]!) + 0.14)).toBeLessThan(0.02);
     expect((p.ys[n - 1]! - p.ys[n - 2]!) / (p.xs[n - 1]! - p.xs[n - 2]!)).toBeCloseTo(-0.21, 2);
   });
 
