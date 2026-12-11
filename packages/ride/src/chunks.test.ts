@@ -1,8 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import { Bike, NO_INPUT, TUNING } from './bike.ts';
+import { expertBot } from './bots.ts';
 import * as C from './chunks.ts';
 import { GRADE, SECTION_GRADE } from './course.ts';
 import { Ground, PathBuilder } from './ground.ts';
+import { Run } from './run.ts';
 
 /** The chunk on a run whose baseline is `slope` (default the old fixed baseline), with run-in and a roller after. */
 function build(chunk: (p: PathBuilder) => void, slope = C.S0) {
@@ -122,6 +124,41 @@ describe('every chunk is fair to a rider who does nothing, on every section grad
     };
     expect(speedAfter(true)).toBeGreaterThan(speedAfter(false) + 2);
   });
+});
+
+/** The expert (pedals, pops lips, hops logs, sheds speed over 17 m/s) enters the chunk 14 m before it at v. */
+function rideExpert(chunk: (p: PathBuilder) => void, grade: number, v: number) {
+  const p = new PathBuilder(-grade);
+  p.line(16, -16 * grade);
+  chunk(p);
+  C.rollers(p, 2);
+  p.line(p.x + 40, p.y - 40 * grade);
+  const ground = new Ground(p.xs, p.ys, p.pits, p.decks, p.rocks);
+  const course = { ground, stretches: [], features: p.features, plan: null, checkpoints: [0] } as never;
+  const r = new Run(course, undefined, 2, v);
+  const bot = expertBot({ pumpTerrain: true, pop: true }, -grade);
+  for (let i = 0; i < 120 * 20 && !r.over && r.crashes === 0; i++) r.step(bot(r));
+  return r;
+}
+
+/**
+ * Crashes from a pop come in narrow windows (popping a skinny's deck end once crashed at 14.0 m/s on 23% and nowhere near it),
+ * so this sweeps entry speed in 0.1 m/s steps across every section grade, up to where the expert starts braking.
+ */
+describe('the expert survives every feature with a lip or logs, on every section grade, at 10 to 17 m/s', () => {
+  const LIPS: [string, (p: PathBuilder) => void][] = [['kicker', (p) => C.kicker(p)], ['drop', C.drop], ['bigDrop', C.bigDrop], ['skinny', (p) => C.skinny(p)], ['table', C.table], ['bridge', (p) => C.bridge(p)], ['berm', C.berm], ['logs', (p) => C.logs(p)]];
+  for (const [name, chunk] of LIPS) {
+    it(`${name}`, () => {
+      const crashes: string[] = [];
+      for (const g of GRADES) {
+        for (let i = 0; i <= 70; i++) {
+          const v = 10 + i / 10;
+          if (rideExpert(chunk, g, v).crashes) crashes.push(`${Math.round(g * 100)}% at ${v.toFixed(1)}`);
+        }
+      }
+      expect(crashes).toEqual([]);
+    }, 60_000);
+  }
 });
 
 /** Pedal held; `pop` loads the pump for the 3 m before the lip and lets go at it. */

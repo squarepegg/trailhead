@@ -104,12 +104,15 @@ const MIX: Record<Style, Exclude<SectionKind, 'drop-in' | 'finish'>[]> = {
 
 export type Extra = 'berm' | 'skinny' | 'logs' | 'whoops' | 'bigdrop' | 'bridge' | 'drop' | 'double' | 'table';
 
-/** The man-made features each style can use; its sections draw from these. */
+/**
+ * Every man-made feature a style's run places (its sections decide where), and no other. A dormant run places only berms.
+ * `table` on the list is also what puts tables in the flow section and the finish line.
+ */
 export const STYLES: Record<Style, Extra[]> = {
-  flow: ['berm', 'table', 'whoops', 'drop'],
-  tech: ['logs', 'skinny', 'bridge', 'whoops', 'berm'],
-  send: ['bigdrop', 'table', 'double', 'drop', 'whoops', 'berm'],
-  woods: ['bridge', 'skinny', 'logs', 'berm', 'whoops'],
+  flow: ['berm', 'table', 'whoops'],
+  tech: ['logs', 'skinny', 'bridge', 'whoops'],
+  send: ['bigdrop', 'double', 'drop', 'berm', 'table'],
+  woods: ['logs', 'skinny', 'bridge', 'berm'],
 };
 /** Features a tech section and a send section pick from, in the order the hash rotates. */
 const TECH: Extra[] = ['logs', 'skinny', 'bridge'];

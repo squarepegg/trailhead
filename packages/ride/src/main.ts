@@ -40,7 +40,7 @@ const sound = new Sound(localStorage.getItem(MUTE_KEY) === '1');
 const toasts: View['toasts'] = [];
 const view: View = { ctx, W: 0, H: 0, run: null as unknown as Run, best, status, toasts, phase, camX: 0, camY: 0, scale: 30, shakeX: 0, shakeY: 0, time: 0, fx: null as unknown as Fx, hud: true, ghost: null };
 
-if (params.has('tune')) mountTune([TUNING, FEEL, GRADE, SECTION_GRADE], { 'rebuild course (R)': () => start(true) });
+if (params.has('tune')) mountTune({ TUNING, FEEL, 'GRADE (run)': GRADE, 'SECTION_GRADE (offset on the run)': SECTION_GRADE }, { 'rebuild course (R)': () => start(true) });
 
 /** The same run in the 2.5D renderer: `?view=3d`, or V in the game. three.js loads on first use so the 2D page stays light. */
 let want3d = false;

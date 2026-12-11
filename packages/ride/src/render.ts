@@ -518,7 +518,9 @@ function drawHud(v: View): void {
     ctx.fillText(s.view.name, W / 2, 28);
     ctx.font = '12px system-ui, sans-serif';
     const sec = sectionAt(s, b.x);
-    ctx.fillText(`${s.style} · ${sec?.kind ?? ''} ${Math.round((sec?.grade ?? s.grade) * 100)}% grade · ${s.view.events} events → ${s.kickers} jumps · active ${Math.round(days)} d → ${s.rolls} rollers · heat ${s.view.heat.toFixed(1)} → ${Math.round(s.pitch * 100)}% drop-in, pace`, W / 2, 46);
+    // The drop-in's face is the pitch; its section grade is the run grade it lands on.
+    const where = sec?.kind === 'drop-in' ? `drop-in ${Math.round(s.pitch * 100)}% onto ${Math.round(sec.grade * 100)}%` : `${sec?.kind ?? ''} ${Math.round((sec?.grade ?? s.grade) * 100)}% grade`;
+    ctx.fillText(`${s.style} · ${where} · ${s.view.events} events → ${s.kickers} jumps · active ${Math.round(days)} d → ${s.rolls} rollers · heat ${s.view.heat.toFixed(1)} → ${Math.round(s.pitch * 100)}% drop-in, pace`, W / 2, 46);
   }
 
   ctx.textAlign = 'center';

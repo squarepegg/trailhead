@@ -189,7 +189,75 @@ describe('a run is a sequence of named sections', () => {
     }
   });
 
-  it('every man-made feature in a run comes from its style', () => {
-    for (const s of all.stretches) expect(s.extras.every((e) => STYLES[s.style].includes(e))).toBe(true);
+  it('a section boundary belongs to the section that starts there', () => {
+    for (const s of all.stretches) for (let i = 1; i < s.sections.length; i++) expect(sectionAt(s, s.sections[i]!.x0)).toBe(s.sections[i]);
+    const s = all.stretches[0]!;
+    expect(sectionAt(s, s.x1)).toBeNull();
+  });
+
+  // Many repos of every style, hot and quiet, fresh and not, plus dormant ones: every way a run can be built.
+  const EXTRA = new Set<string>(['berm', 'skinny', 'logs', 'whoops', 'bigdrop', 'bridge', 'drop', 'double', 'table']);
+  const many = STYLE_ORDER.flatMap((style) =>
+    Array.from({ length: 12 }, (_, k) => {
+      const v = view(named(style, k), 50 + k, k % 3 === 0 ? 2 : k % 3 === 1 ? 30 : 200, k % 2 ? 5 : 1, 1 + k);
+      return buildCourse([v], now);
+    }),
+  );
+
+  it('each section builds exactly its own features', () => {
+    const TECH = ['logs', 'skinny', 'bridge'];
+    const SEND = ['bigdrop', 'double', 'drop'];
+    const rotating = (got: string[], ring: string[]) => got.every((e, i) => i === 0 || ring.indexOf(e) === (ring.indexOf(got[i - 1]!) + 1) % ring.length);
+    for (const c of [all, ...many]) {
+      for (const s of c.stretches) {
+        const hot = s.view.heat >= MAP.threeFeatureHeat;
+        const table = STYLES[s.style].includes('table') && !s.dormant;
+        for (const k of s.sections) {
+          const got = c.features.filter((f) => EXTRA.has(f.kind) && f.x0 >= k.x0 && f.x0 < k.x1).map((f) => f.kind);
+          const why = `${s.view.name} ${s.style}${s.dormant ? ' dormant' : ''}${hot ? ' hot' : ''} ${k.kind}`;
+          switch (k.kind) {
+            case 'drop-in':
+              expect(got, why).toEqual([]);
+              break;
+            case 'flow': {
+              const reps = s.dormant ? 1 : s.style === 'flow' ? FLOW_REPS.aLine + (hot ? 1 : 0) : FLOW_REPS.short;
+              const want = table ? Array.from({ length: reps }, () => ['berm', 'table']).flat() : Array.from({ length: reps + 1 }, () => 'berm');
+              expect(got, why).toEqual(want);
+              break;
+            }
+            case 'tech':
+              expect(got.length, why).toBe(hot ? 3 : 2);
+              expect(got.every((e) => TECH.includes(e)) && rotating(got, TECH), why).toBe(true);
+              break;
+            case 'send': {
+              const sends = got;
+              expect(sends.length, why).toBe(hot ? 2 : 1);
+              expect(sends.every((e) => SEND.includes(e)) && rotating(sends, SEND), why).toBe(true);
+              break;
+            }
+            case 'pump':
+              expect(got, why).toEqual(s.dormant ? [] : ['whoops']);
+              break;
+            case 'finish':
+              expect(got, why).toEqual(table ? ['table'] : []);
+              break;
+          }
+        }
+      }
+    }
+  });
+
+  it('the hash rotates the order of the middle sections: both orders turn up for every style', () => {
+    for (const style of STYLE_ORDER) {
+      const orders = new Set(many.flatMap((c) => c.stretches).filter((s) => s.style === style && !s.dormant).map((s) => s.sections.slice(1, -1).map((k) => k.kind).join(' ')));
+      expect(orders.size, style).toBe(2);
+    }
+  });
+
+  it('a style places every feature in its list and no other', () => {
+    for (const style of STYLE_ORDER) {
+      const placed = new Set(many.flatMap((c) => c.stretches).filter((s) => s.style === style && !s.dormant).flatMap((s) => s.extras));
+      expect([...placed].sort(), style).toEqual([...STYLES[style as keyof typeof STYLES]].sort());
+    }
   });
 });
