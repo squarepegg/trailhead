@@ -1,5 +1,6 @@
 import { Bike, NO_INPUT, TUNING, type Controls, type Tuning } from './bike.ts';
 import type { Course } from './course.ts';
+import { MoveTracker } from './moves.ts';
 import { makeRivals, passed, stepRivals, type Rival } from './rivals.ts';
 
 export const RUN = {
@@ -23,6 +24,8 @@ export class Run {
   readonly course: Course;
   readonly bike: Bike;
   readonly rivals: Rival[];
+  /** The natural moves done on the stage (c) features (`moves.ts`). */
+  readonly moves = new MoveTracker();
   crashes = 0;
   passes = 0;
   over = false;
@@ -48,7 +51,7 @@ export class Run {
   }
 
   get score(): number {
-    return Math.round(this.bike.x * RUN.distScore + this.bike.points + this.passes * RUN.passScore);
+    return Math.round(this.bike.x * RUN.distScore + this.bike.points + this.moves.points + this.passes * RUN.passScore);
   }
 
   /** Where the player ranks among repos, 1 = in front of all of them. */
@@ -62,6 +65,7 @@ export class Run {
     const before = b.x;
     const prev = this.rivals.map((r) => r.x);
     b.step(c);
+    this.moves.update(this.course.features, b, c);
     stepRivals(this.course, this.rivals, dt);
     this.passes += passed(before, b.x, this.rivals, prev);
     const cps = this.course.checkpoints;
@@ -75,6 +79,7 @@ export class Run {
       this.crashes++;
       this.crashSeq++;
       this.lives--;
+      this.moves.reset();
       if (this.lives <= 0) this.over = true;
       else b.respawn(cps[this.#checkpoint]!, RUN.respawnSpeed);
       return;

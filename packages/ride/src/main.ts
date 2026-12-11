@@ -2,6 +2,8 @@ import { Demo, fetchGithubProjects, buildViews, type ProjectView } from '@viz/co
 import { Sound } from './audio.ts';
 import { TUNING, type Controls } from './bike.ts';
 import { Camera } from './camera.ts';
+import { SHAPE } from './chunks.ts';
+import { WALL } from './ground.ts';
 import { buildCourse, GRADE, SECTION_GRADE, type Course } from './course.ts';
 import { FEEL } from './feel.ts';
 import { Fx } from './fx.ts';
@@ -9,6 +11,7 @@ import { draw, drawOverlay, type View } from './render.ts';
 import type { Scene3D } from './render3d.ts';
 import { Run } from './run.ts';
 import { TRICK_LABEL, tricksFromKeys } from './tricks.ts';
+import { MOVE_LABEL, MOVES } from './moves.ts';
 import { mountTune } from './tune.ts';
 
 const params = new URLSearchParams(location.search);
@@ -35,12 +38,13 @@ let overAt = 0;
 let seenLandings = 0;
 let seenCrash = 0;
 let seenImpact = 0;
+let seenMoves = 0;
 const camera = new Camera();
 const sound = new Sound(localStorage.getItem(MUTE_KEY) === '1');
 const toasts: View['toasts'] = [];
 const view: View = { ctx, W: 0, H: 0, run: null as unknown as Run, best, status, toasts, phase, camX: 0, camY: 0, scale: 30, shakeX: 0, shakeY: 0, time: 0, fx: null as unknown as Fx, hud: true, ghost: null };
 
-if (params.has('tune')) mountTune({ TUNING, FEEL, 'GRADE (run)': GRADE, 'SECTION_GRADE (offset on the run)': SECTION_GRADE }, { 'rebuild course (R)': () => start(true) });
+if (params.has('tune')) mountTune({ TUNING, FEEL, 'GRADE (run)': GRADE, 'SECTION_GRADE (offset on the run)': SECTION_GRADE, 'SHAPE (step-ups, step-downs, rock rolls, walls; rebuild)': SHAPE, 'WALL (stick)': WALL, 'MOVES (points)': MOVES }, { 'rebuild course (R)': () => start(true) });
 
 /** The same run in the 2.5D renderer: `?view=3d`, or V in the game. three.js loads on first use so the 2D page stays light. */
 let want3d = false;
@@ -63,7 +67,7 @@ function newRun(c: Course): Run {
   const r = new Run(c, TUNING, Number(params.get('at') ?? 2));
   camera.snap(r.bike, c.ground.height(r.bike.x), innerHeight);
   view.fx = new Fx(r.bike);
-  seenLandings = seenCrash = 0;
+  seenLandings = seenCrash = seenMoves = 0;
   seenImpact = r.bike.impactSeq;
   return r;
 }
@@ -186,6 +190,10 @@ function frame(now: number): void {
         const l = b.last;
         if (l.clean) sound.chime(b.combo);
         toasts.push(l.clean ? { text: `${l.tricks.map((t) => TRICK_LABEL[t]).join(' + ')}${l.tricks.length ? ' · ' : ''}${l.flips ? `${l.flips} FLIP${l.flips > 1 ? 'S' : ''} · ` : ''}CLEAN +${l.points}`, age: 0, color: '#2a7a3b' } : { text: 'SKETCHY', age: 0, color: '#b36b00' });
+      }
+      if (run.moves.seq !== seenMoves && run.moves.last) {
+        seenMoves = run.moves.seq;
+        toasts.push({ text: `${MOVE_LABEL[run.moves.last]} +${MOVES[run.moves.last]}`, age: 0, color: '#2a6a9a' });
       }
       if (run.crashSeq !== seenCrash) {
         seenCrash = run.crashSeq;

@@ -103,6 +103,10 @@ export const LABEL: Partial<Record<string, [string, string]>> = {
   steep: ['DROP IN', '#7a4bd1'],
   slab: ['SLAB', '#5d5d66'],
   table: ['TABLE', '#e8a33d'],
+  stepup: ['STEP-UP', '#e8a33d'],
+  stepdown: ['STEP-DOWN', '#7a4bd1'],
+  rockroll: ['ROCK ROLL', '#5d5d66'],
+  wallride: ['WALLRIDE', '#a0622c'],
 };
 
 const rand = (n: number): number => {
@@ -208,8 +212,9 @@ function drawFeatures(v: View, left: number, right: number): void {
       ctx.lineTo(sx(v, d.xs[i]!), sy(v, g.height(d.xs[i]!)));
       ctx.stroke();
     }
-    ctx.strokeStyle = '#b98b52';
-    ctx.lineWidth = Math.max(3, 0.5 * k);
+    // A wall is stained darker than a bridge, so it reads as its own thing from a distance.
+    ctx.strokeStyle = d.wall ? '#8a5a2b' : '#b98b52';
+    ctx.lineWidth = Math.max(3, (d.wall ? 0.7 : 0.5) * k);
     ctx.beginPath();
     d.xs.forEach((x, i) => (i ? ctx.lineTo(sx(v, x), sy(v, d.ys[i]!)) : ctx.moveTo(sx(v, x), sy(v, d.ys[i]!))));
     ctx.stroke();
@@ -220,7 +225,7 @@ function drawFeatures(v: View, left: number, right: number): void {
     else if (f.kind === 'logs') stroke(v, f.x0, f.x1, '#4a321c', 0.28);
     else if (f.kind === 'berm') stroke(v, f.x0, f.lip!, '#c9a77a', 0.6);
     else if (f.kind === 'whoops') stroke(v, f.x0, f.x1, '#a98a5c', 0.45);
-    else if (f.kind === 'kicker' || f.kind === 'gap' || f.kind === 'double' || f.kind === 'table') stroke(v, f.x0, f.lip!, '#a98a5c', 0.6);
+    else if (f.kind === 'kicker' || f.kind === 'gap' || f.kind === 'double' || f.kind === 'table' || f.kind === 'stepup' || f.kind === 'stepdown') stroke(v, f.x0, f.lip!, '#a98a5c', 0.6);
     else if (f.kind === 'slab') stroke(v, f.x0, f.x1, '#8d8a85', 0.7);
     const label = LABEL[f.kind];
     if (label) sign(v, f.x0 - 3, label[0], label[1]);
@@ -498,6 +503,8 @@ function drawHud(v: View): void {
     'AIR      ← → flip   Space superman (hold)',
     '         Z whip   X barspin   C can-can   (taps: finish before you land)',
     '         ↑ no-hander   ↓ tabletop   (holds: let go 0.3 s before you land)',
+    'LINES    step-up: pop the lip, land on top   step-down: land deep, not flat',
+    '         rock roll: no brake on the face   wallride: keep 10 m/s or slide off',
     'R restart   M sound   V 2D / 3D',
   ];
   ctx.font = '12px ui-monospace, Menlo, monospace';

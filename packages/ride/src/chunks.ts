@@ -59,7 +59,7 @@ export interface JumpOptions {
  * metres under it, then continues on the arc's tangent. Any rider within a range of speeds lands on a slope that is
  * nearly parallel to their flight, so landings are clean by construction. A pit swaps the arc for a hole and a wall.
  */
-export function jump(p: PathBuilder, o: JumpOptions, kind: 'kicker' | 'drop' | 'bigdrop' | 'gap' | 'berm' | 'skinny'): void {
+export function jump(p: PathBuilder, o: JumpOptions, kind: 'kicker' | 'drop' | 'bigdrop' | 'gap' | 'berm' | 'skinny' | 'stepup' | 'stepdown'): void {
   const x0 = p.x;
   const y0 = p.y;
   const clear = o.clear ?? 0.45;
@@ -258,4 +258,89 @@ export function table(p: PathBuilder): void {
   jump(p, { ramp: 0, lipHeight: 0, lipSlope: 0, landAt: 12, speed: 14, edge: 0 }, 'drop');
   const tail = p.features.pop()!;
   p.features.push({ kind: 'table', x0, x1: tail.x1, lip: tail.lip });
+}
+
+/**
+ * The shapes of the stage (c) features. Mutable for `?tune` (R rebuilds the course). Heights in metres over the lip or the ground,
+ * slopes as rise over run (negative is down).
+ */
+export const SHAPE = {
+  /** Step-up: a kicker into a landing near the top of its arc, so the landing sits above the lip (a tabled step-up, A-Line style). */
+  stepUpLip: 0.75,
+  stepUpLand: 12,
+  /** Step-down: a low kicker into a long arc landing well below the lip. */
+  stepDownLip: 0.35,
+  stepDownLand: 22,
+  /** Rock roll: a rollover, a steep face of bare rock, then a compression back onto the run. */
+  rockFace: -0.7,
+  rockLen: 9,
+  rockRollover: 8,
+  rockOut: 12,
+  /** Wallride: a wooden wall this high over the trail at its middle, this long. It holds you above `WALL.stickSpeed`. */
+  wallHeight: 3,
+  wallLen: 30,
+};
+
+/**
+ * A step-up: kick up onto a landing higher than the lip. The landing is the design arc near its top, filled in (a tabled step-up),
+ * so a rider who is short rolls up its face and one who carries speed lands on top. The move: land on top (`zone`).
+ */
+export function stepUp(p: PathBuilder): void {
+  const landAt = SHAPE.stepUpLand;
+  jump(p, { ramp: 8, lipHeight: 1.4, lipSlope: SHAPE.stepUpLip, landAt, landLen: 6 }, 'stepup');
+  const f = p.features[p.features.length - 1]!;
+  // The top runs from just short of the design landing to where it eases back down onto the run.
+  f.zone = { x0: f.lip! + landAt - 1, x1: f.x1 };
+}
+
+/** A step-down: a low kicker and a long arc landing well below the lip. Forgiving long and short. The move: land in the sweet spot (`zone`). */
+export function stepDown(p: PathBuilder): void {
+  const landAt = SHAPE.stepDownLand;
+  jump(p, { ramp: 6, lipHeight: 0.8, lipSlope: SHAPE.stepDownLip, landAt, speed: 15, landLen: 8 }, 'stepdown');
+  const f = p.features[p.features.length - 1]!;
+  f.zone = { x0: f.lip! + landAt - 5, x1: f.lip! + landAt + 5 };
+}
+
+/**
+ * A rock roll: roll over the top, down a steep face of bare rock and through the compression at the bottom. Brakes barely bite on
+ * rock (`TUNING.rockGrip`), so it is ridden committed. The move: roll the face (`zone`) without touching the brake.
+ */
+export function rockRoll(p: PathBuilder): void {
+  const x0 = p.x;
+  const base = p.slope;
+  p.line(p.x + 4, p.y + base * 4);
+  const top = p.x;
+  p.blendTo(SHAPE.rockRollover, SHAPE.rockFace, base);
+  const face = p.x;
+  p.line(p.x + SHAPE.rockLen, p.y + SHAPE.rockFace * SHAPE.rockLen);
+  const bottom = p.x;
+  p.blendTo(SHAPE.rockOut, base, SHAPE.rockFace);
+  p.line(p.x + 6, p.y + base * 6);
+  p.rocks.push({ x0: top - 1, x1: bottom + 3 });
+  p.features.push({ kind: 'rockroll', x0, x1: p.x, zone: { x0: face - 2, x1: bottom } });
+}
+
+/**
+ * A wallride: a wooden wall over the trail that rises to `SHAPE.wallHeight` and comes back down. It holds you only above
+ * `WALL.stickSpeed`; slower and you slide off onto the dirt under it. The push-off is the wall's way down: pump it. The move: ride
+ * the wall (`zone`) end to end.
+ */
+export function wallride(p: PathBuilder): void {
+  const x0 = p.x;
+  const y0 = p.y;
+  const base = p.slope;
+  const L = SHAPE.wallLen;
+  const h = SHAPE.wallHeight;
+  const xs: number[] = [];
+  const ys: number[] = [];
+  const n = Math.ceil(L / 0.25);
+  for (let i = 0; i <= n; i++) {
+    const t = i / n;
+    xs.push(x0 + L * t);
+    ys.push(y0 + base * L * t + h * Math.sin(Math.PI * t) ** 2);
+  }
+  p.decks.push({ xs, ys, wall: true });
+  p.line(x0 + L, y0 + base * L);
+  p.line(p.x + 6, p.y + base * 6);
+  p.features.push({ kind: 'wallride', x0, x1: p.x, zone: { x0, x1: x0 + L } });
 }

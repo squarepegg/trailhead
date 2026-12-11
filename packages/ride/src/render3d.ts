@@ -230,7 +230,7 @@ function textPlane(w: number, h: number, draw: (ctx: CanvasRenderingContext2D, c
   return m;
 }
 
-const FEATURE_COLOR: Partial<Record<string, string>> = { logs: '#4a321c', whoops: '#a98a5c', berm: '#c9a77a', kicker: '#a98a5c', gap: '#a98a5c', double: '#a98a5c', table: '#b8925f', steep: '#8b6a45', bridge: '#b98b52' };
+const FEATURE_COLOR: Partial<Record<string, string>> = { logs: '#4a321c', whoops: '#a98a5c', berm: '#c9a77a', kicker: '#a98a5c', gap: '#a98a5c', double: '#a98a5c', table: '#b8925f', steep: '#8b6a45', bridge: '#b98b52', stepup: '#b8925f', stepdown: '#a98a5c' };
 
 export interface Label {
   text: string;
@@ -569,16 +569,18 @@ class Group3D {
     return mesh;
   }
 
-  /** Plank decks (skinnies, bridges) on posts. */
+  /** Plank decks (skinnies, bridges, wallride walls) on posts. A wall is a darker, wider deck: the 2D sim has no side wall to show. */
   #decks(): THREE.Object3D[] {
     const c = this.#course;
     const out: THREE.Object3D[] = [];
     const wood = new THREE.MeshStandardMaterial({ color: '#b98b52', roughness: 0.9, flatShading: true, side: THREE.DoubleSide });
+    const wallWood = new THREE.MeshStandardMaterial({ color: '#8a5a2b', roughness: 0.9, flatShading: true, side: THREE.DoubleSide });
     const postMat = new THREE.MeshStandardMaterial({ color: '#6b4a2a', roughness: 1, flatShading: true });
     const posts: THREE.Matrix4[] = [];
     for (const deck of c.ground.decks) {
       const n = deck.xs.length;
-      const section: [number, number][] = [[-1, -0.35], [-1, 0], [1, 0], [1, -0.35]];
+      const w = deck.wall ? 1.4 : 1;
+      const section: [number, number][] = [[-w, -0.35], [-w, 0], [w, 0], [w, -0.35]];
       const pos = new Float32Array(n * 4 * 3);
       deck.xs.forEach((x, i) => {
         const pose = c.plan.at(x);
@@ -595,7 +597,7 @@ class Group3D {
       geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
       geo.setIndex(index);
       geo.computeVertexNormals();
-      const m = new THREE.Mesh(geo, wood);
+      const m = new THREE.Mesh(geo, deck.wall ? wallWood : wood);
       m.castShadow = m.receiveShadow = true;
       out.push(m);
       for (let x = deck.xs[0]! + 1; x < deck.xs[n - 1]!; x += 2.2) {

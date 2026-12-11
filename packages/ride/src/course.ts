@@ -102,22 +102,23 @@ const MIX: Record<Style, Exclude<SectionKind, 'drop-in' | 'finish'>[]> = {
   woods: ['tech', 'flow'],
 };
 
-export type Extra = 'berm' | 'skinny' | 'logs' | 'whoops' | 'bigdrop' | 'bridge' | 'drop' | 'double' | 'table';
+export type Extra = 'berm' | 'skinny' | 'logs' | 'whoops' | 'bigdrop' | 'bridge' | 'drop' | 'double' | 'table' | 'stepup' | 'stepdown' | 'rockroll' | 'wallride';
 
 /**
  * The pool: every extra (an `Extra`) a style's run places, and no other; its sections decide where. Kickers, gaps and rollers are not
  * extras: the jump line (events) and the age rollers go on every run whatever its style. A dormant run places only berms from the pool.
- * `table` on the list is also what puts tables in the flow section and the finish line.
+ * `table` on the list is also what puts tables in the flow section and the finish line; `stepup` puts a step-up in every second
+ * table's place in a flow section (A-Line style: berm, table, berm, step-up); `wallride` puts a wall in a flow section without tables.
  */
 export const STYLES: Record<Style, Extra[]> = {
-  flow: ['berm', 'table', 'whoops'],
-  tech: ['logs', 'skinny', 'bridge', 'whoops'],
-  send: ['bigdrop', 'double', 'drop', 'berm', 'table'],
-  woods: ['logs', 'skinny', 'bridge', 'berm'],
+  flow: ['berm', 'table', 'stepup', 'whoops'],
+  tech: ['logs', 'skinny', 'bridge', 'rockroll', 'whoops'],
+  send: ['bigdrop', 'double', 'drop', 'stepdown', 'berm', 'table'],
+  woods: ['logs', 'skinny', 'bridge', 'rockroll', 'berm', 'wallride'],
 };
 /** Features a tech section and a send section pick from, in the order the hash rotates. */
-const TECH: Extra[] = ['logs', 'skinny', 'bridge'];
-const SEND: Extra[] = ['bigdrop', 'double', 'drop'];
+export const TECH: Extra[] = ['logs', 'rockroll', 'skinny', 'bridge'];
+export const SEND: Extra[] = ['stepdown', 'bigdrop', 'double', 'drop'];
 const STYLE_NAMES = Object.keys(STYLES) as Style[];
 
 const place = (p: PathBuilder, e: Extra): void => {
@@ -131,6 +132,10 @@ const place = (p: PathBuilder, e: Extra): void => {
     case 'drop': return C.drop(p);
     case 'double': return C.double(p);
     case 'table': return C.table(p);
+    case 'stepup': return C.stepUp(p);
+    case 'stepdown': return C.stepDown(p);
+    case 'rockroll': return C.rockRoll(p);
+    case 'wallride': return C.wallride(p);
   }
 };
 
@@ -247,11 +252,12 @@ export function buildCourse(views: readonly ProjectView[], now = Date.now()): Co
       section(kind, () => {
         switch (kind) {
           case 'flow': {
-            // A-Line style: berm, table, berm, table... (a woods or dormant flow section has no tables: berm, roller, berm).
+            // A-Line style: berm, table, berm, step-up... (a woods flow section: berm, wallride, berm; a dormant one: berm, roller, berm).
             const reps = dormant ? 1 : style === 'flow' ? FLOW_REPS.aLine + (hot ? 1 : 0) : FLOW_REPS.short;
             for (let i = 0; i < reps; i++) {
               put('berm');
-              if (has('table') && !dormant) put('table');
+              if (has('table') && !dormant) put(i % 2 === 1 && has('stepup') ? 'stepup' : 'table');
+              else if (has('wallride') && !dormant) put('wallride');
               else C.rollers(p, 1, 12, 0.6);
             }
             if (dormant || !has('table')) put('berm');
