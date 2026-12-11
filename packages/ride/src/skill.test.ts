@@ -15,7 +15,7 @@ function ride(bot: Bot, seconds: number): Run {
 }
 
 describe('what skill is worth on a whole course', () => {
-  // The slowest finishers (the expert and the trickster, who slow for every lip) take 345 s on the demo course: about 10% headroom.
+  // The slowest finishers (the expert and the trickster, who slow for every lip) take 350 s on the demo course: about 9% headroom.
   const T = 380;
   const finished = (r: Run) => r.over && !r.dead;
   const pedal = ride(pedalBot, T);

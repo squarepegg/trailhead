@@ -7,7 +7,7 @@ import { Plan } from './plan.ts';
 export const MAP = {
   /** events -> kickers in the jump train: 1 + floor(log2(1 + events) / 1.5), capped. */
   maxKickers: 3,
-  /** age span (days between firstSeen and lastTouched) -> rollers before the jumps: 1 + floor(sqrt(days) / 6), capped. Old repos get long, easy flow. */
+  /** age span (days between firstSeen and lastTouched) -> rollers: 1 + floor(sqrt(days) / 6), capped. They open the pump section, or the finish line on a run with none (send, woods). Old repos get long, easy flow. */
   maxRolls: 3,
   /** touched within this many days: the repo has a fresh line, a gap jump. */
   freshDays: 7,
@@ -281,8 +281,10 @@ export function buildCourse(views: readonly ProjectView[], now = Date.now()): Co
         }
       });
     }
-    // Finish line: the jump line unless the send section had it, then a table where the style has one, then a roller onto the baseline.
+    // Finish line: the age rollers if no pump section took them, the jump line unless the send section had it, then a table where the
+    // style has one, then a roller onto the baseline.
     section('finish', () => {
+      if (!middle.includes('pump')) C.rollers(p, rolls);
       if (!sends) jumpLine(!dormant);
       if (has('table') && !dormant) {
         C.rollers(p, 1, 8, 0.5);

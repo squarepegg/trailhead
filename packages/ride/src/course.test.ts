@@ -247,6 +247,17 @@ describe('a run is a sequence of named sections', () => {
     }
   });
 
+  it('every run carries its age rollers: at the start of the pump section, or of the finish line on a run without one', () => {
+    for (const c of [all, ...many]) {
+      for (const s of c.stretches) {
+        const k = s.sections.find((x) => x.kind === 'pump') ?? s.sections[s.sections.length - 1]!;
+        const first = c.features.find((f) => f.x0 >= k.x0 && f.x0 < k.x1)!;
+        expect(first.kind, `${s.view.name} ${s.style} ${k.kind}`).toBe('rollers');
+        expect(first.x1 - first.x0).toBeCloseTo(14 * s.rolls, 6);
+      }
+    }
+  });
+
   it('the hash rotates the order of the middle sections: both orders turn up for every style', () => {
     for (const style of STYLE_ORDER) {
       const orders = new Set(many.flatMap((c) => c.stretches).filter((s) => s.style === style && !s.dormant).map((s) => s.sections.slice(1, -1).map((k) => k.kind).join(' ')));
