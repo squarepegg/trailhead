@@ -7,7 +7,7 @@
 **[Live demo](https://squarepegg.github.io/trailhead/)**: the real public GitHub repos of `squarepegg`, refreshed every 5 minutes. Add `?user=<github-name>` to see someone else's. Click a rider to open its repo; drag to orbit, scroll to zoom.
 
 Your projects as mountain bikers on a low-poly hill. Instead of a Kanban board, every repo is a rider in a Whistler-style bike park:
-up by pedalling the fire road or by one of two gondolas, a stop at the summit viewpoint, then down either the gentle flow trail (berms, small rolls) or the jump line (three dirt jumps with ramp, gap and landing). The pub is at the bottom. Riders hold a gap to the rider ahead on the same trail, and park on a grid so they never overlap.
+up by pedalling the fire road or by one of two gondolas, a stop at the summit viewpoint, then down either the gentle flow trail (berms, small rolls) or the jump line (a long spiral with a dozen dirt jumps, each with ramp, gap and landing). The pub is at the bottom. Riders hold a gap to the rider ahead on the same trail, and park on a grid so they never overlap.
 What a rider *does* on the loop tells you its state:
 
 - **Newest repos** (under 10 days old) take the jump line and send the big stuff off the jumps: spins, tabletops, backflips, whips, side flips, corks. They ride downhill rigs with a triple-crown fork and a race number plate. Everyone else mostly rides the flow trail (or pops over the jumps) on trail, enduro, hardtail, e-bike or BMX bikes.
@@ -30,6 +30,8 @@ Open the web URL. (`?demo` is also the fallback when the database isn't running)
 **Performance.** `?perf` shows an overlay (fps, 99th-percentile frame time, CPU and GPU ms, draw calls). The scene picks a quality tier from a short GPU benchmark at startup; `?q=low|med|high` forces one. A tier sets pixel ratio, shadow size, tree and grass counts, vegetation detail, MSAA, bloom, tilt-shift and grade, valley mist, ride-cam depth of field, and terrain detail. Any of them can be overridden, e.g. `?q=med&trees=0&bloom=1&shadow=0` (`dpr`, `samples`, `shadow`, `trees`, `cover`, `detail`, `octaves`, `bloom`, `tilt`, `grade`, `mist`, `dof`).
 
 **Sound.** Ambient sound (wind, birds, cable hum near the lifts, pub murmur, tyres on the ride cam) is synthesised in the browser and starts at your first click or key press. `M` or the button in the panel mutes it.
+
+**Play.** Press `P` (or the `▶ play a run` button) to ride a repo down the jump line yourself (a spiral round the hill, about a minute, a dozen jumps). `A`/`D` steer (stay near the middle at the lip), `W` boost, `S` brake, `Space` pops off each lip (press it just before the front wheel leaves the ramp), and the arrow keys held at the pop pick the trick: `↑` backflip, `↓` tabletop, `←` whip, `→` spin, `↑←` sideflip, `↑→` cork, none a hop. A weak pop cases the trick. Repeating a trick halves it. The run card shows the score, your best (kept in this browser) and the repo's last push, age and event count. `Enter` rides again, `←`/`→` pick another repo, `Esc` exits. `?play` or `?play=<repo>` starts straight away.
 
 **Ride cam.** Press `R` (or open `?ride` / `?ride=<repo>`) to ride along as one repo, Red Bull Rampage style:
 a helmet cam down the descent, a chase cam elsewhere, a drone shot from above the trees when the rider throws a trick, and a slow orbit when they park.

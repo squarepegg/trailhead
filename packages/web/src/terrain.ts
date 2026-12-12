@@ -1,13 +1,17 @@
 // The hill itself: pure maths, no scene. Everything else (routes, scenery, riders) stands on `groundTop`.
 
 /** How much bigger the course is than the first layout: terrain, trail, rider speeds and camera views all scale with it. */
-export const COURSE = 1.8;
+export const COURSE = 4.5;
+/** How much bigger the hill is than when the course was 1.8: heights, camera views and scenery counts grow with it, rider speeds do not. */
+export const SCALE = COURSE / 1.8;
+/** Rider speeds are tuned to this course size and do not grow with the hill, so a bigger hill is a longer ride. */
+export const RIDER_SCALE = 1.8;
 /** World extent: x in [-HALF_X, HALF_X], z in [-HALF_Z, HALF_Z]. Far beyond the trails, fog and distance hide the edge. */
 export const HALF_X = 60 * COURSE;
 export const HALF_Z = 40 * COURSE;
 export const GROUND = 0.3;
 /** Summit height above the valley floor: a big face, steeper than it is wide. */
-export const PEAK = 10.5 * 1.45;
+export const PEAK = 10.5 * 1.45 * SCALE;
 
 export interface XZ {
   x: number;
@@ -86,7 +90,7 @@ export function groundTop(x: number, z: number): number {
   const shape = Math.tanh(1.7 * body);
   const rough = vnoise(u * 0.18, w * 0.18) * 0.6 + vnoise(u * 0.4, w * 0.4) * 0.3 + vnoise(u * 0.9, w * 0.9) * 0.1 - 0.5;
   const amp = 0.35 + 2.2 * smooth(0.05, 0.35, body) * (1 - smooth(0.75, 1, body));
-  let h = GROUND + PEAK * shape + rough * amp * 1.4;
+  let h = GROUND + PEAK * shape + rough * amp * 1.4 * SCALE;
   h = Math.max(GROUND * 0.5, h);
   const yard = 1 - smooth(9, 18, Math.hypot(x - YARD.x, z - YARD.z));
   const head = 1 - smooth(2.5, 6, Math.hypot(x - TRAILHEAD.x, z - TRAILHEAD.z));

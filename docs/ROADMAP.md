@@ -1,6 +1,6 @@
 # Trailhead roadmap: from low-poly diorama to a polished living dashboard
 
-Target: **stylised-realistic** (soft PBR, rich light, painterly detail), not photoreal. It stays a **living dashboard** of repos (no player-steered game). Read `docs/HANDOFF.md` first for architecture; this file is what is left.
+**Direction changed 2026-12-10: the 3D scene is frozen; the next work is a 2D momentum rider (see "Direction" below).** Everything under "State at hand-off" and "Work, in order" describes the frozen 3D scene and stays as a record. Read `docs/HANDOFF.md` first for architecture and the next-session prompt.
 
 ## State at hand-off (last commit `0e8d55a543` on `main`, not pushed)
 
@@ -24,6 +24,38 @@ Known gaps / caveats:
 - Licences: repo is public. Prefer CC0; vinish bikes are CC BY 4.0 (credited in `public/models/CREDITS.md` and the footer). Add credits for anything new.
 - Style: terse, no TODOs/stubs, clean cutover (migrate callers, delete old code), docs only for user-visible changes. Commit with the eval `commit` helper, never `git add`.
 - Gate everything expensive behind a quality tier (see step 0).
+
+## Direction: a 2D momentum rider over your repos (decided 2026-12-10)
+
+Why the change: the 3D play mode (P0, tried 2026-12-06 to 12-07) was on rails (a distance along a fixed curve plus a lane offset, with a scripted jump arc), and the free low-poly assets cap how good the scene can look for one person. The owner's verdict was "lame". The data-to-world mapping (heat, age, stage) is the good part; the game layer was the weak part and cannot be rescued by polish.
+
+Goal: **one 2D world that is both the living dashboard and a game that is fun on its own.** Audience: visitors to the live demo (desktop keyboard or mouse, one click to start, first ride within 5 s).
+
+The game is Tiny Wings / Alto style: a rider on a heightfield, one button. Slopes give speed, holding dives (more downforce), releasing on an upslope launches, holding in the air spins, a landing aligned with the slope is clean and a bad one costs speed. Real physics, so skill matters; this is the thing the 3D version lacked. The terrain is built from the repos: **each repo is a hill**. Zoomed out the same world is a timeline landscape of the work (the dashboard); zoomed in it is the ride.
+
+Bounds:
+1. **Fun first, data second.** The core ride must pass its gate (R0) with a fake heightfield and no repo data before any data is mapped. This is the order that was wrong last time.
+2. **Provenance rule.** Every hill, colour, label and ambient rider maps to a named repo field, or it is labelled decoration.
+3. **Data in, play on top.** Repo data is read-only input. Skill decides the score; a repo's data never does. Play never writes to a repo or the database.
+4. **Never punish a repo for being old.** An old repo is a wide, gentle, rolling hill (a mellow stretch), never a harder one.
+5. **Art budget: flat vector.** Gradients, parallax layers, silhouettes and a palette per time of day. No sprite art, no 3D, no photoreal target.
+6. **Cut list:** multiplayer, accounts, server-side scores (bests live in `localStorage`), private repos, a physics engine library, mobile polish (keyboard and mouse hold first; touch is the same one input, so it comes free), levels beyond the repo-built course.
+
+Stack: raw Canvas 2D in a new package `packages/ride` (Vite, TypeScript, no three.js). The simulation is pure TypeScript with a fixed timestep (`sim.ts`, no DOM) so it is unit-testable and deterministic; rendering is separate. `packages/web` (3D) stays as it is, unmaintained, until the 2D build replaces it in the Pages workflow.
+
+Reuse: `packages/core` (`buildViews`, heat, stages, `listPublicRepos`), `packages/web/src/github.ts` and `demo.ts` (data and simulated projects), `audio.ts` (synthesised ambience; needs new sounds for wheels and landings), `play.ts` scoring ideas (`Run`, trick grades), the run card, `.github/workflows/pages.yml`. The collector and SpacetimeDB only matter for local activity and are not needed for the hosted demo.
+
+| Phase | Scope | Gate (must pass to continue) |
+|---|---|---|
+| **R0 toy** | `packages/ride`: pure `sim.ts` (rider on a heightfield, gravity along the slope, hold-to-dive, launch off upslopes, hold-to-spin in the air, clean-landing check, speed loss on a bad one), a canvas renderer with grey shapes, a fake heightfield of sines and bumps, score from distance, air time and clean landings. Unit tests on the sim: never below the ground, speed gained going down, a landing aligned with the slope is clean and a flat-on-your-back landing is not. | **You replay it 3 times in a row, voluntarily, with no repo data and no art.** If not, tune the physics for at most one more day; if still not, stop the 2D build and keep the 3D dashboard (option A). |
+| **R1 repos as hills** | Replace the fake heightfield with one built from `ProjectView`s: order oldest to newest left to right, width from age span (`firstSeen` to `lastTouched`), height from heat, hue from `hue`, name label on each hill, valleys between. Simulated projects (`demo.ts`) and live GitHub data both feed it. Run card shows the repos you rode. | A stranger can say which hill is which repo and why one is taller. The ride is still fun on real data (replay gate again). |
+| **R2 living dashboard** | The title screen is the dashboard: the whole course zoomed out, ambient riders on it (one per repo, pace from heat, the repo's stage decides where it rests), refreshed from GitHub every 5 min, with a new push visibly raising its hill. Press a key or click to drop in as one repo and ride. | The page is worth leaving open without playing it, and playing it is one click. |
+| **R3 look and sound** | Parallax layers, a palette per time of day (reuse the hour logic), dust and trail particles, wheel, landing and trick sounds, a ghost of your best run, the daily stale-repo pick. | Looks cohesive in a screenshot at 1080p; holds 60 fps on the M3 Max and an integrated GPU if one is reachable. |
+
+Known risks (state them at each gate):
+- **No commit history on the hosted demo.** GitHub unauthenticated allows about 60 requests an hour, so per-repo commit history is out of reach there. The mapping uses only `created_at`, `pushed_at`, size and the existing heat. Whether that is "meaningful" enough is untested; if it is not, the collector path (local activity) can feed a richer version for the owner only.
+- **The feel is the product.** Tiny Wings feel depends on slope-to-speed and dive tuning; expect several tuning passes. Put every tunable in one `TUNING` object and show it with `?tune`.
+- **One input can run out of depth.** If R0 passes but feels thin, the cheapest extra verbs are a second button (brake or pump) and trick chains, not more terrain types.
 
 ## Work, in order
 

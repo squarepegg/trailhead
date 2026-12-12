@@ -48,6 +48,25 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: #87ceeb; }
 #ride small { opacity: 0.6; }
 #ride button { font: inherit; color: #fff; background: #c0392b; border: 0; border-radius: 4px; padding: 3px 8px; cursor: pointer; }
 .riding .rider, .riding .place, .riding #hud { display: none; }
+
+/* Play */
+#play { position: fixed; inset: 0; pointer-events: none; color: #fff; text-shadow: 0 2px 6px #000a; font-variant-numeric: tabular-nums; }
+#play[hidden] { display: none; }
+#play .top { position: absolute; top: 14px; left: 50%; transform: translateX(-50%); padding: 8px 16px; border-radius: 6px; background: #0b1026cc; font-size: 14px; letter-spacing: 0.06em; text-shadow: none; }
+#play .call { position: absolute; top: 28%; left: 0; right: 0; text-align: center; font-size: 44px; font-weight: 800; letter-spacing: 0.08em; }
+#play .call.count, #play .call.go { font-size: 96px; }
+#play .call.perfect { color: #ffd84a; } #play .call.good { color: #8ff0a4; } #play .call.weak { color: #ddd; font-size: 30px; } #play .call.bad { color: #ff6b5a; }
+#play .card { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); min-width: 300px; padding: 18px 22px; border-radius: 10px; background: linear-gradient(160deg, #0f1733ee, #0a1022ee); border: 1px solid #ffffff22; box-shadow: 0 8px 30px #0008; pointer-events: auto; text-shadow: none; }
+#play .card[hidden] { display: none; }
+#play .card h2 { margin: 0 0 4px; font-size: 16px; letter-spacing: 0.1em; }
+#play .card .meta { margin: 0 0 10px; font-size: 11px; opacity: 0.7; }
+#play .card .meta a { color: #8fd0ff; }
+#play .card .score { margin: 0 0 8px; font-size: 40px; font-weight: 800; }
+#play .card .score em { font-size: 13px; font-style: normal; color: #ffd84a; margin-left: 8px; }
+#play .card .score small { font-size: 12px; opacity: 0.6; font-weight: 400; }
+#play .card ul { list-style: none; margin: 0 0 10px; padding: 0; font-size: 12px; }
+#play .card li { display: flex; justify-content: space-between; gap: 24px; padding: 1px 0; }
+#play .card .hint { margin: 0; font-size: 11px; opacity: 0.6; }
 .riding::after { content: ''; position: fixed; inset: 0; pointer-events: none; background: radial-gradient(ellipse at center, transparent 55%, #0007 100%); }
 
 #credits { position: fixed; right: 10px; bottom: 6px; max-width: 46ch; font-size: 10px; line-height: 1.4; text-align: right; color: #fff; opacity: 0.55; text-shadow: 0 1px 2px #000a; }

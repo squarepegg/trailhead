@@ -10,7 +10,7 @@ import { simplify } from './lod.ts';
 import { buildCourse, LIFT_COLORS, type Course, type Route, type RouteName } from './course.ts';
 import { buildDirt } from './dirt.ts';
 import { Lift } from './lift.ts';
-import { atPub, COURSE, GROUND, groundTop, HALF_X, HALF_Z, PEAK, rng, smooth, TRAILHEAD, vnoise, YARD } from './terrain.ts';
+import { atPub, COURSE, GROUND, groundTop, HALF_X, HALF_Z, PEAK, rng, SCALE, smooth, TRAILHEAD, vnoise, YARD } from './terrain.ts';
 
 type Prop = (name: string) => THREE.Object3D;
 
@@ -33,6 +33,9 @@ const SNAGS = [{ name: 'DeadTree_1', height: 3.3 }, { name: 'DeadTree_5', height
 /** Direction to the moon: behind the hill from the overview camera, so the night sky has something in it. */
 const MOON = new THREE.Vector3(0.35, 0.5, -0.8).normalize();
 
+/** The hill is bigger, so there is more of it to dress: scatter counts grow by this (less than its area, to hold the frame rate). */
+const DENSITY = 3;
+
 export class World {
   readonly scene = new THREE.Scene();
   /** Colour of the horizon; the renderer matches fog to it. */
@@ -49,7 +52,7 @@ export class World {
   readonly #moon = new THREE.DirectionalLight(0x8aa6ff, 0);
   /** Gradient dome: zenith blue to the fog-coloured horizon, with a warm glow around the sun. */
   readonly #sky = new THREE.Mesh(
-    new THREE.SphereGeometry(900, 32, 16),
+    new THREE.SphereGeometry(900 * SCALE, 32, 16),
     new THREE.ShaderMaterial({
       side: THREE.BackSide,
       depthWrite: false,
@@ -260,8 +263,9 @@ export class World {
   }
 
   #addTerrain(trail: readonly THREE.Vector3[]): void {
-    const sx = Math.round(200 * COURSE);
-    const sz = Math.round(134 * COURSE);
+    // About one cell per world unit, however big the hill is.
+    const sx = Math.round(HALF_X * 2);
+    const sz = Math.round(HALF_Z * 2);
     const geo = new THREE.PlaneGeometry(HALF_X * 2, HALF_Z * 2, sx, sz);
     geo.rotateX(-Math.PI / 2);
     const pos = geo.attributes.position!;
@@ -340,7 +344,7 @@ export class World {
     const broadleaf: Spot[][] = BROADLEAF.map(() => []);
     const snags: Spot[][] = SNAGS.map(() => []);
     let n = 0;
-    for (let attempt = 0; attempt < 16000 && n < quality.trees; attempt++) {
+    for (let attempt = 0; attempt < 16000 * SCALE ** 2 && n < quality.trees * DENSITY; attempt++) {
       const x = (rand() - 0.5) * 2 * (HALF_X - 6);
       const z = (rand() - 0.5) * 2 * (HALF_Z - 4);
       const h = groundTop(x, z);
@@ -376,7 +380,7 @@ export class World {
       fern: { name: 'Fern_1', height: 0.45, spots: [] as Spot[], shadow: false },
     };
     let n = 0;
-    for (let attempt = 0; attempt < 22000 && n < quality.cover; attempt++) {
+    for (let attempt = 0; attempt < 22000 * SCALE ** 2 && n < quality.cover * DENSITY; attempt++) {
       const x = (rand() - 0.5) * 2 * (HALF_X - 4);
       const z = (rand() - 0.5) * 2 * (HALF_Z - 3);
       const h = groundTop(x, z);
@@ -397,7 +401,7 @@ export class World {
     for (const s of kinds.bushFlowers.spots) this.#contacts.push({ x: s.p.x, z: s.p.z, rx: s.scale * 0.8, rz: s.scale * 0.8 });
 
     const pebbles = { round: [] as Spot[], square: [] as Spot[] };
-    for (let attempt = 0; attempt < 14000 && pebbles.round.length + pebbles.square.length < 260; attempt++) {
+    for (let attempt = 0; attempt < 14000 * SCALE ** 2 && pebbles.round.length + pebbles.square.length < 260 * DENSITY; attempt++) {
       const x = (rand() - 0.5) * 2 * (HALF_X - 4);
       const z = (rand() - 0.5) * 2 * (HALF_Z - 3);
       if (!this.#clear(x, z, trail, 1) || this.#distToTrail(x, z, trail) > 2.6) continue;
@@ -411,7 +415,7 @@ export class World {
   #addRocks(prop: Prop, trail: readonly THREE.Vector3[]): void {
     const rand = rng(23);
     const variants: Spot[][] = [[], [], []];
-    for (let attempt = 0, n = 0; attempt < 4000 && n < 110; attempt++) {
+    for (let attempt = 0, n = 0; attempt < 4000 * SCALE ** 2 && n < 110 * DENSITY; attempt++) {
       const x = (rand() - 0.5) * 80 * COURSE;
       const z = (rand() - 0.5) * 50 * COURSE;
       const h = groundTop(x, z);

@@ -2,12 +2,13 @@ import * as THREE from 'three';
 import { buildViews, Demo, fetchGithubProjects, type ProjectInput, type ProjectView, type Stage as StageName } from '@viz/core';
 import { connectLive } from './live.ts';
 import { loadAssets } from './assets.ts';
-import { Rider } from './rider.ts';
+import { ago, JUMP_RUN_SPEED, Rider, type PlayControl } from './rider.ts';
 import { RideCam } from './ride-cam.ts';
 import { createStage } from './stage.ts';
 import { World } from './world.ts';
 import { Ambience } from './audio.ts';
 import { atPub } from './terrain.ts';
+import { Run, trickFor, type RunSummary } from './play.ts';
 
 /** The GitHub Pages build has no database; it shows a GitHub user's public repos instead. */
 const HOSTED = import.meta.env.VITE_DEMO === '1';
@@ -15,6 +16,7 @@ const HOSTED = import.meta.env.VITE_DEMO === '1';
 const params = new URLSearchParams(location.search);
 const followName = params.get('follow');
 const rideParam = params.get('ride');
+const playParam = params.get('play');
 const app = document.getElementById('app')!;
 const hud = document.getElementById('hud')!;
 
@@ -134,6 +136,7 @@ function renderHud(): void {
   for (const r of riders.values()) counts[r.view.stage]++;
   hud.innerHTML = `<header><h1>TRAILHEAD</h1><span class="status">${status}</span></header>
     <ul>${STAGES.map(([key, label]) => `<li class="s-${key}"><i></i>${label}<b>${counts[key]}</b></li>`).join('')}</ul>
+    <button type="button" data-play title="Ride a repo down the jump line (P)">▶ play a run (P)</button>
     <button type="button" title="Sound on or off (M)">${ambience.on ? '🔊 sound on' : '🔇 sound off'}</button>`;
 }
 
@@ -145,7 +148,13 @@ const pubAt = atPub(34, 9);
 // Browsers start audio only after a click or key press.
 for (const type of ['pointerdown', 'keydown'] as const) addEventListener(type, () => ambience.start(), { once: true });
 hud.addEventListener('click', (e) => {
-  if (!(e.target as Element).closest('button')) return;
+  const button = (e.target as Element).closest('button');
+  if (!button) return;
+  if (button.dataset.play !== undefined) {
+    const who = rideOrder()[0];
+    if (who) startPlay(who);
+    return;
+  }
   ambience.toggle();
   renderHud();
 });
@@ -170,6 +179,7 @@ document.body.append(rideBar);
 
 let riding: Rider | null = null;
 let rideStarted = false;
+let playStarted = false;
 let recorder: MediaRecorder | null = null;
 let shownShot = '';
 const lockParam = params.get('shot');
@@ -188,6 +198,7 @@ function startRide(r: Rider): void {
 }
 
 function stopRide(): void {
+  endPlay();
   stopRecording();
   riding = null;
   for (const r of riders.values()) r.root.visible = true;
@@ -221,6 +232,8 @@ function stopRecording(): void {
 }
 
 recButton.addEventListener('click', () => (recorder ? stopRecording() : startRecording()));
+addEventListener('keyup', (e) => held.delete(e.code));
+addEventListener('blur', () => held.clear());
 addEventListener('keydown', (e) => {
   if (e.metaKey || e.ctrlKey || e.altKey) return;
   if (e.key === 'm' || e.key === 'M') {
@@ -228,8 +241,15 @@ addEventListener('keydown', (e) => {
     renderHud();
     return;
   }
+  if (play) {
+    playKey(e, play);
+    return;
+  }
   const order = rideOrder();
-  if (e.key === 'r' || e.key === 'R') {
+  if (e.key === 'p' || e.key === 'P') {
+    const who = riding ?? order[0];
+    if (who) startPlay(who);
+  } else if (e.key === 'r' || e.key === 'R') {
     if (riding) stopRide();
     else if (order[0]) startRide(order[0]);
   } else if (!riding) {
@@ -245,6 +265,132 @@ addEventListener('keydown', (e) => {
     shownShot = '';
   }
 });
+
+// --- play ----------------------------------------------------------------
+// P puts you on a repo's rider at the gate of the jump line. A/D steer, W boost, S brake, Space pops off the lip,
+// the arrow keys held at the pop pick the trick. The repo's data decides the rider and bike; the score is yours.
+interface Play {
+  rider: Rider;
+  run: Run;
+  control: PlayControl;
+  summary: RunSummary | null;
+  best: number;
+}
+let play: Play | null = null;
+const held = new Set<string>();
+const playEl = document.createElement('div');
+playEl.id = 'play';
+playEl.hidden = true;
+const playTop = document.createElement('div');
+const playCall = document.createElement('div');
+const playCard = document.createElement('div');
+playTop.className = 'top';
+playCall.className = 'call';
+playCard.className = 'card';
+playEl.append(playTop, playCall, playCard);
+document.body.append(playEl);
+let shownTop = '';
+let callUntil = 0;
+
+const BEST_KEY = 'trailhead.best';
+function bests(): Record<string, number> {
+  try {
+    return JSON.parse(localStorage.getItem(BEST_KEY) ?? '{}') as Record<string, number>;
+  } catch {
+    return {};
+  }
+}
+
+function call(text: string, kind: string, seconds = 1.4): void {
+  playCall.textContent = text;
+  playCall.className = `call ${kind}`;
+  callUntil = clock.elapsedTime + seconds;
+}
+
+function startPlay(r: Rider): void {
+  if (play) play.rider.releaseControl();
+  if (riding !== r) startRide(r);
+  rideBar.hidden = true;
+  rideCam.lock = 'chase';
+  const route = world.routes.jump;
+  const run = new Run((route.length / JUMP_RUN_SPEED) * 1.15);
+  const control: PlayControl = { steer: 0, brake: false, boost: false, hold: true, trick: 'hop', pressedAt: -Infinity };
+  r.onJump = (index, wanted, trick, grade) => {
+    const res = run.land(index, wanted, trick, grade);
+    if (res.cased) call(`CASED ${wanted.toUpperCase()}  +${res.points}`, 'bad');
+    else call(`${grade === 'weak' ? 'SKETCHY ' : grade === 'perfect' ? 'PERFECT ' : ''}${trick.toUpperCase()}  +${res.points}`, grade);
+  };
+  r.startRun(world, control);
+  rideCam.cut();
+  held.clear();
+  play = { rider: r, run, control, summary: null, best: bests()[r.view.path] ?? 0 };
+  playCard.hidden = true;
+  playEl.hidden = false;
+  shownTop = '';
+}
+
+function endPlay(): void {
+  if (!play) return;
+  play.rider.releaseControl();
+  play.rider.onJump = null;
+  play = null;
+  playEl.hidden = true;
+  rideCam.lock = lockParam === 'chase' || lockParam === 'pov' ? lockParam : null;
+}
+
+function finishRun(p: Play): void {
+  const summary = (p.summary = p.run.finish());
+  p.rider.releaseControl();
+  p.rider.onJump = null;
+  const record = summary.score > p.best;
+  if (record) {
+    try {
+      localStorage.setItem(BEST_KEY, JSON.stringify({ ...bests(), [p.rider.view.path]: summary.score }));
+    } catch {
+      // Storage blocked: the record just doesn't persist.
+    }
+  }
+  const v = p.rider.view;
+  const age = Math.max(0, Date.now() - v.firstSeen);
+  const rows = summary.jumps.map((j) => `<li>${j.cased ? `cased ${j.wanted}` : j.trick}<b>+${j.points}</b></li>`).join('');
+  playCard.innerHTML = `<h2>${v.name}</h2>
+    <p class="meta">last push ${ago(Date.now() - v.lastTouched)} · repo age ${ago(age)} · ${v.events} events${v.url ? ` · <a href="${v.url}" target="_blank" rel="noopener">open repo</a>` : ''}</p>
+    <p class="score">${summary.score}${record ? ' <em>new best</em>' : p.best ? ` <small>best ${p.best}</small>` : ''}</p>
+    <ul>${rows}<li>time ${summary.time.toFixed(1)}s<b>+${summary.timeBonus}</b></li></ul>
+    <p class="hint">Enter ride again · ← → other repo · Esc exit</p>`;
+  playCard.hidden = false;
+  call('', '');
+}
+
+const PLAY_KEYS: Record<string, true> = { Space: true, Enter: true, ArrowUp: true, ArrowDown: true, ArrowLeft: true, ArrowRight: true, KeyW: true, KeyA: true, KeyS: true, KeyD: true };
+function playKey(e: KeyboardEvent, p: Play): void {
+  if (PLAY_KEYS[e.code]) e.preventDefault();
+  held.add(e.code);
+  if (e.code === 'Escape') {
+    stopRide();
+  } else if (e.code === 'Space') {
+    if (!e.repeat) p.control.pressedAt = clock.elapsedTime;
+  } else if (p.summary) {
+    const order = rideOrder();
+    if (e.code === 'Enter') startPlay(p.rider);
+    else if (e.code === 'ArrowRight' || e.code === 'ArrowLeft') {
+      const step = e.code === 'ArrowRight' ? 1 : -1;
+      startPlay(order[(order.indexOf(p.rider) + step + order.length) % order.length]!);
+    }
+  }
+}
+
+function renderPlay(): void {
+  if (!play) return;
+  const { run, rider } = play;
+  const top = `${rider.view.name} · ${run.score} · ${run.time.toFixed(1)}s`;
+  if (top !== shownTop) playTop.textContent = shownTop = top;
+  if (run.phase === 'ready') {
+    const n = Math.ceil(run.clock);
+    if (playCall.textContent !== String(n)) call(String(n), 'count', run.clock);
+  } else if (run.phase === 'running' && run.time < 0.8 && playCall.textContent !== 'GO') call('GO', 'go', 0.8);
+  else if (clock.elapsedTime > callUntil && playCall.textContent) call('', '');
+}
 
 // --- data ---------------------------------------------------------------
 /** Simulated projects across every stage. */
@@ -319,7 +465,7 @@ function frame(): void {
   // Riders on the same route get the gap to the one ahead of them, so the field can space itself out.
   const byRoute = new Map<string, Rider[]>();
   for (const r of riders.values()) {
-    if (!r.riding) continue;
+    if (!r.riding || r.control) continue;
     const list = byRoute.get(r.route.name);
     if (list) list.push(r);
     else byRoute.set(r.route.name, [r]);
@@ -355,10 +501,26 @@ function frame(): void {
       .filter((r) => !(r.leg === 'lift' && r.riding))
       .map((r) => ({ position: r.root.position, yaw: r.root.rotation.y, rx: r.root.scale.x * 1.05, rz: r.root.scale.x * (r.resting ? 0.9 : 0.5) })),
   );
+  if (playParam !== null && !playStarted && riders.size > 0) {
+    playStarted = true;
+    const order = rideOrder();
+    startPlay(order.find((r) => r.view.name === playParam) ?? order[0]!);
+  }
   if (rideParam !== null && !rideStarted && riders.size > 0) {
     rideStarted = true;
     const order = rideOrder();
     startRide(order.find((r) => r.view.name === rideParam) ?? order[0]!);
+  }
+  if (play) {
+    const { run, control, rider } = play;
+    run.tick(dt);
+    control.hold = run.phase === 'ready';
+    control.steer = (held.has('KeyD') ? 1 : 0) - (held.has('KeyA') ? 1 : 0);
+    control.brake = held.has('KeyS');
+    control.boost = held.has('KeyW');
+    control.trick = trickFor({ up: held.has('ArrowUp'), down: held.has('ArrowDown'), left: held.has('ArrowLeft'), right: held.has('ArrowRight') });
+    if (run.phase === 'running' && !rider.riding && !play.summary) finishRun(play);
+    renderPlay();
   }
   if (riding) {
     stage.drive(rideCam.update(dt, riding));

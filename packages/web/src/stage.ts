@@ -7,14 +7,14 @@ import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js'
 import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { BokehPass } from 'three/addons/postprocessing/BokehPass.js';
-import { COURSE } from './terrain.ts';
+import { COURSE, SCALE } from './terrain.ts';
 import type { World } from './world.ts';
 import { Perf } from './perf.ts';
 import { quality } from './quality.ts';
 import type { CamPose } from './ride-cam.ts';
 
 /** The original (smaller) course's coordinates, grown to the current course and its taller hill. */
-const place = (x: number, y: number, z: number): [number, number, number] => [x * COURSE, y * 1.45, z * COURSE];
+const place = (x: number, y: number, z: number): [number, number, number] => [x * COURSE, y * 1.45 * SCALE, z * COURSE];
 
 /** Named viewpoints: the default overview plus close-ups, also handy for screenshots (`?cam=summit`). */
 const VIEWS: Record<string, { at: [number, number, number]; from: [number, number, number] }> = {
@@ -103,7 +103,7 @@ export function createStage(app: HTMLElement, world: World, params: URLSearchPar
   labels.domElement.id = 'labels';
   app.append(labels.domElement);
 
-  const camera = new THREE.PerspectiveCamera(32, 1, 1, 1500);
+  const camera = new THREE.PerspectiveCamera(32, 1, 1, 1500 * SCALE);
   const view = VIEWS[params.get('cam') ?? 'overview'] ?? VIEWS.overview!;
   camera.position.set(...view.from);
   const controls = new OrbitControls(camera, renderer.domElement);
@@ -111,7 +111,7 @@ export function createStage(app: HTMLElement, world: World, params: URLSearchPar
   controls.enableDamping = true;
   controls.dampingFactor = 0.07;
   controls.minDistance = 6;
-  controls.maxDistance = 260;
+  controls.maxDistance = 260 * SCALE;
   controls.maxPolarAngle = Math.PI * 0.47; // never under the ground
   controls.update();
 
@@ -152,7 +152,7 @@ export function createStage(app: HTMLElement, world: World, params: URLSearchPar
   addEventListener('resize', resize);
   resize();
 
-  const fog = new THREE.FogExp2(0xffffff, 0.0026);
+  const fog = new THREE.FogExp2(0xffffff, 0.0026 / SCALE);
   world.scene.fog = fog;
 
   let driven = false;

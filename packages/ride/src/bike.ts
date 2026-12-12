@@ -85,7 +85,7 @@ export const TUNING: Tuning = {
   pedalTorque: 80,
   pedalSpeed: 12,
   brakeTorque: 120,
-  airDrag: 0.6,
+  airDrag: 0.65,
   pumpDepth: 0.2,
   pumpReach: 0.25,
   pumpIn: 1.5,

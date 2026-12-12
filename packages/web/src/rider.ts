@@ -5,11 +5,12 @@ import { hash32, SEGMENTS, type ProjectView } from '@viz/core';
 import type { Assets, BikeKind } from './assets.ts';
 import { JUMP, LANDING_HEIGHT, LIFT_COLORS, type Leg, type Route, type RouteName } from './course.ts';
 import { CABIN_SPEED, createCabin, RACK } from './lift.ts';
-import { COURSE, groundTop, PUB_DOOR, pubSpot, yardSlot } from './terrain.ts';
+import { groundTop, RIDER_SCALE, PUB_DOOR, pubSpot, yardSlot } from './terrain.ts';
 import { BERM_RIDE, bermAt, bermProfile } from './dirt.ts';
 import { addTripleCrown } from './triple-crown.ts';
 import { simplify } from './lod.ts';
 import type { World } from './world.ts';
+import { GRADE_AIR, LANE_MAX, LINE_TOLERANCE, popGrade, resolveTrick, type Grade, type Trick } from './play.ts';
 
 const DAY = 86_400_000;
 const { PI } = Math;
@@ -21,7 +22,7 @@ const smooth = (a: number, b: number, x: number): number => {
   return t * t * (3 - 2 * t);
 };
 
-function ago(ms: number): string {
+export function ago(ms: number): string {
   const d = Math.floor(ms / DAY);
   return d <= 0 ? 'today' : d < 14 ? `${d}d` : d < 90 ? `${Math.round(d / 7)}w` : `${Math.round(d / 30)}mo`;
 }
@@ -37,6 +38,8 @@ function summitSlot(i: number, end: THREE.Vector3, dir: THREE.Vector3): THREE.Ve
 // --- tuning ------------------------------------------------------------
 /** World units per second on each kind of ground, before the course scale. Lifts run at the cabins' own speed. */
 const SPEED: Record<Leg, number> = { return: 4.2, climb: 2.7, lift: 0, flow: 4.6, jump: 6.5 };
+/** Top speed of a played run, world units per second: slower than the autopilot's so the air time and the pop window are readable. */
+export const JUMP_RUN_SPEED = SPEED.jump * RIDER_SCALE * 0.7;
 /** Busy repos hustle, dormant ones plod. */
 const PACE = { summit: 1.15, climb: 1.0, descent: 0.9, pub: 0.75 } as const;
 const MODEL_SCALE = 1.7; // metres to world units: big enough to read from the overview
@@ -82,7 +85,19 @@ function cubicTangent(p: readonly THREE.Vector3[], u: number, out: THREE.Vector3
 type Mode = 'ride' | 'arrive' | 'dismount' | 'goto' | 'stand' | 'return' | 'mount' | 'depart';
 type Spot = 'summit' | 'pub';
 type Rest = 'view' | 'beer';
-type Trick = 'hop' | 'spin' | 'tabletop' | 'backflip' | 'whip' | 'sideflip' | 'cork';
+/** What the player is doing to the bike; the rider reads it every frame. */
+export interface PlayControl {
+  /** -1..1 across the trail. */
+  steer: number;
+  brake: boolean;
+  boost: boolean;
+  /** Held at the gate. */
+  hold: boolean;
+  /** The trick the arrow keys are asking for right now. */
+  trick: Trick;
+  /** Clock time of the last pop key press. */
+  pressedAt: number;
+}
 
 const TRICKS: Trick[] = ['spin', 'tabletop', 'backflip', 'whip', 'sideflip', 'cork'];
 
@@ -185,6 +200,10 @@ export class Rider {
   slot = -1;
   /** Distance to the rider ahead on the same route, along it; they slow to keep clear of it. */
   gapAhead = Infinity;
+  /** The player's inputs while this rider is being played, else null and the rider follows its data. */
+  control: PlayControl | null = null;
+  /** Called on landing a jump while played. */
+  onJump: ((index: number, wanted: Trick, trick: Trick, grade: Grade) => void) | null = null;
 
   readonly #air = new THREE.Group();
   readonly #model = new THREE.Group();
@@ -248,7 +267,7 @@ export class Rider {
   /** Meshes with a light version for when the rider is far from the camera. */
   readonly #detail: { mesh: THREE.Mesh; near: THREE.BufferGeometry; far: THREE.BufferGeometry; tiny: boolean }[] = [];
   #far = false;
-  #air_: { lip: number; trick: Trick } | null = null;
+  #air_: { lip: number; trick: Trick; wanted: Trick; grade: Grade | null; index: number } | null = null;
   #laps = 0;
   #leg: Leg = 'climb';
 
@@ -540,10 +559,16 @@ export class Rider {
         // Cabins can't slow down: wait in the station until the cabin ahead is well clear.
         speed = this.#s < 8 && this.gapAhead < 16 ? 0 : CABIN_SPEED;
         this.#vel = speed;
+      } else if (this.control) {
+        // Player's bike: the gate holds it, brake and boost change its pace, nothing else slows it.
+        const ctl = this.control;
+        const pace = ctl.hold ? 0 : JUMP_RUN_SPEED * (ctl.brake ? 0.45 : ctl.boost ? 1.2 : 1);
+        this.#vel += (pace - this.#vel) * Math.min(1, dt * (ctl.hold || ctl.brake ? 4 : 2.5));
+        speed = this.#vel;
       } else {
         // Riders ahead set the pace: no one rides up the back of the rider in front, so the field spreads out.
         const room = Math.min(1, Math.max(0.15, (this.gapAhead - 5) / 11));
-        const pace = SPEED[leg] * COURSE * PACE[stage] * this.#pace * (this.#showOff && leg === 'jump' ? 1.08 : 1) * room;
+        const pace = SPEED[leg] * RIDER_SCALE * PACE[stage] * this.#pace * (this.#showOff && leg === 'jump' ? 1.08 : 1) * room;
         this.#vel += (pace - this.#vel) * Math.min(1, dt * 2.5);
         speed = this.#vel;
       }
@@ -553,7 +578,7 @@ export class Rider {
         this.#s = route.length;
         this.#startRest(route.up ? 'summit' : 'pub');
       } else {
-        this.#updateAir(prev, route);
+        this.#updateAir(prev, route, time);
       }
       lift = this.#airHeight(route);
     } else if (this.#mode === 'arrive' || this.#mode === 'depart') {
@@ -785,22 +810,36 @@ export class Rider {
   }
 
   /** Start an air time when passing a jump's lip. Everyone gets a hop; the newest repos get tricks. */
-  #updateAir(prev: number, route: Route): void {
+  #updateAir(prev: number, route: Route, time: number): void {
     if (this.#air_) {
-      if (this.#s >= this.#air_.lip + JUMP.gap) {
+      const air = this.#air_;
+      if (this.#s >= air.lip + JUMP.gap) {
         // Landing: the legs take it, and the dirt flies.
-        this.#sagVel += this.#air_.trick === 'hop' ? 7 : 12;
+        const cased = air.wanted !== air.trick;
+        this.#sagVel += cased ? 20 : air.trick === 'hop' ? 7 : 12;
+        if (cased) this.#vel *= 0.6;
         this.#landing = this.root.position.clone();
         this.#air_ = null;
+        if (air.grade) this.onJump?.(air.index, air.wanted, air.trick, air.grade);
       }
       return;
     }
     for (const [k, lip] of route.jumps.entries()) {
       if (prev < lip && this.#s >= lip) {
-        const trick: Trick = this.#showOff ? TRICKS[(this.#laps + k + Math.floor(this.#seed * 3)) % TRICKS.length]! : 'hop';
+        const ctl = this.control;
+        let wanted: Trick = 'hop';
+        let trick: Trick;
+        let grade: Grade | null = null;
+        if (ctl) {
+          // The player's pop: timed against the pop key and lined up on the ramp.
+          grade = Math.abs(this.#laneNow) > LINE_TOLERANCE ? 'weak' : popGrade(time - ctl.pressedAt);
+          ctl.pressedAt = -Infinity;
+          wanted = ctl.trick;
+          trick = resolveTrick(wanted, grade);
+        } else trick = this.#showOff ? TRICKS[(this.#laps + k + Math.floor(this.#seed * 3)) % TRICKS.length]! : 'hop';
         // The pop off the lip: legs extend first.
         this.#sagVel -= 5;
-        this.#air_ = { lip, trick };
+        this.#air_ = { lip, trick, wanted: ctl ? wanted : trick, grade, index: k };
       }
     }
   }
@@ -813,7 +852,7 @@ export class Rider {
   #airHeight(route: Route): number {
     if (!this.#air_) return route.lift(this.#s);
     const t = this.#airProgress();
-    const peak = this.#air_.trick === 'hop' ? 1.1 : 3.8;
+    const peak = (this.#air_.trick === 'hop' ? 1.1 : 3.8) * (this.#air_.grade ? GRADE_AIR[this.#air_.grade] : 1);
     return JUMP.ramp.height * (1 - t) + LANDING_HEIGHT * t + 4 * peak * t * (1 - t);
   }
 
@@ -833,9 +872,9 @@ export class Rider {
       yaw = -Math.atan2(ahead.z - behind.z, ahead.x - behind.x);
       // Ride the wall of a berm through its turn: out towards the crest, up its face, banked into the turn.
       const wall = route.name === 'flow' || route.name === 'jump' ? bermAt(route, this.#s) : { along: 0, side: 1 as const };
-      let target = this.#leg === 'lift' ? 0 : this.#lane;
+      let target = this.#leg === 'lift' ? 0 : this.control ? this.control.steer * LANE_MAX : this.#lane;
       target += (wall.side * BERM_RIDE - target) * wall.along;
-      this.#laneNow += (target - this.#laneNow) * Math.min(1, dt * 3);
+      this.#laneNow += (target - this.#laneNow) * Math.min(1, dt * (this.control ? 6 : 3));
       pos.x += Math.sin(yaw) * this.#laneNow;
       pos.z += Math.cos(yaw) * this.#laneNow;
       const up = this.#laneNow * wall.side;
@@ -910,6 +949,30 @@ export class Rider {
     // Parked: the bike leans over on its side while its rider is off it.
     const parked = mode === 'stand' || mode === 'goto' || mode === 'return' ? 1 : mode === 'dismount' ? smooth(0, 1, this.#phase) : mode === 'mount' ? 1 - smooth(0, 1, this.#phase) : 0;
     this.#bike.rotation.z += PARK_LEAN * parked;
+  }
+
+  /** Take this rider down the jump line from the gate under the player's control; `control` steers it until it reaches the pub. */
+  startRun(world: World, control: PlayControl): void {
+    this.control = control;
+    this.#route = world.routes.jump;
+    this.#mode = 'ride';
+    this.#roll = null;
+    this.#park = null;
+    this.#stroll = null;
+    this.#air_ = null;
+    this.slot = -1;
+    this.gapAhead = Infinity;
+    this.#s = 0;
+    this.#vel = 0;
+    this.#laneNow = 0;
+    this.#sag = 0;
+    this.#sagVel = 0;
+    this.#placed = false;
+  }
+
+  /** Hand the bike back to its own data. */
+  releaseControl(): void {
+    this.control = null;
   }
 
   /** Put the rider off the bike: stepping off or on beside it, or (at the pub) walking between the bike and the door. Needs this frame's matrices. */

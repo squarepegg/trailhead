@@ -35,5 +35,5 @@ export function buildSandbox(s = SANDBOX): Course {
   rollers(p, s.bRolls, s.bRoll, s.bAmp, 'rollers', s.slope);
   p.line(p.x + s.runOut, p.y + s.runOut * s.slope);
   const ground = new Ground(p.xs, p.ys, p.pits, p.decks);
-  return { ground, stretches: [], features: p.features, plan: new Plan(ground.length, p.features, 0), checkpoints: [0] };
+  return { ground, baseSlope: p.slope, stretches: [], features: p.features, plan: new Plan(ground.length, p.features, 0), checkpoints: [0] };
 }

@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { groundTop, old, smooth, type XZ } from './terrain.ts';
+import { COURSE, groundTop, old, smooth, type XZ } from './terrain.ts';
 
 /** Ways round the hill: up by pedalling the fire road or by one of two gondolas, down the gentle flow trail or the jump line. */
 export type RouteName = 'pedal' | 'gondola' | 'express' | 'flow' | 'jump';
@@ -224,8 +224,54 @@ const CLIMB = [P(-29, 11.5), P(-22, 10.8), P(-16, 6.5), P(-22, 3.6), P(-16, -0.7
 /** The viewpoint where every way up ends and every way down begins. */
 export const SUMMIT_STOP = P(-0.7, -2.9);
 const FLOW = [P(-0.7, -2.9), P(1.5, 1.5), P(-3, 5.5), P(1.5, 9), P(-1, 12.5), P(7, 12.2), P(13.5, 14.5), P(20, 12.8), P(24.5, 9)];
-// A long sweeping line down the east face, gentle enough that every jump on it is nearly straight.
-const JUMP_LINE = [P(-0.7, -2.9), P(5.5, -5), P(12.5, -5.2), P(18.5, -2.5), P(21.5, 2), P(22.5, 6), P(24.5, 9)];
+/** Fewest units between two jump lips on the spiral, and the sharpest turn over 8 units a jump may sit on (below the berm threshold). */
+const JUMP_SPACING = 40;
+const MAX_TURN_8 = 0.42;
+const WOBBLE = 0.35;
+/**
+ * The jump line is a long spiral down the hill: out from the summit, round it once with the radius growing and wobbling, and into the
+ * village. Tight inner turns get berms; the straighter outer stretches get the jumps (`straightLips`).
+ */
+const JUMP_LINE = ((): XZ[] => {
+  const [cx, cz, rx, rz] = [-0.7, -1.9, 15, 13];
+  const end = P(24.5, 9);
+  const ex = (end.x / COURSE - cx) / rx;
+  const ez = (end.z / COURSE - cz) / rz;
+  const rEnd = Math.hypot(ex, ez);
+  const thetaEnd = Math.atan2(ez, ex);
+  const turns = 0.55;
+  const r0 = 0.75;
+  const n = Math.round(turns * 72);
+  const pts: XZ[] = [P(-0.7, -2.9)];
+  for (let i = 0; i <= n; i++) {
+    const t = i / n;
+    // The radius wanders in and out so the line swings between sweepers and berms rather than going round in a circle.
+    const r = (r0 + (rEnd - r0) * t) * (1 + WOBBLE * Math.sin(t * Math.PI * 2 * 5) * Math.sin(t * Math.PI));
+    const a = thetaEnd - turns * Math.PI * 2 * (1 - t);
+    pts.push(P(cx + rx * r * Math.cos(a), cz + rz * r * Math.sin(a)));
+  }
+  pts[pts.length - 1] = end;
+  return pts;
+})();
+
+/** Lips of the jumps along a route: wherever the path is straight enough over the whole jump, one every `JUMP_SPACING` units at the least. */
+function straightLips(route: Route): number[] {
+  const reach = JUMP.ramp.len + 2 + JUMP_REACH;
+  const turn = (a: number, b: number): number => {
+    const ha = route.at(a).dir;
+    const hb = route.at(b).dir;
+    return Math.atan2(ha.x * hb.z - ha.z * hb.x, ha.x * hb.x + ha.z * hb.z);
+  };
+  const lips: number[] = [];
+  for (let s = 20; s < route.length - reach; s += 1) {
+    if (lips.length > 0 && s - lips.at(-1)! < JUMP_SPACING) continue;
+    let straight = true;
+    for (let k = s - JUMP.ramp.len - 2; k + 8 <= s + JUMP_REACH && straight; k += 2) straight = Math.abs(turn(k, k + 8)) < MAX_TURN_8;
+    if (straight) lips.push(s);
+  }
+  return lips;
+}
+
 
 export interface Course {
   routes: Record<RouteName, Route>;
@@ -238,7 +284,9 @@ export function buildCourse(): Course {
   const gondola = [P(28.5, 2.5), P(4, -2)];
   const express = [P(34, -3), P(2, -9)];
   const cable = { spacing: 34, clearance: 7, endHeight: 4.5 };
-  const jump = new Route('jump', false, [flat(JUMP_LINE, 'jump')], [0.16, 0.44, 0.72]);
+  const jumpLegs = [flat(JUMP_LINE, 'jump')];
+  const bare = new Route('jump', false, jumpLegs);
+  const jump = new Route('jump', false, jumpLegs, straightLips(bare).map((lip) => lip / bare.length));
   const flow = new Route('flow', false, [flat(FLOW, 'flow')]);
   const avoid = [...jump.points(), ...flow.points()];
   const routes: Record<RouteName, Route> = {
