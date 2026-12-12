@@ -279,6 +279,24 @@ export const SHAPE = {
   /** Wallride: a wooden wall this high over the trail at its middle, this long. It holds you above `WALL.stickSpeed`. */
   wallHeight: 3,
   wallLen: 30,
+  /** Manual pad: a low tabletop this high over the trail, with ramps this long and a top this long, ridden on the back wheel. */
+  padHeight: 0.3,
+  padRamp: 4,
+  padLen: 10,
+  /**
+   * Fork: a deck (the high line) starts `forkHop` over the trail and runs `forkLen` at `forkSteeper` steeper than the run; the trail
+   * (the low line) dips `forkDepth` under the baseline and runs over roots to `forkOut` under it, so the deck's end is a drop onto it.
+   */
+  forkHop: 0.45,
+  forkLen: 32,
+  forkSteeper: 0.04,
+  forkDepth: 1.8,
+  forkOut: 1.8,
+  /** The low line rolls into its gully on the flight arc of a rider this fast (m/s), so only a faster one leaves the ground there. */
+  forkRollSpeed: 18,
+  /** Roots in the low line: this high, this far apart. */
+  rootHeight: 0.15,
+  rootGap: 1.6,
 };
 
 /**
@@ -343,4 +361,65 @@ export function wallride(p: PathBuilder): void {
   p.line(x0 + L, y0 + base * L);
   p.line(p.x + 6, p.y + base * 6);
   p.features.push({ kind: 'wallride', x0, x1: p.x, zone: { x0, x1: x0 + L } });
+}
+
+/**
+ * A manual pad: a low tabletop with a ramp up, a top that follows the run, and a ramp down. Rolled, it is a bump. The move:
+ * ride its top (`zone`) on the back wheel. `rock` makes it a slab of bare rock (tech sections).
+ */
+export function manualPad(p: PathBuilder, rock = false): void {
+  const x0 = p.x;
+  const base = p.slope;
+  const h = SHAPE.padHeight;
+  p.line(p.x + 3, p.y + base * 3);
+  const ramp = SHAPE.padRamp;
+  p.spline([[p.x, p.y, base], [p.x + ramp, p.y + base * ramp + h, base]]);
+  const top = p.x;
+  p.line(p.x + SHAPE.padLen, p.y + base * SHAPE.padLen);
+  const end = p.x;
+  p.spline([[p.x, p.y, base], [p.x + ramp, p.y + base * ramp - h, base]]);
+  p.line(p.x + 6, p.y + base * 6);
+  if (rock) p.rocks.push({ x0: top - ramp, x1: end + ramp });
+  p.features.push({ kind: 'manual', x0, x1: p.x, zone: { x0: top, x1: end } });
+}
+
+/**
+ * A fork: two lines through the same stretch. The high line is a deck that starts `SHAPE.forkHop` over the trail: hop onto it and it
+ * runs smooth and fast to a drop off its end. Miss the hop and you ride the low line under it, down into a gully of roots and back
+ * up, slower. The move: ride the deck (`zone`) and land its drop clean.
+ */
+export function fork(p: PathBuilder): void {
+  const x0 = p.x;
+  const base = p.slope;
+  p.line(p.x + 6, p.y + base * 6);
+  const xh = p.x;
+  const yh = p.y;
+  const L = SHAPE.forkLen;
+  const xs: number[] = [];
+  const ys: number[] = [];
+  const n = Math.ceil(L / 0.5);
+  for (let i = 0; i <= n; i++) {
+    xs.push(xh + (L * i) / n);
+    ys.push(yh + SHAPE.forkHop + ((base - SHAPE.forkSteeper) * L * i) / n);
+  }
+  p.decks.push({ xs, ys, hop: true });
+  // The low line: rolls off into the gully on a fast rider's arc (so nobody is thrown into it), runs its floor over roots, and comes
+  // out to `forkOut` under the baseline at the deck's end.
+  const D = SHAPE.forkDepth;
+  const kappa = G / (2 * SHAPE.forkRollSpeed ** 2);
+  const uA = Math.sqrt((0.6 * D) / kappa);
+  for (let u = 0.25; u <= uA; u += 0.25) p.line(xh + u, yh + base * u - kappa * u * u);
+  const s = 2 * kappa * uA;
+  p.spline([[p.x, p.y, base - s], [p.x + (0.8 * D) / s, yh + base * (p.x - xh + (0.8 * D) / s) - D, base]]);
+  while (p.x + SHAPE.rootGap + 3 < xh + L) {
+    p.line(p.x + SHAPE.rootGap - 0.6, p.y + base * (SHAPE.rootGap - 0.6));
+    const rx = p.x;
+    const ry = p.y;
+    for (const [dx, f] of [[0.15, 0.6], [0.3, 1], [0.45, 0.6], [0.6, 0]] as const) p.line(rx + dx, ry + base * dx + SHAPE.rootHeight * f);
+  }
+  p.spline([[p.x, p.y, base], [xh + L, yh + base * L - SHAPE.forkOut, base]]);
+  const rise = ys[ys.length - 1]! - p.y;
+  jump(p, { ramp: 0, lipHeight: 0, lipSlope: 0, landAt: 12, edge: 0, lipRise: rise, speed: 14 }, 'drop');
+  const tail = p.features.pop()!;
+  p.features.push({ kind: 'fork', x0, x1: tail.x1, lip: tail.lip, zone: { x0: xh, x1: xh + L } });
 }

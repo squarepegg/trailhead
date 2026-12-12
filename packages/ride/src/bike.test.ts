@@ -163,4 +163,47 @@ describe('rock', () => {
     expect(g.surfaceAt(15, 1)).toBe('rock');
     expect(g.surfaceAt(25, 1)).toBe('dirt');
   });
+
+  it('holding back on the ground lifts the front into a manual that holds, then loops out about 2 s in', () => {
+    for (const ground of [flat, slope]) {
+      for (const v of [6, 10, 15]) {
+        const b = new Bike(ground, undefined, 10, v);
+        let lift = -1;
+        while (!b.crashed && b.time < 5) {
+          b.step({ ...NO_INPUT, pedal: true, lean: -1 });
+          if (lift < 0 && b.manualing) lift = b.time;
+          // Once up, it stays up until it loops out: the front never comes back down while held.
+          if (lift >= 0 && !b.crashed) expect(b.frontOn, `${v}`).toBe(false);
+        }
+        expect(lift, `${v}`).toBeLessThan(0.2);
+        expect(b.crashCause, `${v}`).toBe('loopout');
+        expect(b.time, `${v}`).toBeGreaterThan(1.8);
+        expect(b.time, `${v}`).toBeLessThan(2.6);
+      }
+    }
+  });
+
+  it('letting go for a blink every second or so keeps a manual up for good, with no loop-out', () => {
+    const b = new Bike(slope, undefined, 10, 10);
+    let up = 0;
+    let n = 0;
+    for (let i = 0; i < 120 * 6; i++) {
+      // Hold 1.1 s, let go 0.15 s.
+      b.step({ ...NO_INPUT, pedal: true, lean: i % 150 < 132 ? -1 : 0 });
+      if (i > 60) {
+        n++;
+        if (b.manualing) up++;
+      }
+    }
+    expect(b.crashed).toBe(false);
+    expect(up / n).toBeGreaterThan(0.95);
+  });
+
+  it('only a held manual loops out: landing on the back wheel nose high without holding back is not a loop-out', () => {
+    const b = new Bike(flat, undefined, 10, 8);
+    Object.assign(b, { angle: 1.1, y: b.y + 0.6 });
+    for (let i = 0; i < 120 * 2; i++) b.step({ ...NO_INPUT, pedal: true });
+    expect(b.crashCause).not.toBe('loopout');
+  });
 });
+

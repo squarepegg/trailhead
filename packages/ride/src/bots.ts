@@ -26,6 +26,14 @@ export const EXPERT = {
   /** Pump a roller: start loading once the face is steeper than baseline by this (slope) and flattening; push once it is steepening again within this of baseline. */
   loadFrom: 0.05,
   pushWithin: 0.12,
+  /** Hop onto a fork's deck: hold while its start is between `forkRelease` and `forkRelease + forkHold` metres ahead. */
+  forkRelease: 1,
+  forkHold: 2.2,
+  /** Manual a pad: lean back from this far before its top to this far before its end, letting go for `manualRest` s every `manualHold` s. */
+  manualFrom: 1.5,
+  manualTo: 0.3,
+  manualHold: 1.4,
+  manualRest: 0.15,
 } as const;
 
 /** Which skills a scripted rider has. */
@@ -34,12 +42,13 @@ export interface Skills {
   pumpTerrain: boolean;
   /** Pop every lip and hop every log. */
   pop: boolean;
-  /** Whip and barspin in the air whenever there is time to finish before touchdown. */
+  /** Whip and barspin in the air whenever there is time to finish before touchdown, and manual every pad. */
   tricks?: boolean;
 }
 
 /**
- * A rider who pedals, sheds speed before a jump that would overshoot, and (by `skills`) pumps rollers and pops lips and logs.
+ * A rider who pedals, sheds speed before a jump that would overshoot, and (by `skills`) pumps rollers, pops lips and logs, hops onto
+ * forks' high lines, and manuals pads.
  * Uses only the course and the bike state. `baseSlope` overrides the run's own baseline (the sandbox has one slope).
  */
 export function expertBot(skills: Skills = { pumpTerrain: true, pop: true }, baseSlope?: number): Bot {
@@ -47,6 +56,8 @@ export function expertBot(skills: Skills = { pumpTerrain: true, pop: true }, bas
   let nextTrick: 'whip' | 'barspin' = 'whip';
   /** Log crests (local maxima of the ground inside a logs feature), found once. */
   let crests: number[] | null = null;
+  /** When the current manual was last pressed (sim time), or null when not manualing. */
+  let manualAt: number | null = null;
   return (run) => {
     const b = run.bike;
     const g = run.course.ground;
@@ -54,13 +65,15 @@ export function expertBot(skills: Skills = { pumpTerrain: true, pop: true }, bas
     let brake = false;
     let special = false;
     let onRollers = false;
+    let lean: -1 | 0 = 0;
     for (const f of run.course.features) {
       if (f.x1 < b.x - 1 || f.x0 > b.x + EXPERT.brakeRange) continue;
       if (f.lip !== undefined && f.lip > b.x) {
         const d = f.lip - b.x;
         if (d < EXPERT.popWindow) {
           // A skinny's deck end is rolled, not popped: a pop off it on a steep section noses the bike into the landing.
-          pump = skills.pop && f.kind !== 'skinny';
+          // A fork's lip is its deck's end: popped only from the deck (a pop on the low line under it could come up through it).
+          pump = skills.pop && f.kind !== 'skinny' && (f.kind !== 'fork' || b.surface === 'wood');
           special = true;
         } else {
           // Settle before a jump: no pumping on the approach, shed speed if it would overshoot.
@@ -75,6 +88,17 @@ export function expertBot(skills: Skills = { pumpTerrain: true, pop: true }, bas
         pump = skills.pop && crests.some((x) => x - b.x > EXPERT.logRelease && x - b.x < EXPERT.logRelease + EXPERT.logHold);
       }
       if (f.kind === 'whoops' && b.x > f.x0 - 1 && b.x < f.x1) special = true;
+      if (f.kind === 'fork' && b.x < f.zone!.x0) {
+        special = true;
+        const d = f.zone!.x0 - b.x;
+        pump = skills.pop && d > EXPERT.forkRelease && d < EXPERT.forkRelease + EXPERT.forkHold;
+      }
+      if (f.kind === 'manual' && skills.tricks && b.x > f.zone!.x0 - EXPERT.manualFrom && b.x < f.zone!.x1 - EXPERT.manualTo) {
+        special = true;
+        manualAt ??= b.time;
+        // Let go for a moment now and then, so the balance point does not drift up into a loop-out.
+        lean = (b.time - manualAt) % (EXPERT.manualHold + EXPERT.manualRest) < EXPERT.manualHold ? -1 : 0;
+      }
       // Settle before planks over holes and before logs: stop pumping (a push hops you, and a hop can land in a hole) and shed speed
       // over what a jump takes.
       if ((f.kind === 'bridge' || f.kind === 'logs') && b.x > f.x0 - EXPERT.settle && b.x < f.x0) {
@@ -91,8 +115,12 @@ export function expertBot(skills: Skills = { pumpTerrain: true, pop: true }, bas
       else if (loading && r < -0.01 && r > -EXPERT.pushWithin && !flattening) loading = false;
       pump = loading;
     } else loading = false;
+    if (lean === 0 && !run.course.features.some((f) => f.kind === 'manual' && b.x > f.zone!.x0 - EXPERT.manualFrom && b.x < f.zone!.x1)) manualAt = null;
     let tricks = NO_TRICKS;
-    if (skills.tricks && !b.grounded && b.airTime > 0.2 && !b.jumpTricks.pose) {
+    // No tricks on the hop onto a fork's deck: the landing guess reads the dirt under the deck, so a trick would still be running when the
+    // wheels hit the wood.
+    const forkEntry = run.course.features.some((f) => f.kind === 'fork' && b.x >= f.x0 && b.x < f.zone!.x1);
+    if (skills.tricks && !forkEntry && !b.grounded && b.airTime > 0.2 && !b.jumpTricks.pose) {
       const ttl = b.timeToLand;
       const need = nextTrick === 'whip' ? TRICK.whipTime : TRICK.barspinTime;
       // A tap is a rising edge: press only while no trick is running, then the pose shows and the press is dropped.
@@ -101,7 +129,7 @@ export function expertBot(skills: Skills = { pumpTerrain: true, pop: true }, bas
         nextTrick = nextTrick === 'whip' ? 'barspin' : 'whip';
       }
     }
-    return { pedal: true, brake: brake && !pump, pump, lean: 0, stroke: 0, tricks };
+    return { pedal: true, brake: brake && !pump && lean === 0, pump, lean, stroke: 0, tricks };
   };
 }
 
