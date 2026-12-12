@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { Bike, NO_INPUT, TUNING, type Tuning } from './bike.ts';
-import { aLineRun, aLineSets, LINE } from './aline.ts';
+import { aLineRun, aLineSets, LINE, LineBuilder, MIN_LIP } from './aline.ts';
 import { Ground, PathBuilder } from './ground.ts';
 
 /** A hot, fresh A-Line (three sets: tables, step-downs, a rock roll and a skinny) after 20 m on an 18% run. */
@@ -108,5 +108,43 @@ describe('an A-Line run is a real downhill line', () => {
     const r = ride(20);
     expect(r.b.crashed).toBe(true);
     expect(r.b.x).toBeLessThan(run.flights[1]!.lipX);
+  });
+});
+
+describe('LINE tuning from ?tune', () => {
+  it('a lip slope of zero, below zero or not a number still builds a finite line', () => {
+    const saved = LINE.lip;
+    try {
+      for (const lip of [0, -1, Number.NaN]) {
+        LINE.lip = lip;
+        const p = new PathBuilder(-0.18);
+        p.line(20, -20 * 0.18);
+        const run = aLineRun(p, aLineSets(1, false, true), 12, -0.18);
+        expect(run.flights.length).toBe(run.jumps.length);
+        for (const f of p.features.filter((k) => k.lip !== undefined && k.kind !== 'berm')) {
+          expect(f.lip! - f.x0).toBeLessThanOrEqual((2 * LINE.maxRise) / MIN_LIP + 20);
+        }
+      }
+    } finally {
+      LINE.lip = saved;
+    }
+  });
+
+  it('sizes the kick-up with the reference rider’s gravity, not the default', () => {
+    // At 6 m/s² the rise falls inside its limits, and differs from what 9.81 would give by most of a metre.
+    const gravity = 6;
+    const p = new PathBuilder(-0.18);
+    p.line(20, -20 * 0.18);
+    const L = new LineBuilder(p, 12, { ...TUNING, gravity });
+    L.rollIn();
+    L.jump('table');
+    const k = p.features.find((f) => f.kind === 'table')!;
+    const ground = new Ground(p.xs, p.ys, p.pits, p.decks, p.rocks);
+    const b = new Bike(ground, { ...TUNING, gravity }, 16, 12);
+    while (b.x < k.x0) b.step({ ...NO_INPUT, pedal: true });
+    const want = (b.speed ** 2 - LINE.lipSpeed ** 2) / (2 * gravity);
+    expect(want).toBeGreaterThan(LINE.minRise);
+    expect(want).toBeLessThan(LINE.maxRise);
+    expect(ground.height(k.lip!) - ground.height(k.x0)).toBeCloseTo(want, 0);
   });
 });

@@ -44,6 +44,12 @@ export const LINE = {
   rollover: 28,
 };
 
+/** Lip slopes under this (from `?tune`, where a slider can reach 0) are raised to it: a flat lip would make the kick-up endless. */
+export const MIN_LIP = 0.1;
+
+/** `LINE.lip`, kept to a slope a kick-up can be drawn with: at least `MIN_LIP`, and `MIN_LIP` if it is not a number. */
+export const lipSlope = (): number => (Number.isFinite(LINE.lip) ? Math.max(MIN_LIP, LINE.lip) : MIN_LIP);
+
 /** What a jump in the line is. */
 export type LineJump = 'table' | 'stepdown' | 'rockroll' | 'skinny';
 
@@ -150,7 +156,8 @@ export class LineBuilder {
    */
   jump(kind: LineJump): void {
     const p = this.p;
-    const g = TUNING.gravity;
+    const g = this.#ref.tuning.gravity;
+    const lip = lipSlope();
     if (kind === 'rockroll') {
       // Roll over the top and down a face of bare rock into the compression; the kick-up is rock too.
       const top = p.x;
@@ -163,7 +170,7 @@ export class LineBuilder {
     const rise = Math.min(LINE.maxRise, Math.max(LINE.minRise, (vb * vb - LINE.lipSpeed * LINE.lipSpeed) / (2 * g)));
     const x0 = p.x;
     const y0 = p.y;
-    const wl = (2 * rise) / LINE.lip;
+    const wl = (2 * rise) / lip;
     if (kind === 'skinny') {
       // A plank kicker on stilts: the deck rises off the bottom on the same curve, over dirt that stays low under it.
       const xs: number[] = [];
@@ -171,7 +178,7 @@ export class LineBuilder {
       for (let i = 0; i <= Math.ceil(wl / 0.25); i++) {
         const u = Math.min(wl, i * 0.25);
         xs.push(x0 + u);
-        ys.push(y0 + (LINE.lip / (2 * wl)) * u * u);
+        ys.push(y0 + (lip / (2 * wl)) * u * u);
       }
       p.decks.push({ xs, ys });
       p.line(x0 + 1, y0 - 0.6);
@@ -180,7 +187,7 @@ export class LineBuilder {
       p.xs.push(x0 + wl + 0.01);
       p.ys.push(y0 + rise);
     } else {
-      p.spline([[x0, y0, 0], [x0 + wl, y0 + rise, LINE.lip]]);
+      p.spline([[x0, y0, 0], [x0 + wl, y0 + rise, lip]]);
     }
     const lipX = p.x;
     const lipY = p.y;
@@ -206,7 +213,7 @@ export class LineBuilder {
       if (knuckle > p.x) p.line(knuckle, deckY - 0.02 * (knuckle - p.x));
     } else {
       // Backside of the lip, then the table's deck to the knuckle.
-      p.spline([[lipX, lipY, LINE.lip], [lipX + 1.2, deckY, 0]]);
+      p.spline([[lipX, lipY, lip], [lipX + 1.2, deckY, 0]]);
       if (knuckle > p.x) p.line(knuckle, deckY - 0.02 * (knuckle - p.x));
     }
     let x: number;
