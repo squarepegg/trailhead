@@ -204,8 +204,10 @@ export class Bike {
   /** In a manual the rider pulled up (held back with the front off), until the front comes down or the rear leaves the ground. */
   #inManual = false;
   #rearSurf = 0;
-  /** Where each wheel first met the ground on the touchdown that ends an air: what casing is judged on. */
+  /** Where a wheel first met the ground since the bike was last in the air, this step: what casing is judged on. */
   #touch: number[] = [];
+  /** Which wheels (rear, front) have met the ground since the bike was last in the air. */
+  #down: [boolean, boolean] = [false, false];
 
   /** A wall holds you: you are at least `WALL.stickSpeed` and have not slid off this wall. */
   get holdingWall(): boolean {
@@ -302,6 +304,7 @@ export class Bike {
     b.#inManual = this.#inManual;
     b.#rearSurf = this.#rearSurf;
     b.#touch = [...this.#touch];
+    b.#down = [...this.#down];
     return b;
   }
 
@@ -434,7 +437,11 @@ export class Bike {
         torque += (cx - this.x) * Fy - (cy - this.y) * Fx;
         reaction = t.wheelRadius * ft;
         if (wh.rear) this.#rearSurf = Math.atan2(-nx, ny);
-        if (!this.rearOn && !this.frontOn) this.#touch.push(cx);
+        const w = wh.rear ? 0 : 1;
+        if (!this.#down[w]) {
+          this.#down[w] = true;
+          this.#touch.push(cx);
+        }
         if (wh.rear) rearOn = true;
         else frontOn = true;
       } else if (this.holdingWall) {
@@ -513,6 +520,7 @@ export class Bike {
       this.#wasAir = true;
       // A wheel that only grazed something and left again in this step did not land: keep only the touches of the step that lands.
       this.#touch = [];
+      this.#down = [false, false];
       this.#resolve();
       return;
     }
@@ -539,7 +547,15 @@ export class Bike {
       }
       this.airTime = 0;
       this.airRot = 0;
-    } else this.#approach = 0;
+    } else {
+      this.#approach = 0;
+      // The second wheel of a landing still waiting to count comes down on a deck: that cases it too.
+      const l = this.#pending?.landing;
+      if (l && !l.cased && this.#touch.some((x) => this.ground.casedAt(x))) {
+        l.cased = true;
+        l.clean = false;
+      }
+    }
     this.#touch = [];
     this.#resolve();
   }

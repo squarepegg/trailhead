@@ -263,4 +263,28 @@ describe('casing', () => {
     expect(clear.last?.cased).toBeUndefined();
     expect(clear.last?.clean).toBe(true);
   });
+
+  it('a landing whose rear wheel follows the front down onto the deck is cased', () => {
+    // A level bike dropped onto a 40% rise: the front wheel lands first, clear of the deck, and the rear some ticks later, on it.
+    const land = (x0: number, x1: number) => {
+      const g = new Ground([0, 400], [0, 160], [], [], [], [{ x0, x1 }]);
+      // No landing assist, so the bike stays level in the air instead of turning to match the rise.
+      const b = new Bike(g, { ...TUNING, landingAssist: 0 }, 10.25, 0);
+      b.y += 2.5;
+      b.angle = 0;
+      const n = b.landings;
+      let frontOnly = false;
+      for (let i = 0; i < 240 && b.landings === n; i++) {
+        b.step(NO_INPUT);
+        if (b.frontOn && !b.rearOn) frontOnly = true;
+      }
+      return { b, frontFirst: frontOnly };
+    };
+    const onDeck = land(9.2, 10.0);
+    expect(onDeck.frontFirst).toBe(true);
+    expect(onDeck.b.last?.cased).toBe(true);
+    expect(onDeck.b.last?.clean).toBe(false);
+    const clear = land(20, 22);
+    expect(clear.b.last?.cased).toBeUndefined();
+  });
 });
