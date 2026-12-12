@@ -67,7 +67,7 @@ if (params.get('view') === '3d') use3d(true);
 /** A fresh run: camera, effects and event counters start from it. */
 function newRun(c: Course): Run {
   const r = new Run(c, TUNING, Number(params.get('at') ?? 2));
-  camera.snap(r.bike, c.ground.height(r.bike.x), innerHeight, FEEL, gradeAt(c, r.bike.x));
+  camera.snap(r.bike, c.ground.line(r.bike.x), innerHeight, FEEL, gradeAt(c, r.bike.x));
   view.fx = new Fx(r.bike);
   seenLandings = seenCrash = seenMoves = 0;
   seenImpact = r.bike.impactSeq;
@@ -222,7 +222,7 @@ function frame(now: number): void {
     }
     const b = run.bike;
     sound.update(phase === 'run' ? { speed: b.speed, surface: b.surface, brake: controls().brake } : { speed: 0, surface: 'air', brake: false });
-    camera.follow(dt, b, run.course.ground.height(b.x), innerHeight, FEEL, gradeAt(run.course, b.x));
+    camera.follow(dt, b, run.course.ground.line(b.x), innerHeight, FEEL, gradeAt(run.course, b.x));
     const shake = camera.shake(b.speed);
     view.shakeX = shake.x;
     view.shakeY = shake.y;

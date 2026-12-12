@@ -165,8 +165,9 @@ Owner: "Red team it". A fresh agent read the PR cold and rode the line to test i
 
 Held up: the pump hop (0.54 m, 0.56 s); air drag about 2x real, as documented; determinism; every bot finishing 24 built courses.
 
-- **Measured, demo course, 390 s cap:** 4920 m (was 3606). Flow runs 780 to 1144 m: roll-in 43%, flow section 24%, finish 18%. The aline test line averages about 25%. Coast and pedal-only out (3 crashes each, 12.3k); steady 29.6k, 0 crashes; plus pump 29.6k; expert 33.9k, 0 crashes; plus tricks 189k. No bot cases a landing.
+- **Measured, demo course, 390 s cap:** 4920 m (was 3606). Flow runs 780 to 1144 m: roll-in 43%, flow section 24%, finish 18%. The aline test line averages about 25%. Coast and pedal-only out (3 crashes each, about 12.1k); steady 28.8k, 0 crashes; plus pump 29.4k; expert 33.5k, 0 crashes. No bot cases a landing.
 - **Tests.** `aline.test.ts`: grade 18 to 30%; landings never steeper than `maxLand`, rounded off the deck, deck marked as a case zone; a rider off any lip from 1 m/s slow to 2.5 m/s fast lands clean (impact under 5 at the reference, under 9.5 elsewhere); a rider 30% short cases and is not clean; 5 m/s over the reference crashes; every `LINE` value at its limits builds. `feel.test.ts`: `focusY` and the rider rising on screen. 418 ride tests.
+- **Review fixes (Vortex and Copilot on PR #6).** Rock rolls get the run-up too (above). Casing is judged where each wheel first met the ground on the touchdown tick (`Bike.#touch`), not at an estimated rear-wheel x, so a front wheel that lands on a deck cases it; a wheel that only grazes something mid-air does not count. Both cameras track `Ground.line` (pits bridged edge to edge), so in the air over a 9 m gap pit the aim no longer drops toward the pit floor. `bike.test.ts`: a front wheel on the deck cases a level drop whose rear is clear (fails on the old check). 419 ride tests.
 - **Not done:** the skinny's ditch (9). Stages 2 and 3 as above. Neither view checked in a browser. Nothing here says it is fun.
 
 ### Prompt for the next session

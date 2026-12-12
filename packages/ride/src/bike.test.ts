@@ -242,3 +242,25 @@ describe('rock', () => {
   });
 });
 
+
+describe('casing', () => {
+  /** Drop a level bike 2.5 m onto flat ground at x with no forward speed, with a deck marked cased over [x0, x1]. */
+  function drop(x: number, x0: number, x1: number) {
+    const g = new Ground([0, 400], [0, 0], [], [], [], [{ x0, x1 }]);
+    const b = new Bike(g, TUNING, x, 0);
+    b.y += 2.5;
+    const n = b.landings;
+    for (let i = 0; i < 240 && b.landings === n; i++) b.step(NO_INPUT);
+    return b;
+  }
+
+  it('judges where the wheels touched down: a front wheel on the deck cases it, even with the rear clear', () => {
+    // Front wheel at about 10.8, rear at about 9.7: only the front is on the deck.
+    const front = drop(10.25, 10.5, 11);
+    expect(front.last?.cased).toBe(true);
+    expect(front.last?.clean).toBe(false);
+    const clear = drop(10.25, 20, 22);
+    expect(clear.last?.cased).toBeUndefined();
+    expect(clear.last?.clean).toBe(true);
+  });
+});

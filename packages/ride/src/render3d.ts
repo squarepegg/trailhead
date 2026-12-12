@@ -409,7 +409,7 @@ export class Scene3D {
     if (this.#run !== run) {
       this.#run = run;
       this.#ch = here.h;
-      this.#cy = Math.max(b.y, g.height(b.x));
+      this.#cy = Math.max(b.y, g.line(b.x));
       this.#ly = g.line(b.x + 8) + 1;
       this.#lean = 0;
       this.#roll = 0;
@@ -430,7 +430,7 @@ export class Scene3D {
 
     // Camera: behind and to the left, looking down the route; the heading is smoothed so a corner swings the view.
     this.#ch += (plan.at(b.x + 4).h - this.#ch) * Math.min(1, dt * R3.headingRate);
-    this.#cy += (focusY(b, g.height(b.x), FEEL) - this.#cy) * Math.min(1, dt * FEEL.followY);
+    this.#cy += (focusY(b, g.line(b.x), FEEL) - this.#cy) * Math.min(1, dt * FEEL.followY);
     const f = V(Math.cos(this.#ch), 0, Math.sin(this.#ch));
     const right = V(-Math.sin(this.#ch), 0, Math.cos(this.#ch));
     const lead = plan.at(b.x + Math.min(9, Math.max(2, b.speed * 0.3)));

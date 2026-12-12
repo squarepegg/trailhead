@@ -204,6 +204,8 @@ export class Bike {
   /** In a manual the rider pulled up (held back with the front off), until the front comes down or the rear leaves the ground. */
   #inManual = false;
   #rearSurf = 0;
+  /** Where each wheel first met the ground on the touchdown that ends an air: what casing is judged on. */
+  #touch: number[] = [];
 
   /** A wall holds you: you are at least `WALL.stickSpeed` and have not slid off this wall. */
   get holdingWall(): boolean {
@@ -299,6 +301,7 @@ export class Bike {
     b.#manualTime = this.#manualTime;
     b.#inManual = this.#inManual;
     b.#rearSurf = this.#rearSurf;
+    b.#touch = [...this.#touch];
     return b;
   }
 
@@ -431,6 +434,7 @@ export class Bike {
         torque += (cx - this.x) * Fy - (cy - this.y) * Fx;
         reaction = t.wheelRadius * ft;
         if (wh.rear) this.#rearSurf = Math.atan2(-nx, ny);
+        if (!this.rearOn && !this.frontOn) this.#touch.push(cx);
         if (wh.rear) rearOn = true;
         else frontOn = true;
       } else if (this.holdingWall) {
@@ -507,6 +511,8 @@ export class Bike {
     if (!this.grounded) {
       this.airTime += STEP;
       this.#wasAir = true;
+      // A wheel that only grazed something and left again in this step did not land: keep only the touches of the step that lands.
+      this.#touch = [];
       this.#resolve();
       return;
     }
@@ -527,13 +533,14 @@ export class Bike {
       if (this.airTime >= t.minAir) {
         const misalign = Math.abs(wrap(this.angle - Math.atan(this.ground.slope(this.x))));
         const flips = Math.floor(Math.abs(this.airRot) / TAU + 0.2);
-        // The rear wheel touches first on a short landing: that is where it cased.
-        const cased = this.ground.casedAt(this.x - t.wheelbase / 2);
+        // Cased if any wheel that touched down came down on a deck.
+        const cased = this.#touch.some((x) => this.ground.casedAt(x));
         this.#pending = { at: this.time + 0.4, landing: { clean: misalign < t.cleanAngle && trick.botched !== 'tap' && !cased, misalign, airTime: this.airTime, flips, points: 0, tricks: trick.names, trickPoints: trick.points, x: this.x, ...(cased ? { cased } : {}) } };
       }
       this.airTime = 0;
       this.airRot = 0;
     } else this.#approach = 0;
+    this.#touch = [];
     this.#resolve();
   }
 
