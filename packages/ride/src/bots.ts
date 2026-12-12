@@ -19,7 +19,7 @@ export const EXPERT = {
   maxLipSpeed: 17,
   brakeRange: 30,
   /** On a jump built for a speed (the A-Line), brake when the speed you would reach its lip at (losing height and air drag) is over that by this... */
-  overSpeed: 2,
+  overSpeed: 0.5,
   /** ...from this far out (m): the kick-up and its compression. */
   speedRange: 14,
   /** Metres before a bridge or logs where the rider stops pumping and sheds speed over `maxLipSpeed`. */

@@ -13,6 +13,12 @@ export const FEEL = {
   followX: 6,
   followY: 3,
   /**
+   * In the air the camera follows this share less of the rider's height over the ground: at 0 it holds the rider still on screen and
+   * moves the world (a 1.5 s air then looks like a slow drift, though the bike falls at full gravity); at 0.7 the rider visibly
+   * rises and drops.
+   */
+  airFollow: 0.7,
+  /**
    * Camera roll on a descent, so the grade reads on screen: the view tilts until the trail looks (1 + tilt) times its true angle
    * (0 shows the true angle; 0.8 shows an 18% grade, 10 degrees, at 18). Set from the section grade, not the bumps, eased at tiltRate
    * per second. In 3D the roll also makes up for the chase camera's perspective, which on its own shows a gentle descent as level or

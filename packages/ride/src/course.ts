@@ -1,5 +1,5 @@
 import { DAY_MS, hash32, type ProjectView } from '@viz/core';
-import { aLineRun, aLineSets, LINE } from './aline.ts';
+import { aLineRun, aLineSets, arrivalSpeed, LINE } from './aline.ts';
 import * as C from './chunks.ts';
 import { Ground, PathBuilder, type Feature } from './ground.ts';
 import { Plan } from './plan.ts';
@@ -227,7 +227,7 @@ export function buildCourse(views: readonly ProjectView[], now = Date.now()): Co
     if (style === 'flow' && !dormant) {
       // An A-Line run: a real downhill line (`aline.ts`), not chunks on a baseline. Its sections are the roll-in, the jump sets
       // and the finish. The drop-in's and flow section's grades are what they actually drop; the finish is on the run's grade.
-      const run = aLineRun(p, aLineSets(kickers, hot, fresh), 12, -grade);
+      const run = aLineRun(p, aLineSets(kickers, hot, fresh), arrivalSpeed(p), -grade);
       // The finish: the run-out, the age rollers, and a roller onto the baseline.
       C.rollers(p, rolls);
       C.rollers(p, 1, 12, 0.6);
@@ -337,7 +337,7 @@ export function buildCourse(views: readonly ProjectView[], now = Date.now()): Co
   // Finish run-out.
   p.line(p.x + 30, p.y + 30 * p.slope);
   checkpoints.pop();
-  const ground = new Ground(p.xs, p.ys, p.pits, p.decks, p.rocks);
+  const ground = new Ground(p.xs, p.ys, p.pits, p.decks, p.rocks, p.cases);
   return { ground, stretches, features: p.features, plan: new Plan(ground.length, p.features, hash32(sorted.map((v) => v.path).join('|'))), checkpoints };
 }
 

@@ -134,7 +134,15 @@ function start(force = false): void {
     pending = null;
   }
   if (!course) return;
-  if (force && params.has('tune') && rebuild) course = rebuild();
+  if (force && params.has('tune') && rebuild) {
+    // A slider can set values no course can be built from (a line the reference rider cannot ride): keep the old course and say so.
+    try {
+      course = rebuild();
+    } catch (e) {
+      status = `rebuild failed, kept the last course: ${e instanceof Error ? e.message : String(e)}`;
+      console.error(e);
+    }
+  }
   run = newRun(course);
   phase = 'run';
 }

@@ -140,6 +140,8 @@ export interface Landing {
   trickPoints: number;
   /** Where the wheels touched down. */
   x: number;
+  /** Touched down on a table's deck, short of the knuckle: never clean, however square the bike was. */
+  cased?: boolean;
 }
 
 export const NO_INPUT: Controls = { pedal: false, brake: false, pump: false, lean: 0, stroke: 0, tricks: NO_TRICKS };
@@ -524,7 +526,9 @@ export class Bike {
       if (this.airTime >= t.minAir) {
         const misalign = Math.abs(wrap(this.angle - Math.atan(this.ground.slope(this.x))));
         const flips = Math.floor(Math.abs(this.airRot) / TAU + 0.2);
-        this.#pending = { at: this.time + 0.4, landing: { clean: misalign < t.cleanAngle && trick.botched !== 'tap', misalign, airTime: this.airTime, flips, points: 0, tricks: trick.names, trickPoints: trick.points, x: this.x } };
+        // The rear wheel touches first on a short landing: that is where it cased.
+        const cased = this.ground.casedAt(this.x - t.wheelbase / 2);
+        this.#pending = { at: this.time + 0.4, landing: { clean: misalign < t.cleanAngle && trick.botched !== 'tap' && !cased, misalign, airTime: this.airTime, flips, points: 0, tricks: trick.names, trickPoints: trick.points, x: this.x, ...(cased ? { cased } : {}) } };
       }
       this.airTime = 0;
       this.airRot = 0;

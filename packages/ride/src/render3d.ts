@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { gradeAt, signText, type Course } from './course.ts';
 import { FEEL } from './feel.ts';
+import { focusY } from './camera.ts';
 import type { Pose } from './plan.ts';
 import { LABEL, type View } from './render.ts';
 import type { TrickId } from './tricks.ts';
@@ -429,7 +430,7 @@ export class Scene3D {
 
     // Camera: behind and to the left, looking down the route; the heading is smoothed so a corner swings the view.
     this.#ch += (plan.at(b.x + 4).h - this.#ch) * Math.min(1, dt * R3.headingRate);
-    this.#cy += (Math.max(b.y, g.height(b.x)) + b.vy * FEEL.lookAheadY - this.#cy) * Math.min(1, dt * FEEL.followY);
+    this.#cy += (focusY(b, g.height(b.x), FEEL) - this.#cy) * Math.min(1, dt * FEEL.followY);
     const f = V(Math.cos(this.#ch), 0, Math.sin(this.#ch));
     const right = V(-Math.sin(this.#ch), 0, Math.cos(this.#ch));
     const lead = plan.at(b.x + Math.min(9, Math.max(2, b.speed * 0.3)));

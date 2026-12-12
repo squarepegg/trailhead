@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { Bike, NO_INPUT, TUNING, type Tuning } from './bike.ts';
-import { aLineRun, aLineSets, LINE, LineBuilder, MIN_LIP } from './aline.ts';
+import { aLineRun, aLineSets, LIMITS, LINE, LineBuilder, MIN_LIP } from './aline.ts';
 import { Ground, PathBuilder } from './ground.ts';
 
 /** A hot, fresh A-Line (three sets: tables, step-downs, a rock roll and a skinny) after 20 m on an 18% run. */
@@ -8,7 +8,7 @@ function build() {
   const p = new PathBuilder(-0.18);
   p.line(20, -20 * 0.18);
   const run = aLineRun(p, aLineSets(3, true, true), 12, -0.18);
-  return { p, run, g: new Ground(p.xs, p.ys, p.pits, p.decks, p.rocks) };
+  return { p, run, g: new Ground(p.xs, p.ys, p.pits, p.decks, p.rocks, p.cases) };
 }
 const { p, run, g } = build();
 
@@ -41,7 +41,7 @@ describe('an A-Line run is a real downhill line', () => {
     expect(build().p.ys).toEqual(p.ys);
   });
 
-  it('is steep for real: a 55% roll-in, 33 degree kick-ups, and an average grade of 12 to 22%', () => {
+  it('is steep for real: a 55% roll-in, 33 degree kick-ups, and an average grade of 18 to 30%', () => {
     let down = 0;
     for (let x = 20; x < run.jumpsAt; x += 0.5) down = Math.min(down, g.slope(x));
     expect(down).toBeCloseTo(-LINE.rollIn, 1);
@@ -52,27 +52,70 @@ describe('an A-Line run is a real downhill line', () => {
       const slope = d ? (d.ys[n]! - d.ys[n - 1]!) / (d.xs[n]! - d.xs[n - 1]!) : g.slope(f.lip! - 0.2);
       expect(slope, f.kind).toBeGreaterThan(0.6);
     }
-    // The game's air drag is about twice a real rider's, so the line needs more drop than A-Line's 11% to carry its speed.
+    // The game's air drag is about twice a real rider's, and every landing runs long and deep enough for riders 2.5 m/s over the
+    // reference, so the line drops more than A-Line's 11%.
     const avg = (g.height(20) - g.height(run.runOutAt)) / (run.runOutAt - 20);
-    expect(avg).toBeGreaterThan(0.12);
-    expect(avg).toBeLessThan(0.22);
+    expect(avg).toBeGreaterThan(0.18);
+    expect(avg).toBeLessThan(0.3);
   });
 
-  it('draws each landing under the flight the reference rider flew off its lip, the clearance below it', () => {
+  it('draws each landing under the slow end of its speed window, rounded off the deck, and never steeper than maxLand', () => {
     expect(run.flights).toHaveLength(run.jumps.length);
-    run.flights.forEach((f, j) => {
-      // From the knuckle (where the flight less `clear` comes down to the deck) to the sweet spot, the ground is `clear` under it,
-      // within the 0.25 m steps it is drawn in.
-      const drop = run.jumps[j] === 'stepdown' ? LINE.stepDrop : LINE.tableDrop;
-      const top = f.ys.indexOf(Math.max(...f.ys));
-      let n = 0;
-      for (let i = top; i < f.ys.length && f.ys[i]! > f.ys[0]! - drop; i++) {
-        if (g.slope(f.xs[i]!) > -0.15) continue; // still over the table's deck, which falls 2% to the knuckle
-        expect(Math.abs(g.height(f.xs[i]!) - (f.ys[i]! - LINE.clear)), `${run.jumps[j]} at ${f.xs[i]!.toFixed(1)}`).toBeLessThan(0.12);
-        n++;
+    for (const f of p.features.filter((k) => k.lip !== undefined && k.kind !== 'berm')) {
+      const z = f.zone!;
+      const from = f.kind === 'rockroll' ? p.cases.find((c) => c.x0 === f.lip)!.x1 : z.x0;
+      const to = f.kind === 'rockroll' ? f.x1 - LINE.compress : z.x1;
+      let worst = 0;
+      for (let x = from; x < to; x += 0.1) {
+        expect(g.slope(x), `${f.kind} at ${x.toFixed(1)}`).toBeGreaterThan(-LINE.maxLand - 0.05);
+        // No break sharper than 12 degrees over 0.2 m: the knuckle is rounded.
+        worst = Math.max(worst, Math.abs(Math.atan(g.slope(x + 0.1)) - Math.atan(g.slope(x - 0.1))));
       }
-      expect(n).toBeGreaterThan(0);
-    });
+      expect(worst, `${f.kind} at ${f.lip!.toFixed(0)}`).toBeLessThan(0.21);
+      // The deck to the knuckle is a case: landing there is never clean.
+      expect(g.casedAt(f.lip! + 1)).toBe(true);
+      expect(g.casedAt(from + 0.5)).toBe(false);
+    }
+  });
+
+  it('a rider leaving any lip from 1 m/s slower to 2.5 m/s faster than the reference lands on the slope, clean, well short of a bail', () => {
+    // Ride the reference to each lip, then fly a copy of it off the lip faster or slower and see where and how it lands.
+    const b = new Bike(g, { ...TUNING }, 10, 12);
+    const pedal = { ...NO_INPUT, pedal: true };
+    for (const f of run.flights) {
+      while (b.x < f.lipX - 0.6 || b.grounded) b.step(pedal);
+      for (const dv of [-LINE.short, -0.5, 0, 1, 2, LINE.long]) {
+        const c = b.fork(g);
+        const k = (c.speed + dv) / c.speed;
+        c.vx *= k;
+        c.vy *= k;
+        const n = c.landings;
+        let impact = 0;
+        while (c.landings === n && !c.crashed && c.x < f.lipX + 80) {
+          c.step(pedal);
+          if (c.grounded) impact = Math.max(impact, c.impact);
+        }
+        const at = `off ${f.lipX.toFixed(0)} at ${dv >= 0 ? '+' : ''}${dv} m/s`;
+        expect(c.crashed, at).toBe(false);
+        expect(c.last?.cased, at).toBeUndefined();
+        expect(c.last?.clean, at).toBe(true);
+        // The reference lands at about 4.5 m/s into the slope; the window's ends at most about 9 (a bail is 12.5).
+        expect(impact, at).toBeLessThan(dv === 0 ? 5 : 9.5);
+      }
+      while (!b.grounded) b.step(pedal);
+    }
+  });
+
+  it('a rider who comes up short cases the deck: the landing counts, but never clean', () => {
+    const f = run.flights[0]!;
+    const b = new Bike(g, { ...TUNING }, 10, 12);
+    while (b.x < f.lipX - 0.6 || b.grounded) b.step({ ...NO_INPUT, pedal: true });
+    b.vx *= 0.7;
+    b.vy *= 0.7;
+    const n = b.landings;
+    while (b.landings === n && !b.crashed) b.step({ ...NO_INPUT, pedal: true });
+    expect(b.last?.cased).toBe(true);
+    expect(b.last?.clean).toBe(false);
   });
 
   it('a rock roll launches off bare rock, and a skinny off the end of a plank above the dirt', () => {
@@ -104,10 +147,15 @@ describe('an A-Line run is a real downhill line', () => {
     for (const airDrag of [0.5, 0.7]) expect(ride(12, { airDrag }).finished, `drag ${airDrag}`).toBe(true);
   });
 
-  it('a rider who carries 20 m/s into the first jump without braking overshoots it and crashes', () => {
-    const r = ride(20);
-    expect(r.b.crashed).toBe(true);
-    expect(r.b.x).toBeLessThan(run.flights[1]!.lipX);
+  it('a rider far over the window (5 m/s over the reference off a lip) overshoots the landing and crashes', () => {
+    const f = run.flights[0]!;
+    const b = new Bike(g, { ...TUNING }, 10, 12);
+    while (b.x < f.lipX - 0.6 || b.grounded) b.step({ ...NO_INPUT, pedal: true });
+    const k = (b.speed + 5) / b.speed;
+    b.vx *= k;
+    b.vy *= k;
+    for (let t = 0; t < 120 * 6 && !b.crashed; t++) b.step({ ...NO_INPUT, pedal: true });
+    expect(b.crashed).toBe(true);
   });
 });
 
@@ -129,6 +177,23 @@ describe('LINE tuning from ?tune', () => {
       LINE.lip = saved;
     }
   });
+
+  it('any one LINE value at either end of its limits still builds a whole line', () => {
+    const saved = { ...LINE };
+    try {
+      for (const k of Object.keys(LIMITS) as (keyof typeof LINE)[]) {
+        for (const v of LIMITS[k]) {
+          Object.assign(LINE, saved, { [k]: v });
+          const p = new PathBuilder(-0.18);
+          p.line(20, -20 * 0.18);
+          const run = aLineRun(p, aLineSets(3, true, true), 12, -0.18);
+          expect(run.flights.length, `${k} = ${v}`).toBe(run.jumps.length);
+        }
+      }
+    } finally {
+      Object.assign(LINE, saved);
+    }
+  }, 120_000);
 
   it('sizes the kick-up with the reference rider’s gravity, not the default', () => {
     // At 6 m/s² the rise falls inside its limits, and differs from what 9.81 would give by most of a metre.
