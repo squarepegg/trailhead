@@ -26,6 +26,8 @@ export interface View {
   hud: boolean;
   /** A translucent comparison bike drawn behind the player (the sandbox's coasting ghost). */
   ghost: Bike | null;
+  /** Screen roll (rad, clockwise) of the world about the camera focus, so a descent reads steep; the sky and HUD stay level. */
+  roll: number;
 }
 
 const sx = (v: View, x: number) => (x - v.camX) * v.scale + v.W * FEEL.anchorX;
@@ -46,19 +48,30 @@ export function draw(v: View): void {
   const right = v.camX + (v.W * (1 - FEEL.anchorX) + 40) / v.scale + 2;
   drawBackground(v, left, right);
 
+  // Tilt the world (not the sky) about the camera focus; a rolled view needs ground past the screen's corners.
+  const ax = W * FEEL.anchorX;
+  const ay = H * FEEL.anchorY;
+  ctx.translate(ax, ay);
+  ctx.rotate(v.roll);
+  ctx.translate(-ax, -ay);
+  const reach = Math.abs(Math.sin(v.roll)) * (W + H);
+  const wl = left - reach / v.scale;
+  const wr = right + reach / v.scale;
+  drawPines(v, wl, wr);
+
   // Ground, one strip per stretch so each repo has its own colour.
   const strips = [{ x0: g.xs[0]!, x1: run.course.stretches[0]?.x0 ?? g.length, hue: -1 }, ...run.course.stretches.map((s) => ({ x0: s.x0, x1: s.x1, hue: s.view.hue }))];
   for (const s of strips) {
-    const a = Math.max(s.x0, left);
-    const b = Math.min(s.x1, right);
+    const a = Math.max(s.x0, wl);
+    const b = Math.min(s.x1, wr);
     if (b <= a) continue;
     ctx.beginPath();
-    ctx.moveTo(sx(v, a), H + 40);
+    ctx.moveTo(sx(v, a), H + 40 + reach);
     let i = g.seg(a);
     ctx.lineTo(sx(v, a), sy(v, g.height(a)));
     for (i++; i < g.xs.length && g.xs[i]! < b; i++) ctx.lineTo(sx(v, g.xs[i]!), sy(v, g.ys[i]!));
     ctx.lineTo(sx(v, b), sy(v, g.height(b)));
-    ctx.lineTo(sx(v, b), H + 40);
+    ctx.lineTo(sx(v, b), H + 40 + reach);
     ctx.closePath();
     ctx.fillStyle = s.hue < 0 ? '#7d6a52' : `hsl(${s.hue} 22% 34%)`;
     ctx.fill();
@@ -67,8 +80,8 @@ export function draw(v: View): void {
     ctx.stroke();
   }
 
-  drawFeatures(v, left, right);
-  for (const r of run.rivals) if (r.x > left && r.x < right) drawGhost(v, r.x, r.hue, r.name);
+  drawFeatures(v, wl, wr);
+  for (const r of run.rivals) if (r.x > wl && r.x < wr) drawGhost(v, r.x, r.hue, r.name);
   drawParticles(v);
   if (v.ghost) {
     ctx.globalAlpha = 0.45;
@@ -116,7 +129,7 @@ const rand = (n: number): number => {
   return x - Math.floor(x);
 };
 
-/** Distant ridges and pines. Decoration only. */
+/** Distant ridges. Decoration only, and left level when the world rolls. */
 function drawBackground(v: View, left: number, right: number): void {
   const { ctx, W, H } = v;
   for (const [i, color, amp, par] of [[0, '#b9c9d3', 0.22, 0.08], [1, '#98adb8', 0.16, 0.16]] as const) {
@@ -132,7 +145,12 @@ function drawBackground(v: View, left: number, right: number): void {
     ctx.closePath();
     ctx.fill();
   }
-  // Pines just behind the trail, on a 6 m grid with jitter.
+}
+
+/** Pines just behind the trail, drawn in the rolled world so they stand on the ground they grow from. */
+function drawPines(v: View, left: number, right: number): void {
+  const { ctx } = v;
+  // On a 6 m grid with jitter.
   const g = v.run.course.ground;
   const k = v.scale;
   for (let gx = Math.floor(left / 6); gx * 6 < right; gx++) {
@@ -419,7 +437,9 @@ function drawSpeedLines(v: View): void {
   const s = lineStrength(b.speed);
   if (s <= 0) return;
   const { ctx, W, H } = v;
-  const dir = { x: b.vx / b.speed, y: -b.vy / b.speed };
+  // Screen direction of travel, turned with the world's roll.
+  const d0 = { x: b.vx / b.speed, y: -b.vy / b.speed };
+  const dir = { x: d0.x * Math.cos(v.roll) - d0.y * Math.sin(v.roll), y: d0.x * Math.sin(v.roll) + d0.y * Math.cos(v.roll) };
   const len = (60 + 5 * b.speed) * s;
   ctx.lineCap = 'round';
   ctx.lineWidth = 2;

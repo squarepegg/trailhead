@@ -111,6 +111,43 @@ describe('every chunk is fair to a rider who does nothing, on every section grad
     }
   });
 
+  it('a zero or negative ROLL grade or stretch from ?tune leaves rollers at their 12% size', () => {
+    const saved = { ...C.ROLL };
+    try {
+      for (const [grade, stretch] of [[0, 1], [-0.1, 1], [0.12, 0], [0.12, -1]] as const) {
+        Object.assign(C.ROLL, { grade, stretch });
+        for (const slope of [0, -0.12, -0.23]) expect(C.rollStretch(slope)).toBe(1);
+      }
+    } finally {
+      Object.assign(C.ROLL, saved);
+    }
+  });
+
+  it('rollers on a steep run throw a rider who does nothing no more than rollers on a 12% run', () => {
+    // A rider who does nothing (the game pedals for them, so this one pedals) was in the air for half of every 14 m roller on a 23%
+    // run (4 s of every 10): the bike floated from crest to crest. Stretched for the grade, the rollers leave them in the air about as much as at 12%.
+    const airShare = (grade: number) => {
+      const p = new PathBuilder(-grade);
+      p.line(30, -30 * grade);
+      C.rollers(p, 6);
+      const end = p.x;
+      p.line(p.x + 60, p.y - 60 * grade);
+      const b = new Bike(new Ground(p.xs, p.ys, p.pits, p.decks, p.rocks), { ...TUNING }, 2, 10);
+      let air = 0;
+      let ticks = 0;
+      while (b.x < 30) b.step({ ...NO_INPUT, pedal: true });
+      while (b.x < end && !b.crashed) {
+        b.step({ ...NO_INPUT, pedal: true });
+        ticks++;
+        if (!b.grounded) air++;
+      }
+      expect(b.crashed).toBe(false);
+      return air / ticks;
+    };
+    const base = airShare(0.12);
+    for (const g of [0.15, 0.18, 0.2, 0.23, 0.25]) expect(airShare(g), `${g}`).toBeLessThan(base + 0.05);
+  });
+
   it('hopping logs on a timed pump keeps far more speed than rolling them', () => {
     const { ground, feature } = build((p) => C.logs(p));
     const crests: number[] = [];
