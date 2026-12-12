@@ -4,6 +4,7 @@ import { buildCourse, FLOW_REPS, GRADE, gradeAt, kickersFor, MAP, pitchFor, roll
 import { paceFor } from './rivals.ts';
 import { Run } from './run.ts';
 import { NO_INPUT } from './bike.ts';
+import { rollStretch } from './chunks.ts';
 
 const now = 1_800_000_000_000;
 const view = (name: string, ageDays: number, idleDays: number, heat: number, events = 5): ProjectView => ({
@@ -117,8 +118,9 @@ describe('a stretch is more than rolling dirt', () => {
       expect(s.grade).toBe(s.dormant ? GRADE.dormant : GRADE[s.style]);
       expect(s.grade).toBeGreaterThan(0.12);
       expect(s.grade).toBeGreaterThanOrEqual(GRADE.dormant);
-      // Every stretch ends with a 12 m roller whose two troughs sit on the run's baseline, so they are one grade apart.
-      expect((c.ground.height(s.x1) - c.ground.height(s.x1 - 12)) / 12).toBeCloseTo(-s.grade, 6);
+      // Every stretch ends with a 12 m roller (stretched for the grade) whose two troughs sit on the run's baseline, so they are one grade apart.
+      const last = 12 * rollStretch(-s.grade);
+      expect((c.ground.height(s.x1) - c.ground.height(s.x1 - last)) / last).toBeCloseTo(-s.grade, 6);
       for (const k of s.sections) expect(gradeAt(c, (k.x0 + k.x1) / 2)).toBe(k.grade);
       // The drop-in is steeper than the run it opens.
       expect(s.pitch).toBeGreaterThan(s.grade);
@@ -257,7 +259,7 @@ describe('a run is a sequence of named sections', () => {
         const k = s.sections.find((x) => x.kind === 'pump') ?? s.sections[s.sections.length - 1]!;
         const first = c.features.find((f) => f.x0 >= k.x0 && f.x0 < k.x1)!;
         expect(first.kind, `${s.view.name} ${s.style} ${k.kind}`).toBe('rollers');
-        expect(first.x1 - first.x0).toBeCloseTo(14 * s.rolls, 6);
+        expect(first.x1 - first.x0).toBeCloseTo(14 * s.rolls * rollStretch(-k.grade), 6);
       }
     }
   });
