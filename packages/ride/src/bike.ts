@@ -296,7 +296,8 @@ export class Bike {
     b.#wasHeld = this.#wasHeld;
     b.#strokeLeft = this.#strokeLeft;
     b.#strokeAmp = this.#strokeAmp;
-    b.#pending = this.#pending;
+    // Its own copy: a pending landing is still marked (cased, points) before it counts.
+    b.#pending = this.#pending && { at: this.#pending.at, landing: { ...this.#pending.landing } };
     b.#wasAir = this.#wasAir;
     b.#approach = this.#approach;
     b.#offWall = this.#offWall;

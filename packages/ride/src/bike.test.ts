@@ -287,4 +287,22 @@ describe('casing', () => {
     const clear = land(20, 22);
     expect(clear.b.last?.cased).toBeUndefined();
   });
+
+  it('a fork has its own landing still waiting to count: casing it does not touch the bike it was forked from', () => {
+    const rise = (cases: { x0: number; x1: number }[]) => new Ground([0, 400], [0, 160], [], [], [], cases);
+    const b = new Bike(rise([]), { ...TUNING, landingAssist: 0 }, 10.25, 0);
+    b.y += 2.5;
+    b.angle = 0;
+    while (!b.frontOn) b.step(NO_INPUT);
+    // The front wheel is down and the landing waits; only the fork's ground has a deck under the rear wheel.
+    const c = b.fork(rise([{ x0: 9.2, x1: 10.0 }]));
+    const n = b.landings;
+    for (let i = 0; i < 120 && (b.landings === n || c.landings === n); i++) {
+      b.step(NO_INPUT);
+      c.step(NO_INPUT);
+    }
+    expect(c.last?.cased).toBe(true);
+    expect(b.last?.cased).toBeUndefined();
+    expect(b.last).not.toBe(c.last);
+  });
 });
