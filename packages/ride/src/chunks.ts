@@ -26,7 +26,11 @@ export function regrade(p: PathBuilder, from: number, len = 10): void {
 export const ROLL = { grade: 0.12, stretch: 1, lift: 0.5 };
 
 /** How much longer a roller is on a run of `slope` than at `ROLL.grade`: coasting speed goes as the square root of the grade. */
-export const rollStretch = (slope: number): number => 1 + ROLL.stretch * (Math.sqrt(Math.max(1, -slope / ROLL.grade)) - 1);
+export const rollStretch = (slope: number): number => {
+  // A zero or negative grade or stretch (reachable from ?tune) leaves rollers at their 12% size.
+  if (!(ROLL.grade > 0) || !(ROLL.stretch > 0)) return 1;
+  return 1 + ROLL.stretch * (Math.sqrt(Math.max(1, -slope / ROLL.grade)) - 1);
+};
 
 /** Rolling bumps: `rolls` crest-and-trough pairs on an average downhill `slope` (default the course baseline). Rollers (not whoops or swells) stretch on steep ground (`rollStretch`). */
 export function rollers(p: PathBuilder, rolls: number, roll = 14, amp = 0.9, kind: 'rollers' | 'whoops' | 'swell' = 'rollers', slope = p.slope): void {

@@ -111,6 +111,18 @@ describe('every chunk is fair to a rider who does nothing, on every section grad
     }
   });
 
+  it('a zero or negative ROLL grade or stretch from ?tune leaves rollers at their 12% size', () => {
+    const saved = { ...C.ROLL };
+    try {
+      for (const [grade, stretch] of [[0, 1], [-0.1, 1], [0.12, 0], [0.12, -1]] as const) {
+        Object.assign(C.ROLL, { grade, stretch });
+        for (const slope of [0, -0.12, -0.23]) expect(C.rollStretch(slope)).toBe(1);
+      }
+    } finally {
+      Object.assign(C.ROLL, saved);
+    }
+  });
+
   it('rollers on a steep run throw a rider who does nothing no more than rollers on a 12% run', () => {
     // A rider who does nothing (the game pedals for them, so this one pedals) was in the air for half of every 14 m roller on a 23%
     // run (4 s of every 10): the bike floated from crest to crest. Stretched for the grade, the rollers leave them in the air about as much as at 12%.

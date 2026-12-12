@@ -57,6 +57,7 @@ export function draw(v: View): void {
   const reach = Math.abs(Math.sin(v.roll)) * (W + H);
   const wl = left - reach / v.scale;
   const wr = right + reach / v.scale;
+  drawPines(v, wl, wr);
 
   // Ground, one strip per stretch so each repo has its own colour.
   const strips = [{ x0: g.xs[0]!, x1: run.course.stretches[0]?.x0 ?? g.length, hue: -1 }, ...run.course.stretches.map((s) => ({ x0: s.x0, x1: s.x1, hue: s.view.hue }))];
@@ -128,7 +129,7 @@ const rand = (n: number): number => {
   return x - Math.floor(x);
 };
 
-/** Distant ridges and pines. Decoration only. */
+/** Distant ridges. Decoration only, and left level when the world rolls. */
 function drawBackground(v: View, left: number, right: number): void {
   const { ctx, W, H } = v;
   for (const [i, color, amp, par] of [[0, '#b9c9d3', 0.22, 0.08], [1, '#98adb8', 0.16, 0.16]] as const) {
@@ -144,7 +145,12 @@ function drawBackground(v: View, left: number, right: number): void {
     ctx.closePath();
     ctx.fill();
   }
-  // Pines just behind the trail, on a 6 m grid with jitter.
+}
+
+/** Pines just behind the trail, drawn in the rolled world so they stand on the ground they grow from. */
+function drawPines(v: View, left: number, right: number): void {
+  const { ctx } = v;
+  // On a 6 m grid with jitter.
   const g = v.run.course.ground;
   const k = v.scale;
   for (let gx = Math.floor(left / 6); gx * 6 < right; gx++) {

@@ -259,6 +259,17 @@ export function rollFor(cam: THREE.PerspectiveCamera, a: THREE.Vector3, b: THREE
   return Math.max(-0.6, Math.min(0.6, want - shown));
 }
 
+/**
+ * The two points `rollFor` reads, 3 m either side of `x` along the route, on the trail line under the bike.
+ * Anchored on the ground, not the rider, so the roll keeps reading the trail's grade while the bike is in the air.
+ */
+export function rollAnchors(plan: { at(x: number): Pick<Pose, 'x' | 'z'> }, ground: { line(x: number): number }, x: number): [THREE.Vector3, THREE.Vector3] {
+  const y = ground.line(x);
+  const p0 = plan.at(x - 3);
+  const p1 = plan.at(x + 3);
+  return [V(p0.x, y, p0.z), V(p1.x, y, p1.z)];
+}
+
 /** The 3D world of one course plus the follow camera. Call `load` for a course, then `render` every frame. */
 export class Scene3D {
   readonly canvas: HTMLCanvasElement;
@@ -431,9 +442,8 @@ export class Scene3D {
     cam.fov = R3.fov + Math.min(R3.fovMax, b.speed * R3.fovPerSpeed);
     cam.updateProjectionMatrix();
     // Roll so the run's grade reads (see `rollFor`).
-    const p0 = plan.at(b.x - 3);
-    const p1 = plan.at(b.x + 3);
-    const target = rollFor(cam, V(p0.x, b.y, p0.z), V(p1.x, b.y, p1.z), gradeAt(run.course, b.x));
+    const [a0, a1] = rollAnchors(plan, g, b.x);
+    const target = rollFor(cam, a0, a1, gradeAt(run.course, b.x));
     if (target !== null) this.#roll += (target - this.#roll) * Math.min(1, dt * FEEL.tiltRate);
     cam.rotateZ(this.#roll);
 

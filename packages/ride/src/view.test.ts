@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
 import { Camera, tiltFor } from './camera.ts';
 import { FEEL } from './feel.ts';
-import { R3, rollFor } from './render3d.ts';
+import { R3, rollAnchors, rollFor } from './render3d.ts';
 
 const deg = (r: number) => (r * 180) / Math.PI;
 
@@ -59,6 +59,23 @@ describe('the 3D chase camera', () => {
         expect(shown(cam, g)).toBeCloseTo(deg((1 + FEEL.tilt) * Math.atan(g)), 0);
       }
     }
+  });
+
+  it('reads the trail under the bike, so a jump does not flatten the roll', () => {
+    const g = 0.18;
+    const plan = { at: (x: number) => ({ x, z: 0 }) };
+    const ground = { line: (x: number) => -g * x };
+    const want = deg((1 + FEEL.tilt) * Math.atan(g));
+    // Anchored 3 m up at the rider (as before) the same camera reads a much flatter roll.
+    const atRider = rig(g, 15);
+    atRider.rotateZ(rollFor(atRider, new THREE.Vector3(-3, 3, 0), new THREE.Vector3(3, 3, 0), g)!);
+    expect(shown(atRider, g)).toBeLessThan(want - 5);
+    const cam = rig(g, 15);
+    const [a, b] = rollAnchors(plan, ground, 0);
+    expect(a.y).toBeCloseTo(0, 9);
+    expect(b.y).toBeCloseTo(0, 9);
+    cam.rotateZ(rollFor(cam, a, b, g)!);
+    expect(shown(cam, g)).toBeCloseTo(want, 0);
   });
 
   it('has nothing to read where the route runs straight into the screen', () => {
