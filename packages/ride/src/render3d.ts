@@ -292,6 +292,8 @@ export class Scene3D {
   #ly = 0;
   /** Camera roll about its view axis (rad), eased: see `FEEL.tilt`. */
   #roll = 0;
+  /** Set on a new run: the first frame takes the roll at once instead of easing from the last run's. */
+  #snapRoll = true;
   #lean = 0;
   #time = 0;
   /** Chase offsets in metres, `?cam=back,side,up` overrides them. */
@@ -409,6 +411,8 @@ export class Scene3D {
       this.#cy = Math.max(b.y, g.height(b.x));
       this.#ly = g.line(b.x + 8) + 1;
       this.#lean = 0;
+      this.#roll = 0;
+      this.#snapRoll = true;
     }
 
     // Lean into the turn the way a rider would: the angle where gravity and the turn's acceleration balance.
@@ -444,7 +448,8 @@ export class Scene3D {
     // Roll so the run's grade reads (see `rollFor`).
     const [a0, a1] = rollAnchors(plan, g, b.x);
     const target = rollFor(cam, a0, a1, gradeAt(run.course, b.x));
-    if (target !== null) this.#roll += (target - this.#roll) * Math.min(1, dt * FEEL.tiltRate);
+    if (target !== null) this.#roll += (target - this.#roll) * (this.#snapRoll ? 1 : Math.min(1, dt * FEEL.tiltRate));
+    this.#snapRoll = false;
     cam.rotateZ(this.#roll);
 
     this.#sun.position.set(here.x - 28, b.y + 55, here.z + 18);
