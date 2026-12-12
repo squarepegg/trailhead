@@ -79,10 +79,24 @@ describe('bike', () => {
   };
 
   it('holding pump then letting go pops the bike off flat ground, higher for a longer hold', () => {
+
     expect(hopRise(0)).toBeLessThan(0.05);
-    expect(hopRise(0.05)).toBeGreaterThan(0.15);
+    expect(hopRise(0.05)).toBeLessThan(0.05);
+    expect(hopRise(0.1)).toBeGreaterThan(0.15);
     expect(hopRise(0.2)).toBeGreaterThan(hopRise(0.05) + 0.1);
     expect(hopRise(0.2)).toBeLessThan(1.2);
+  });
+
+  it('loading the pump on flat ground sinks onto the bike and never lifts the wheels off', () => {
+    // The legs used to pull the wheels up at full rate from the first tick, faster than the body could fall, so every press of
+    // the pump floated the bike for about 0.18 s.
+    const b = new Bike(flat, undefined, 2, 8);
+    run(b, NO_INPUT, 1);
+    for (let i = 0; i < 0.5 / STEP; i++) {
+      b.step({ ...NO_INPUT, pump: true });
+      expect(b.grounded).toBe(true);
+    }
+    expect(b.ext).toBeCloseTo(-TUNING.pumpDepth, 6);
   });
 
   it('pumping in the air changes nothing about the flight', () => {

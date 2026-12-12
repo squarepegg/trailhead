@@ -17,11 +17,24 @@ export function regrade(p: PathBuilder, from: number, len = 10): void {
   p.blendTo(len, p.slope, from);
 }
 
-/** Rolling bumps: `rolls` crest-and-trough pairs on an average downhill `slope` (default the course baseline). */
+/**
+ * Rollers on a steep run. They are drawn for `grade` (12%). On steeper ground a rider coasts faster, and a crest of the same shape
+ * throws them: at 23% a coasting rider was in the air for half of every 14 m roller. So a roller on steeper ground is `rollStretch`
+ * times longer (`stretch` 1: by the ratio of coasting speeds) and that times `lift` taller (so pumping it is still worth about as
+ * much), which leaves a coasting rider in the air about as much as on a 12% run. Mutable for `?tune` (R rebuilds the course).
+ */
+export const ROLL = { grade: 0.12, stretch: 1, lift: 0.5 };
+
+/** How much longer a roller is on a run of `slope` than at `ROLL.grade`: coasting speed goes as the square root of the grade. */
+export const rollStretch = (slope: number): number => 1 + ROLL.stretch * (Math.sqrt(Math.max(1, -slope / ROLL.grade)) - 1);
+
+/** Rolling bumps: `rolls` crest-and-trough pairs on an average downhill `slope` (default the course baseline). Rollers (not whoops or swells) stretch on steep ground (`rollStretch`). */
 export function rollers(p: PathBuilder, rolls: number, roll = 14, amp = 0.9, kind: 'rollers' | 'whoops' | 'swell' = 'rollers', slope = p.slope): void {
   const x0 = p.x;
   const y0 = p.y;
-  const a = roll / 2;
+  const k = kind === 'rollers' ? rollStretch(slope) : 1;
+  const a = (roll / 2) * k;
+  amp *= k ** ROLL.lift;
   const knots: [number, number, number][] = [[x0, y0, slope]];
   for (let i = 0; i < rolls; i++) {
     knots.push([x0 + (2 * i + 1) * a, y0 + slope * (2 * i + 1) * a + amp, slope], [x0 + (2 * i + 2) * a, y0 + slope * (2 * i + 2) * a, slope]);

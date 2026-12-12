@@ -2,7 +2,7 @@ import { Demo, fetchGithubProjects, buildViews, type ProjectView } from '@viz/co
 import { Sound } from './audio.ts';
 import { TUNING, type Controls } from './bike.ts';
 import { Camera } from './camera.ts';
-import { SHAPE } from './chunks.ts';
+import { ROLL, SHAPE } from './chunks.ts';
 import { WALL } from './ground.ts';
 import { buildCourse, GRADE, gradeAt, SECTION_GRADE, type Course } from './course.ts';
 import { FEEL } from './feel.ts';
@@ -45,7 +45,7 @@ const sound = new Sound(localStorage.getItem(MUTE_KEY) === '1');
 const toasts: View['toasts'] = [];
 const view: View = { ctx, W: 0, H: 0, run: null as unknown as Run, best, status, toasts, phase, camX: 0, camY: 0, scale: 30, shakeX: 0, shakeY: 0, time: 0, fx: null as unknown as Fx, hud: true, ghost: null, roll: 0 };
 
-if (params.has('tune')) mountTune({ TUNING, FEEL, 'GRADE (run)': GRADE, 'SECTION_GRADE (offset on the run)': SECTION_GRADE, 'SHAPE (step-ups, step-downs, rock rolls, walls, manual pads, forks; rebuild)': SHAPE, 'WALL (stick)': WALL, 'MOVES (points)': MOVES }, { 'rebuild course (R)': () => start(true) });
+if (params.has('tune')) mountTune({ TUNING, FEEL, 'GRADE (run)': GRADE, 'SECTION_GRADE (offset on the run)': SECTION_GRADE, 'SHAPE (step-ups, step-downs, rock rolls, walls, manual pads, forks; rebuild)': SHAPE, 'ROLL (rollers on steep runs; rebuild)': ROLL, 'WALL (stick)': WALL, 'MOVES (points)': MOVES }, { 'rebuild course (R)': () => start(true) });
 
 /** The same run in the 2.5D renderer: `?view=3d`, or V in the game. three.js loads on first use so the 2D page stays light. */
 let want3d = false;

@@ -185,6 +185,8 @@ export class Bike {
   impactSeq = 0;
   #extVel = 0;
   #pushTo: number | null = null;
+  /** How fast the rider is sinking onto the bike while loading (m/s). */
+  #loadVel = 0;
   #wasHeld = false;
   #strokeLeft = 0;
   #strokeAmp = 0;
@@ -289,6 +291,7 @@ export class Bike {
     this.ext = 0;
     this.#extVel = 0;
     this.#pushTo = null;
+    this.#loadVel = 0;
     this.#wasHeld = false;
     this.#strokeLeft = 0;
     this.jumpTricks.reset();
@@ -330,8 +333,12 @@ export class Bike {
     const before = this.ext;
     if (held) {
       this.#pushTo = null;
-      this.ext = Math.max(-t.pumpDepth, this.ext - t.pumpIn * STEP);
+      // Loading lets the body sink onto the bike: on the ground it can only drop as fast as gravity takes it, so the legs never yank
+      // the wheels up off the dirt (they used to, at `pumpIn` from the first tick, and the bike floated over every crest it was loaded on).
+      this.#loadVel = this.grounded ? Math.min(t.pumpIn, this.#loadVel + t.gravity * STEP) : t.pumpIn;
+      this.ext = Math.max(-t.pumpDepth, this.ext - this.#loadVel * STEP);
     } else {
+      this.#loadVel = 0;
       if (this.#wasHeld && this.ext < -0.01) this.#pushTo = (t.pumpReach * -this.ext) / t.pumpDepth;
       if (this.#pushTo !== null) {
         this.ext = Math.min(this.#pushTo, this.ext + t.pumpOut * STEP);

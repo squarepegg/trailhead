@@ -111,6 +111,31 @@ describe('every chunk is fair to a rider who does nothing, on every section grad
     }
   });
 
+  it('rollers on a steep run throw a coasting rider no more than rollers on a 12% run', () => {
+    // The same 14 m rollers on a 23% run had a coasting rider in the air for half of every roller (4 s of every 10): the bike floated
+    // from crest to crest. Stretched for the grade, they leave the rider in the air about as much as at 12%.
+    const airShare = (grade: number) => {
+      const p = new PathBuilder(-grade);
+      p.line(30, -30 * grade);
+      C.rollers(p, 6);
+      const end = p.x;
+      p.line(p.x + 60, p.y - 60 * grade);
+      const b = new Bike(new Ground(p.xs, p.ys, p.pits, p.decks, p.rocks), { ...TUNING }, 2, 10);
+      let air = 0;
+      let ticks = 0;
+      while (b.x < 30) b.step({ ...NO_INPUT, pedal: true });
+      while (b.x < end && !b.crashed) {
+        b.step({ ...NO_INPUT, pedal: true });
+        ticks++;
+        if (!b.grounded) air++;
+      }
+      expect(b.crashed).toBe(false);
+      return air / ticks;
+    };
+    const base = airShare(0.12);
+    for (const g of [0.15, 0.18, 0.2, 0.23, 0.25]) expect(airShare(g), `${g}`).toBeLessThan(base + 0.05);
+  });
+
   it('hopping logs on a timed pump keeps far more speed than rolling them', () => {
     const { ground, feature } = build((p) => C.logs(p));
     const crests: number[] = [];
