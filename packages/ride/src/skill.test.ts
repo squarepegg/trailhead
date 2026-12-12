@@ -37,12 +37,12 @@ describe('what skill is worth on a whole course', () => {
 
   it('pumping the terrain adds score on top, and popping lips and hopping logs adds more', () => {
     expect(finished(pump)).toBe(true);
-    // The A-Line tables give every rider more landing points, so pumping's gain (about 2.8k on the demo course, as it was before
-    // the sections) is a smaller share of the whole than the 1.15x it used to be.
-    expect(pump.score).toBeGreaterThan(steady.score * 1.1);
+    // The A-Line runs are jumps, berms and faces, with rollers only in their finish, and their landings give every rider points, so
+    // pumping's gain (about 0.9k on the demo course, with the push of a 0.5 m hop) is a small share of the whole.
+    expect(pump.score).toBeGreaterThan(steady.score * 1.02);
     expect(finished(expert)).toBe(true);
     expect(expert.crashes).toBe(0);
-    expect(expert.score).toBeGreaterThan(pump.score * 1.2);
+    expect(expert.score).toBeGreaterThan(pump.score * 1.1);
   });
 
   it('adding air tricks on top scores clearly more again and still finishes without a crash', () => {
@@ -89,7 +89,9 @@ describe('every style of run, at its own grade, is rideable with skill', () => {
       const steady = go(c, expertBot({ pumpTerrain: false, pop: false }));
       const expert = go(c, expertBot());
       expect([finishedClean(steady), finishedClean(expert)]).toEqual([true, true]);
-      expect(expert.score).toBeGreaterThan(steady.score * 1.5);
+      // A pop is a real hop now (about 0.5 m off flat ground, not 0.9), so the air it adds, and its points, are smaller than they
+      // were: the expert scores about 1.2x to 1.45x by style. Scoring air by its time and height is the next stage's work.
+      expect(expert.score).toBeGreaterThan(steady.score * 1.15);
     });
   }
 });

@@ -1,4 +1,5 @@
 import { DAY_MS, hash32, type ProjectView } from '@viz/core';
+import { aLineRun, aLineSets, LINE } from './aline.ts';
 import * as C from './chunks.ts';
 import { Ground, PathBuilder, type Feature } from './ground.ts';
 import { Plan } from './plan.ts';
@@ -91,12 +92,15 @@ export const SECTION_GRADE: Record<Exclude<SectionKind, 'drop-in'>, number> = {
   finish: 0,
 };
 
-/** Berm and table pairs in a flow section: the long A-Line style section of a flow run, a short one elsewhere. */
-export const FLOW_REPS = { aLine: 3, short: 1 } as const;
+/** Berm and table pairs in a flow section of a send or woods run (a flow run's flow section is its A-Line, `aline.ts`). */
+export const FLOW_REPS = { short: 1 } as const;
 
-/** The middle of a run by style (between its drop-in and its finish line); the repo's hash rotates the order. Dormant runs are always pump then flow. */
-const MIX: Record<Style, Exclude<SectionKind, 'drop-in' | 'finish'>[]> = {
-  flow: ['flow', 'pump'],
+/**
+ * The middle of a run by style (between its drop-in and its finish line); the repo's hash rotates the order. Dormant runs are always
+ * pump then flow. A flow run is an A-Line (`aline.ts`): its middle is one long flow section of jump sets.
+ */
+export const MIX: Record<Style, Exclude<SectionKind, 'drop-in' | 'finish'>[]> = {
+  flow: ['flow'],
   tech: ['tech', 'pump'],
   send: ['send', 'flow'],
   woods: ['tech', 'flow'],
@@ -107,12 +111,12 @@ export type Extra = 'berm' | 'skinny' | 'logs' | 'whoops' | 'bigdrop' | 'bridge'
 /**
  * The pool: every extra (an `Extra`) a style's run places, and no other; its sections decide where. Kickers, gaps and rollers are not
  * extras: the jump line (events) and the age rollers go on every run whatever its style. A dormant run places only berms from the pool.
- * `table` on the list is also what puts tables in the flow section and the finish line; `stepup` puts a step-up in every second
- * table's place in a flow section (A-Line style: berm, table, berm, step-up); `wallride` puts a wall in a flow section without tables;
- * `manual` puts a manual pad in the pump section (bare rock on a tech run).
+ * `table` on the list is also what puts tables in the flow section and the finish line; `wallride` puts a wall in a flow section
+ * without tables; `manual` puts a manual pad in the pump section (bare rock on a tech run). A flow run's list is its A-Line's jumps
+ * (`aLineSets`): tables, step-downs, a rock roll, a skinny when fresh, and the berms between sets.
  */
 export const STYLES: Record<Style, Extra[]> = {
-  flow: ['berm', 'table', 'stepup', 'whoops', 'manual'],
+  flow: ['berm', 'table', 'stepdown', 'rockroll', 'skinny'],
   tech: ['logs', 'skinny', 'bridge', 'rockroll', 'fork', 'whoops', 'manual'],
   send: ['bigdrop', 'double', 'drop', 'stepdown', 'berm', 'table'],
   woods: ['logs', 'skinny', 'bridge', 'rockroll', 'fork', 'berm', 'wallride'],
@@ -220,6 +224,25 @@ export function buildCourse(views: readonly ProjectView[], now = Date.now()): Co
     const sections: Section[] = [];
     const dropIn = style === 'tech' && !dormant ? 'slab' : 'steep';
 
+    if (style === 'flow' && !dormant) {
+      // An A-Line run: a real downhill line (`aline.ts`), not chunks on a baseline. Its sections are the roll-in, the jump sets
+      // and the finish. The drop-in's and flow section's grades are what they actually drop; the finish is on the run's grade.
+      const run = aLineRun(p, aLineSets(kickers, hot, fresh), 12, -grade);
+      // The finish: the run-out, the age rollers, and a roller onto the baseline.
+      C.rollers(p, rolls);
+      C.rollers(p, 1, 12, 0.6);
+      const drop = (a: number, b: number) => (heightAt(p, a) - heightAt(p, b)) / (b - a);
+      for (const f of p.features) if (f.x0 >= x0 && (f.kind === 'berm' || run.jumps.includes(f.kind as never))) extras.push(f.kind as Extra);
+      sections.push(
+        { kind: 'drop-in', x0, x1: run.jumpsAt, grade: drop(x0, run.jumpsAt) },
+        { kind: 'flow', x0: run.jumpsAt, x1: run.runOutAt, grade: drop(run.jumpsAt, run.runOutAt) },
+        { kind: 'finish', x0: run.runOutAt, x1: p.x, grade },
+      );
+      stretches.push({ view: v, x0, x1: p.x, fresh, dormant, kickers: run.jumps.length, rolls, pitch: LINE.rollIn, grade, dropIn: 'steep', style, extras, sections, rating: fresh ? 'black' : 'blue' });
+      checkpoints.push(p.x);
+      continue;
+    }
+
     // Drop-in: starts on the previous run's grade and lands on this run's, so runs of different grades join smoothly.
     let from = p.slope;
     p.slope = -grade;
@@ -255,11 +278,11 @@ export function buildCourse(views: readonly ProjectView[], now = Date.now()): Co
       section(kind, () => {
         switch (kind) {
           case 'flow': {
-            // A-Line style: berm, table, berm, step-up... (a woods flow section: berm, wallride, berm; a dormant one: berm, roller, berm).
-            const reps = dormant ? 1 : style === 'flow' ? FLOW_REPS.aLine + (hot ? 1 : 0) : FLOW_REPS.short;
+            // Berm, table (a woods flow section: berm, wallride, berm; a dormant one: berm, roller, berm).
+            const reps = dormant ? 1 : FLOW_REPS.short;
             for (let i = 0; i < reps; i++) {
               put('berm');
-              if (has('table') && !dormant) put(i % 2 === 1 && has('stepup') ? 'stepup' : 'table');
+              if (has('table') && !dormant) put('table');
               else if (has('wallride') && !dormant) put('wallride');
               else C.rollers(p, 1, 12, 0.6);
             }
@@ -316,6 +339,14 @@ export function buildCourse(views: readonly ProjectView[], now = Date.now()): Co
   checkpoints.pop();
   const ground = new Ground(p.xs, p.ys, p.pits, p.decks, p.rocks);
   return { ground, stretches, features: p.features, plan: new Plan(ground.length, p.features, hash32(sorted.map((v) => v.path).join('|'))), checkpoints };
+}
+
+/** Height of the path built so far at x. */
+function heightAt(p: PathBuilder, x: number): number {
+  let i = 0;
+  while (i < p.xs.length - 2 && p.xs[i + 1]! < x) i++;
+  const t = Math.min(1, Math.max(0, (x - p.xs[i]!) / (p.xs[i + 1]! - p.xs[i]!)));
+  return p.ys[i]! + (p.ys[i + 1]! - p.ys[i]!) * t;
 }
 
 /** The trail sign: style, how it drops in, its sections in order, jumps, and fresh or dormant. */

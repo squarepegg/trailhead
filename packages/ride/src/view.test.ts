@@ -7,7 +7,8 @@ import { R3, rollAnchors, rollFor } from './render3d.ts';
 const deg = (r: number) => (r * 180) / Math.PI;
 
 describe('the 2D view tilts so a descent reads steep', () => {
-  it('rolls by tilt times the true angle of the grade, and not at all on the flat, uphill, or with tilt 0', () => {
+  it('rolls by tilt times the true angle of the grade, and not at all on the flat, uphill, or with tilt 0 (the default)', () => {
+    expect(FEEL.tilt).toBe(0);
     expect(tiltFor(0.18, { ...FEEL, tilt: 0.8 })).toBeCloseTo(0.8 * Math.atan(0.18));
     expect(tiltFor(0, FEEL)).toBe(0);
     expect(tiltFor(-0.1, FEEL)).toBe(0);
@@ -15,15 +16,17 @@ describe('the 2D view tilts so a descent reads steep', () => {
   });
 
   it('eases into the roll as the grade changes', () => {
+    // Tilt is off by default (the line itself is steep now) and on ?tune: ease with it on.
+    const T = { ...FEEL, tilt: 0.8 };
     const cam = new Camera();
     const f = { x: 0, y: 0, vx: 14, vy: -2, speed: 14 };
-    cam.snap(f, 0, 900, FEEL, 0.08);
-    expect(cam.roll).toBeCloseTo(tiltFor(0.08));
-    cam.follow(1 / 60, f, 0, 900, FEEL, 0.23);
-    expect(cam.roll).toBeGreaterThan(tiltFor(0.08));
-    expect(cam.roll).toBeLessThan(tiltFor(0.23));
-    for (let i = 0; i < 300; i++) cam.follow(1 / 60, f, 0, 900, FEEL, 0.23);
-    expect(cam.roll).toBeCloseTo(tiltFor(0.23), 4);
+    cam.snap(f, 0, 900, T, 0.08);
+    expect(cam.roll).toBeCloseTo(tiltFor(0.08, T));
+    cam.follow(1 / 60, f, 0, 900, T, 0.23);
+    expect(cam.roll).toBeGreaterThan(tiltFor(0.08, T));
+    expect(cam.roll).toBeLessThan(tiltFor(0.23, T));
+    for (let i = 0; i < 300; i++) cam.follow(1 / 60, f, 0, 900, T, 0.23);
+    expect(cam.roll).toBeCloseTo(tiltFor(0.23, T), 4);
   });
 });
 

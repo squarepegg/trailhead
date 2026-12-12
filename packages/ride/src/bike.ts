@@ -89,7 +89,7 @@ export const TUNING: Tuning = {
   pumpDepth: 0.2,
   pumpReach: 0.25,
   pumpIn: 1.5,
-  pumpOut: 3.5,
+  pumpOut: 2.4,
   bailImpact: 12.5,
   strokeTorque: 110,
   strokePower: 700,
@@ -273,6 +273,30 @@ export class Bike {
 
   get multiplier(): number {
     return 1 + Math.min(this.combo, 5);
+  }
+
+  /**
+   * The same rider in the same state on another ground (one that matches this one where the rider is): what a course builder uses to
+   * ride on from a point without riding the whole course again. Tricks in progress are not carried; call it with the rider grounded.
+   */
+  fork(ground: Ground): Bike {
+    const b = new Bike(ground, this.tuning, this.x, 0);
+    const pub = ['x', 'y', 'angle', 'vx', 'vy', 'w', 'spinRear', 'spinFront', 'rearOn', 'frontOn', 'crashed', 'crashCause', 'ext', 'time', 'airTime', 'airRot', 'last', 'landings', 'flips', 'clean', 'sketchy', 'combo', 'points', 'totalAir', 'impact', 'impactSeq'] as const;
+    for (const k of pub) (b as unknown as Record<string, unknown>)[k] = this[k];
+    b.#extVel = this.#extVel;
+    b.#pushTo = this.#pushTo;
+    b.#loadVel = this.#loadVel;
+    b.#wasHeld = this.#wasHeld;
+    b.#strokeLeft = this.#strokeLeft;
+    b.#strokeAmp = this.#strokeAmp;
+    b.#pending = this.#pending;
+    b.#wasAir = this.#wasAir;
+    b.#approach = this.#approach;
+    b.#offWall = this.#offWall;
+    b.#manualTime = this.#manualTime;
+    b.#inManual = this.#inManual;
+    b.#rearSurf = this.#rearSurf;
+    return b;
   }
 
   /** Teleport back onto the course at x, rolling, upright on the slope. Combo is lost. */

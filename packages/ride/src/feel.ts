@@ -16,9 +16,9 @@ export const FEEL = {
    * Camera roll on a descent, so the grade reads on screen: the view tilts until the trail looks (1 + tilt) times its true angle
    * (0 shows the true angle; 0.8 shows an 18% grade, 10 degrees, at 18). Set from the section grade, not the bumps, eased at tiltRate
    * per second. In 3D the roll also makes up for the chase camera's perspective, which on its own shows a gentle descent as level or
-   * climbing.
+   * climbing. Off by default: the A-Line runs are steep for real, so the view shows the true angle. Kept on ?tune to try.
    */
-  tilt: 0.8,
+  tilt: 0,
   tiltRate: 2,
   /** Where the camera focus sits on screen (fractions of width, height from the top). */
   anchorX: 0.42,

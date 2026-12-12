@@ -176,6 +176,8 @@ export interface Feature {
   x1: number;
   /** Take-off lip x for jumps. */
   lip?: number;
+  /** The speed (m/s) a jump was built for at its lip: the A-Line jumps are shaped from the flight off it at this speed. */
+  speed?: number;
   /**
    * Where the feature's natural move is judged (`moves.ts`): a step-up's top, a step-down's sweet spot, a rock roll's face, a wall, a
    * manual pad's top, a fork's high line (its deck).

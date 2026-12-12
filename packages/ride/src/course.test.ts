@@ -1,6 +1,7 @@
 import { DAY_MS, hash32, type ProjectView } from '@viz/core';
 import { describe, expect, it } from 'vitest';
-import { buildCourse, FLOW_REPS, GRADE, gradeAt, kickersFor, MAP, pitchFor, rollsFor, SECTION_GRADE, sectionAt, SEND, STYLES, TECH } from './course.ts';
+import { aLineSets } from './aline.ts';
+import { buildCourse, FLOW_REPS, GRADE, gradeAt, kickersFor, MAP, pitchFor, rollsFor, SECTION_GRADE, sectionAt, SEND, STYLES, TECH, type Section } from './course.ts';
 import { paceFor } from './rivals.ts';
 import { Run } from './run.ts';
 import { NO_INPUT } from './bike.ts';
@@ -109,7 +110,7 @@ describe('a stretch is more than rolling dirt', () => {
       expect(a.stretches[0]!.style).toBe(style);
     }
     const flow = buildCourse([view(named('flow'), 60, 1, 8)], now).stretches[0]!;
-    expect(flow.extras.every((e) => ['berm', 'table', 'stepup', 'whoops', 'manual', 'drop'].includes(e))).toBe(true);
+    expect(flow.extras.every((e) => STYLES.flow.includes(e))).toBe(true);
   });
 
   it('each run has its own baseline grade by style, steeper than the old fixed 12%, and a dormant run is the mellowest', () => {
@@ -153,16 +154,19 @@ describe('a run is a sequence of named sections', () => {
   });
 
   it('the style picks the mix of sections; the hash only picks their order', () => {
-    const mix: Record<string, string[]> = { flow: ['flow', 'pump'], tech: ['pump', 'tech'], send: ['flow', 'send'], woods: ['flow', 'tech'] };
+    const mix: Record<string, string[]> = { flow: ['flow'], tech: ['pump', 'tech'], send: ['flow', 'send'], woods: ['flow', 'tech'] };
     for (const s of all.stretches.filter((x) => !x.dormant)) {
       expect(s.sections.slice(1, -1).map((k) => k.kind).sort()).toEqual(mix[s.style]);
     }
   });
 
+  /** A flow run that is not dormant is an A-Line: a real line, not sections on offsets of a baseline. */
+  const aLine = (s: { style: string; dormant: boolean }) => s.style === 'flow' && !s.dormant;
+
   it('each section sits on the run grade plus its own offset: pump flatter, tech steeper, and the ground there follows it', () => {
     expect(SECTION_GRADE.pump).toBeLessThan(0);
     expect(SECTION_GRADE.tech).toBeGreaterThan(0);
-    for (const s of all.stretches) {
+    for (const s of all.stretches.filter((x) => !aLine(x))) {
       s.sections.slice(1).forEach((k, i) => {
         expect(k.grade).toBeCloseTo(s.grade + SECTION_GRADE[k.kind as keyof typeof SECTION_GRADE], 9);
         // The 10 m join arrives tangent to the section's baseline (a section on the same grade as the one before has no join).
@@ -171,20 +175,27 @@ describe('a run is a sequence of named sections', () => {
     }
   });
 
-  it('a flow run is the long A-Line style run: three or more berm and table (or step-up) pairs in one flow section, longer than any other run', () => {
-    const flow = all.stretches.find((s) => s.style === 'flow')!;
-    const sec = flow.sections.find((k) => k.kind === 'flow')!;
-    const inside = all.features.filter((f) => f.x0 >= sec.x0 && f.x1 <= sec.x1).map((f) => f.kind);
-    const tops = inside.filter((k) => k === 'table' || k === 'stepup').length;
-    expect(inside.filter((k) => k === 'berm').length).toBeGreaterThanOrEqual(FLOW_REPS.aLine);
-    // The repo is hot, so it earns one more pair; every second one is a step-up.
-    expect(tops).toBe(FLOW_REPS.aLine + 1);
-    expect(inside.filter((k) => k === 'stepup').length).toBe(Math.floor(tops / 2));
+  it('a flow run is an A-Line: a roll-in, then its jump sets in one flow section with berms between, then a finish on its grade', () => {
+    const flow = all.stretches.find(aLine)!;
+    expect(flow.sections.map((k) => k.kind)).toEqual(['drop-in', 'flow', 'finish']);
+    const [dropIn, sec, finish] = flow.sections as [Section, Section, Section];
+    const drop = (k: Section) => (all.ground.height(k.x0) - all.ground.height(k.x1)) / (k.x1 - k.x0);
+    // The drop-in and flow section grades are what the ground really drops; the finish is on the run's grade.
+    expect(dropIn.grade).toBeCloseTo(drop(dropIn), 9);
+    expect(sec.grade).toBeCloseTo(drop(sec), 9);
+    expect(finish.grade).toBe(flow.grade);
+    // The repo is hot (three sets) and fresh (a skinny in the second set).
+    const inside = all.features.filter((f) => f.x0 >= sec.x0 && f.x0 < sec.x1).map((f) => f.kind);
+    const sets = aLineSets(kickersFor(flow.view), true, true);
+    expect(sets).toHaveLength(3);
+    expect(sets[1]).toContain('skinny');
+    expect(inside).toEqual(sets.flatMap((set, i) => (i > 0 ? ['berm', ...set] : set)));
+    expect(flow.kickers).toBe(sets.flat().length);
     for (const s of all.stretches.filter((x) => x !== flow)) expect(flow.x1 - flow.x0).toBeGreaterThan(s.x1 - s.x0);
   });
 
   it('the jump line (events to kickers) goes in the send section when there is one, else in the finish line, and a fresh gap with it', () => {
-    for (const s of all.stretches) {
+    for (const s of all.stretches.filter((x) => !aLine(x))) {
       const line = s.sections.find((k) => k.kind === 'send') ?? s.sections[s.sections.length - 1]!;
       const inside = all.features.filter((f) => f.x0 >= line.x0 && f.x1 <= line.x1);
       expect(inside.filter((f) => f.kind === 'kicker').length).toBe(s.kickers);
@@ -221,10 +232,15 @@ describe('a run is a sequence of named sections', () => {
               expect(got, why).toEqual([]);
               break;
             case 'flow': {
-              const reps = s.dormant ? 1 : s.style === 'flow' ? FLOW_REPS.aLine + (hot ? 1 : 0) : FLOW_REPS.short;
+              if (aLine(s)) {
+                const fresh = (now - s.view.lastTouched) / DAY_MS <= MAP.freshDays;
+                expect(got, why).toEqual(aLineSets(kickersFor(s.view), hot, fresh).flatMap((set, i) => (i > 0 ? ['berm', ...set] : set)));
+                break;
+              }
+              const reps = s.dormant ? 1 : FLOW_REPS.short;
               const wall = STYLES[s.style].includes('wallride') && !s.dormant;
               const want = table
-                ? Array.from({ length: reps }, (_, i) => ['berm', i % 2 === 1 && STYLES[s.style].includes('stepup') ? 'stepup' : 'table']).flat()
+                ? Array.from({ length: reps }, () => ['berm', 'table']).flat()
                 : wall
                   ? [...Array.from({ length: reps }, () => ['berm', 'wallride']).flat(), 'berm']
                   : Array.from({ length: reps + 1 }, () => 'berm');
@@ -245,7 +261,7 @@ describe('a run is a sequence of named sections', () => {
               expect(got, why).toEqual(s.dormant ? [] : STYLES[s.style].includes('manual') ? ['manual', 'whoops'] : ['whoops']);
               break;
             case 'finish':
-              expect(got, why).toEqual(table ? ['table'] : []);
+              expect(got, why).toEqual(table && !aLine(s) ? ['table'] : []);
               break;
           }
         }
@@ -264,8 +280,8 @@ describe('a run is a sequence of named sections', () => {
     }
   });
 
-  it('the hash rotates the order of the middle sections: both orders turn up for every style', () => {
-    for (const style of STYLE_ORDER) {
+  it('the hash rotates the order of the middle sections: both orders turn up for every style with two', () => {
+    for (const style of STYLE_ORDER.filter((x) => x !== 'flow')) {
       const orders = new Set(many.flatMap((c) => c.stretches).filter((s) => s.style === style && !s.dormant).map((s) => s.sections.slice(1, -1).map((k) => k.kind).join(' ')));
       expect(orders.size, style).toBe(2);
     }

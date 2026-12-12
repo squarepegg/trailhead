@@ -87,6 +87,11 @@ describe('bike', () => {
     expect(hopRise(0.2)).toBeLessThan(1.2);
   });
 
+  it('a full hop off flat ground rises about half a metre, a real bunny hop', () => {
+    expect(hopRise(0.5)).toBeGreaterThan(0.45);
+    expect(hopRise(0.5)).toBeLessThan(0.62);
+  });
+
   it('loading the pump on flat ground sinks onto the bike and never lifts the wheels off', () => {
     // The legs used to pull the wheels up at full rate from the first tick, faster than the body could fall, so every press of
     // the pump floated the bike for about 0.18 s.
