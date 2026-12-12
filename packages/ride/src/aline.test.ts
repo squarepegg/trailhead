@@ -170,7 +170,9 @@ describe('LINE tuning from ?tune', () => {
         const run = aLineRun(p, aLineSets(1, false, true), 12, -0.18);
         expect(run.flights.length).toBe(run.jumps.length);
         for (const f of p.features.filter((k) => k.lip !== undefined && k.kind !== 'berm')) {
-          expect(f.lip! - f.x0).toBeLessThanOrEqual((2 * LINE.maxRise) / MIN_LIP + 20);
+          // A rock roll's feature starts above its face, so it also spans the face, the compression and a run-up of up to 80 m.
+          const before = f.kind === 'rockroll' ? 5 + LINE.rockLen + LINE.compress + 80 : 0;
+          expect(f.lip! - f.x0).toBeLessThanOrEqual((2 * LINE.maxRise) / MIN_LIP + 20 + before);
         }
       }
     } finally {

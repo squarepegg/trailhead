@@ -279,7 +279,8 @@ export class Bike {
 
   /**
    * The same rider in the same state on another ground (one that matches this one where the rider is): what a course builder uses to
-   * ride on from a point without riding the whole course again. Tricks in progress are not carried; call it with the rider grounded.
+   * ride on from a point without riding the whole course again. Tricks in progress are not carried; call it with the rider grounded,
+   * or on its first tick off a lip, before any trick starts (air time and rotation are carried).
    */
   fork(ground: Ground): Bike {
     const b = new Bike(ground, this.tuning, this.x, 0);

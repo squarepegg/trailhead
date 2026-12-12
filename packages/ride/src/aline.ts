@@ -243,7 +243,7 @@ export class LineBuilder {
     // excess (v^2 falls as exp(-2 airDrag x / mass)), so every lip is ridden at the speed it was built for and the line never runs away.
     const t = this.#ref.tuning;
     const most = L.lipSpeed * L.lipSpeed + 2 * g * L.maxRise * 0.85;
-    if (vb * vb > most && kind !== 'rockroll') {
+    if (vb * vb > most) {
       const run = Math.min(80, (t.mass / (2 * t.airDrag)) * Math.log((vb * vb) / most));
       p.line(p.x + run, p.y - 0.01 * run);
       vb = this.#speedHere(false);
