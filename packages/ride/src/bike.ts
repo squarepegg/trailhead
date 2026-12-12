@@ -89,7 +89,7 @@ export const TUNING: Tuning = {
   pumpDepth: 0.2,
   pumpReach: 0.25,
   pumpIn: 1.5,
-  pumpOut: 3.5,
+  pumpOut: 2.4,
   bailImpact: 12.5,
   strokeTorque: 110,
   strokePower: 700,
@@ -140,6 +140,8 @@ export interface Landing {
   trickPoints: number;
   /** Where the wheels touched down. */
   x: number;
+  /** Touched down on a table's deck, short of the knuckle: never clean, however square the bike was. */
+  cased?: boolean;
 }
 
 export const NO_INPUT: Controls = { pedal: false, brake: false, pump: false, lean: 0, stroke: 0, tricks: NO_TRICKS };
@@ -202,6 +204,10 @@ export class Bike {
   /** In a manual the rider pulled up (held back with the front off), until the front comes down or the rear leaves the ground. */
   #inManual = false;
   #rearSurf = 0;
+  /** Where a wheel first met the ground since the bike was last in the air, this step: what casing is judged on. */
+  #touch: number[] = [];
+  /** Which wheels (rear, front) have met the ground since the bike was last in the air. */
+  #down: [boolean, boolean] = [false, false];
 
   /** A wall holds you: you are at least `WALL.stickSpeed` and have not slid off this wall. */
   get holdingWall(): boolean {
@@ -273,6 +279,34 @@ export class Bike {
 
   get multiplier(): number {
     return 1 + Math.min(this.combo, 5);
+  }
+
+  /**
+   * The same rider in the same state on another ground (one that matches this one where the rider is): what a course builder uses to
+   * ride on from a point without riding the whole course again. Tricks in progress are not carried; call it with the rider grounded,
+   * or on its first tick off a lip, before any trick starts (air time and rotation are carried).
+   */
+  fork(ground: Ground): Bike {
+    const b = new Bike(ground, this.tuning, this.x, 0);
+    const pub = ['x', 'y', 'angle', 'vx', 'vy', 'w', 'spinRear', 'spinFront', 'rearOn', 'frontOn', 'crashed', 'crashCause', 'ext', 'time', 'airTime', 'airRot', 'last', 'landings', 'flips', 'clean', 'sketchy', 'combo', 'points', 'totalAir', 'impact', 'impactSeq'] as const;
+    for (const k of pub) (b as unknown as Record<string, unknown>)[k] = this[k];
+    b.#extVel = this.#extVel;
+    b.#pushTo = this.#pushTo;
+    b.#loadVel = this.#loadVel;
+    b.#wasHeld = this.#wasHeld;
+    b.#strokeLeft = this.#strokeLeft;
+    b.#strokeAmp = this.#strokeAmp;
+    // Its own copy: a pending landing is still marked (cased, points) before it counts.
+    b.#pending = this.#pending && { at: this.#pending.at, landing: { ...this.#pending.landing } };
+    b.#wasAir = this.#wasAir;
+    b.#approach = this.#approach;
+    b.#offWall = this.#offWall;
+    b.#manualTime = this.#manualTime;
+    b.#inManual = this.#inManual;
+    b.#rearSurf = this.#rearSurf;
+    b.#touch = [...this.#touch];
+    b.#down = [...this.#down];
+    return b;
   }
 
   /** Teleport back onto the course at x, rolling, upright on the slope. Combo is lost. */
@@ -404,6 +438,11 @@ export class Bike {
         torque += (cx - this.x) * Fy - (cy - this.y) * Fx;
         reaction = t.wheelRadius * ft;
         if (wh.rear) this.#rearSurf = Math.atan2(-nx, ny);
+        const w = wh.rear ? 0 : 1;
+        if (!this.#down[w]) {
+          this.#down[w] = true;
+          this.#touch.push(cx);
+        }
         if (wh.rear) rearOn = true;
         else frontOn = true;
       } else if (this.holdingWall) {
@@ -480,6 +519,9 @@ export class Bike {
     if (!this.grounded) {
       this.airTime += STEP;
       this.#wasAir = true;
+      // A wheel that only grazed something and left again in this step did not land: keep only the touches of the step that lands.
+      this.#touch = [];
+      this.#down = [false, false];
       this.#resolve();
       return;
     }
@@ -500,11 +542,22 @@ export class Bike {
       if (this.airTime >= t.minAir) {
         const misalign = Math.abs(wrap(this.angle - Math.atan(this.ground.slope(this.x))));
         const flips = Math.floor(Math.abs(this.airRot) / TAU + 0.2);
-        this.#pending = { at: this.time + 0.4, landing: { clean: misalign < t.cleanAngle && trick.botched !== 'tap', misalign, airTime: this.airTime, flips, points: 0, tricks: trick.names, trickPoints: trick.points, x: this.x } };
+        // Cased if any wheel that touched down came down on a deck.
+        const cased = this.#touch.some((x) => this.ground.casedAt(x));
+        this.#pending = { at: this.time + 0.4, landing: { clean: misalign < t.cleanAngle && trick.botched !== 'tap' && !cased, misalign, airTime: this.airTime, flips, points: 0, tricks: trick.names, trickPoints: trick.points, x: this.x, ...(cased ? { cased } : {}) } };
       }
       this.airTime = 0;
       this.airRot = 0;
-    } else this.#approach = 0;
+    } else {
+      this.#approach = 0;
+      // The second wheel of a landing still waiting to count comes down on a deck: that cases it too.
+      const l = this.#pending?.landing;
+      if (l && !l.cased && this.#touch.some((x) => this.ground.casedAt(x))) {
+        l.cased = true;
+        l.clean = false;
+      }
+    }
+    this.#touch = [];
     this.#resolve();
   }
 

@@ -36,15 +36,23 @@ export class Ground {
   readonly pits: readonly { x0: number; x1: number }[];
   readonly decks: readonly Deck[];
   readonly rocks: readonly { x0: number; x1: number }[];
+  /** A table's deck, from its lip to the knuckle: a landing whose wheels touch down here cased the jump (`Bike` grades it sketchy). */
+  readonly cases: readonly { x0: number; x1: number }[];
 
-  constructor(xs: number[], ys: number[], pits: { x0: number; x1: number }[] = [], decks: Deck[] = [], rocks: { x0: number; x1: number }[] = []) {
+  constructor(xs: number[], ys: number[], pits: { x0: number; x1: number }[] = [], decks: Deck[] = [], rocks: { x0: number; x1: number }[] = [], cases: { x0: number; x1: number }[] = []) {
     this.decks = decks;
     this.rocks = rocks;
+    this.cases = cases;
     if (xs.length < 2 || xs.length !== ys.length) throw new Error('ground needs matching points');
     for (let i = 1; i < xs.length; i++) if (!(xs[i]! > xs[i - 1]!)) throw new Error('ground x must ascend');
     this.xs = Float64Array.from(xs);
     this.ys = Float64Array.from(ys);
     this.pits = pits;
+  }
+
+  /** Whether x is on a table's deck, short of its knuckle. */
+  casedAt(x: number): boolean {
+    return this.cases.some((c) => x >= c.x0 && x < c.x1);
   }
 
   get length(): number {
@@ -176,6 +184,8 @@ export interface Feature {
   x1: number;
   /** Take-off lip x for jumps. */
   lip?: number;
+  /** The speed (m/s) a jump was built for at its lip: the A-Line jumps are shaped from the flight off it at this speed. */
+  speed?: number;
   /**
    * Where the feature's natural move is judged (`moves.ts`): a step-up's top, a step-down's sweet spot, a rock roll's face, a wall, a
    * manual pad's top, a fork's high line (its deck).
@@ -192,6 +202,8 @@ export class PathBuilder {
   readonly decks: Deck[] = [];
   /** Stretches of bare rock: less grip, a different sound and colour. */
   readonly rocks: { x0: number; x1: number }[] = [];
+  /** Table decks, lip to knuckle: landing on one is casing it (see `Ground.cases`). */
+  readonly cases: { x0: number; x1: number }[] = [];
   readonly features: Feature[] = [];
 
   constructor(baseSlope: number) {

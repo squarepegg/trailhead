@@ -87,6 +87,11 @@ describe('bike', () => {
     expect(hopRise(0.2)).toBeLessThan(1.2);
   });
 
+  it('a full hop off flat ground rises about half a metre, a real bunny hop', () => {
+    expect(hopRise(0.5)).toBeGreaterThan(0.45);
+    expect(hopRise(0.5)).toBeLessThan(0.62);
+  });
+
   it('loading the pump on flat ground sinks onto the bike and never lifts the wheels off', () => {
     // The legs used to pull the wheels up at full rate from the first tick, faster than the body could fall, so every press of
     // the pump floated the bike for about 0.18 s.
@@ -237,3 +242,67 @@ describe('rock', () => {
   });
 });
 
+
+describe('casing', () => {
+  /** Drop a level bike 2.5 m onto flat ground at x with no forward speed, with a deck marked cased over [x0, x1]. */
+  function drop(x: number, x0: number, x1: number) {
+    const g = new Ground([0, 400], [0, 0], [], [], [], [{ x0, x1 }]);
+    const b = new Bike(g, TUNING, x, 0);
+    b.y += 2.5;
+    const n = b.landings;
+    for (let i = 0; i < 240 && b.landings === n; i++) b.step(NO_INPUT);
+    return b;
+  }
+
+  it('judges where the wheels touched down: a front wheel on the deck cases it, even with the rear clear', () => {
+    // Front wheel at about 10.8, rear at about 9.7: only the front is on the deck.
+    const front = drop(10.25, 10.5, 11);
+    expect(front.last?.cased).toBe(true);
+    expect(front.last?.clean).toBe(false);
+    const clear = drop(10.25, 20, 22);
+    expect(clear.last?.cased).toBeUndefined();
+    expect(clear.last?.clean).toBe(true);
+  });
+
+  it('a landing whose rear wheel follows the front down onto the deck is cased', () => {
+    // A level bike dropped onto a 40% rise: the front wheel lands first, clear of the deck, and the rear some ticks later, on it.
+    const land = (x0: number, x1: number) => {
+      const g = new Ground([0, 400], [0, 160], [], [], [], [{ x0, x1 }]);
+      // No landing assist, so the bike stays level in the air instead of turning to match the rise.
+      const b = new Bike(g, { ...TUNING, landingAssist: 0 }, 10.25, 0);
+      b.y += 2.5;
+      b.angle = 0;
+      const n = b.landings;
+      let frontOnly = false;
+      for (let i = 0; i < 240 && b.landings === n; i++) {
+        b.step(NO_INPUT);
+        if (b.frontOn && !b.rearOn) frontOnly = true;
+      }
+      return { b, frontFirst: frontOnly };
+    };
+    const onDeck = land(9.2, 10.0);
+    expect(onDeck.frontFirst).toBe(true);
+    expect(onDeck.b.last?.cased).toBe(true);
+    expect(onDeck.b.last?.clean).toBe(false);
+    const clear = land(20, 22);
+    expect(clear.b.last?.cased).toBeUndefined();
+  });
+
+  it('a fork has its own landing still waiting to count: casing it does not touch the bike it was forked from', () => {
+    const rise = (cases: { x0: number; x1: number }[]) => new Ground([0, 400], [0, 160], [], [], [], cases);
+    const b = new Bike(rise([]), { ...TUNING, landingAssist: 0 }, 10.25, 0);
+    b.y += 2.5;
+    b.angle = 0;
+    while (!b.frontOn) b.step(NO_INPUT);
+    // The front wheel is down and the landing waits; only the fork's ground has a deck under the rear wheel.
+    const c = b.fork(rise([{ x0: 9.2, x1: 10.0 }]));
+    const n = b.landings;
+    for (let i = 0; i < 120 && (b.landings === n || c.landings === n); i++) {
+      b.step(NO_INPUT);
+      c.step(NO_INPUT);
+    }
+    expect(c.last?.cased).toBe(true);
+    expect(b.last?.cased).toBeUndefined();
+    expect(b.last).not.toBe(c.last);
+  });
+});

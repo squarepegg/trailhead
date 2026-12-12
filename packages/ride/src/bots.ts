@@ -18,11 +18,15 @@ export const EXPERT = {
   /** Brake when faster than this and a lip is within `brakeRange` metres. */
   maxLipSpeed: 17,
   brakeRange: 30,
+  /** On a jump built for a speed (the A-Line), brake when the speed you would reach its lip at (losing height and air drag) is over that by this... */
+  overSpeed: 0.5,
+  /** ...from this far out (m): the kick-up and its compression. */
+  speedRange: 14,
   /** Metres before a bridge or logs where the rider stops pumping and sheds speed over `maxLipSpeed`. */
   settle: 18,
-  /** Hop a log: hold while its crest is between `logRelease` and `logRelease + logHold` metres ahead, so the push comes about 3 m before the crest. */
-  logRelease: 3,
-  logHold: 1.8,
+  /** Hop a log: hold while its crest is between `logRelease` and `logRelease + logHold` metres ahead, so the push comes about 2 m before the crest. */
+  logRelease: 2,
+  logHold: 2.4,
   /** Pump a roller: start loading once the face is steeper than baseline by this (slope) and flattening; push once it is steepening again within this of baseline. */
   loadFrom: 0.05,
   pushWithin: 0.12,
@@ -76,9 +80,16 @@ export function expertBot(skills: Skills = { pumpTerrain: true, pop: true }, bas
           pump = skills.pop && f.kind !== 'skinny' && (f.kind !== 'fork' || b.surface === 'wood');
           special = true;
         } else {
-          // Settle before a jump: no pumping on the approach, shed speed if it would overshoot.
+          // Settle before a jump: no pumping on the approach, shed speed if it would overshoot. A jump built for a speed is judged by
+          // the speed you would reach its lip at, since the approach can be a steep roll-in.
           special = true;
-          if (b.speed > EXPERT.maxLipSpeed) brake = true;
+          if (f.speed !== undefined) {
+            if (d < EXPERT.speedRange) {
+              const t = b.tuning;
+              const v2 = b.speed ** 2 - 2 * t.gravity * (topAt(run, f.lip - 0.05) - topAt(run, b.x)) - 2 * (t.airDrag / t.mass) * b.speed ** 2 * d;
+              if (Math.sqrt(Math.max(0, v2)) > f.speed + EXPERT.overSpeed) brake = true;
+            }
+          } else if (b.speed > EXPERT.maxLipSpeed) brake = true;
         }
       }
       if (f.kind === 'logs' && b.x > f.x0 - 3 && b.x < f.x1) {
@@ -131,6 +142,22 @@ export function expertBot(skills: Skills = { pumpTerrain: true, pop: true }, bas
     }
     return { pedal: true, brake: brake && !pump && lean === 0, pump, lean, stroke: 0, tricks };
   };
+}
+
+/** Height of what a rider rolls on at x: the ground, or a plank's deck over it (a skinny's lip is its plank's end, above the dirt). */
+function topAt(run: Run, x: number): number {
+  const g = run.course.ground;
+  let y = g.height(x);
+  for (const d of g.decks) {
+    if (d.wall || d.hop || x < d.xs[0]! || x > d.xs[d.xs.length - 1]!) continue;
+    for (let i = 1; i < d.xs.length; i++) {
+      if (x > d.xs[i]!) continue;
+      const k = (x - d.xs[i - 1]!) / (d.xs[i]! - d.xs[i - 1]! || 1);
+      y = Math.max(y, d.ys[i - 1]! + k * (d.ys[i]! - d.ys[i - 1]!));
+      break;
+    }
+  }
+  return y;
 }
 
 function logCrests(run: Run): number[] {

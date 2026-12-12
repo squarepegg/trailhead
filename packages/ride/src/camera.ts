@@ -10,6 +10,18 @@ export interface Focus {
   vx: number;
   vy: number;
   speed: number;
+  /** Wheels on the ground; false in the air (the camera then follows the ground more than the rider, see `FEEL.airFollow`). */
+  grounded?: boolean;
+}
+
+/**
+ * Height the camera aims at: the rider (never below the ground under it) and a little of where it is heading. In the air it takes
+ * only `1 - airFollow` of the rider's height over the ground, so the rider is seen rising and falling against the screen instead of
+ * the world moving to keep it still, which reads as floating.
+ */
+export function focusY(f: Focus, groundY: number, feel: Feel = FEEL): number {
+  const k = f.grounded === false ? 1 - feel.airFollow : 1;
+  return groundY + k * (Math.max(0, f.y - groundY) + f.vy * feel.lookAheadY);
 }
 
 /** Pixels per metre so the bike is `bikePx` long at cruise speed, a little smaller when faster, bigger when slower; scales with window height. */
@@ -38,7 +50,7 @@ export class Camera {
     this.scale = pixelsPerMetre(f.speed, H, feel);
     this.roll = tiltFor(grade, feel);
     this.x = f.x + f.vx * feel.lookAhead;
-    this.y = Math.max(f.y, groundY);
+    this.y = focusY(f, groundY, feel);
     this.trauma = 0;
   }
 
@@ -47,7 +59,7 @@ export class Camera {
     this.roll += (tiltFor(grade, feel) - this.roll) * Math.min(1, dt * feel.tiltRate);
     this.scale += (pixelsPerMetre(f.speed, H, feel) - this.scale) * Math.min(1, dt * feel.zoomRate);
     this.x += (f.x + f.vx * feel.lookAhead - this.x) * Math.min(1, dt * feel.followX);
-    this.y += (Math.max(f.y, groundY) + f.vy * feel.lookAheadY - this.y) * Math.min(1, dt * feel.followY);
+    this.y += (focusY(f, groundY, feel) - this.y) * Math.min(1, dt * feel.followY);
     this.trauma = Math.max(0, this.trauma - feel.shakeDecay * dt);
   }
 

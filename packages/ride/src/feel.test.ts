@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { chimeFreq, mix, thudGain } from './audio.ts';
 import { Bike, NO_INPUT, STEP, type Controls } from './bike.ts';
-import { bikeLength, Camera, pixelsPerMetre } from './camera.ts';
+import { bikeLength, Camera, focusY, pixelsPerMetre } from './camera.ts';
 import { FEEL } from './feel.ts';
 import { Fx, lineStrength } from './fx.ts';
 import { Ground } from './ground.ts';
@@ -85,6 +85,27 @@ describe('camera', () => {
     expect(cam.x).toBeCloseTo(100 + 14 * FEEL.lookAhead, 6);
     for (let i = 0; i < 300; i++) cam.follow(1 / 60, f, 0, 900);
     expect(cam.x).toBeCloseTo(100 + 14 * FEEL.lookAhead, 3);
+  });
+
+  it('in the air follows the ground more than the rider, so a jump is seen rising and falling on screen', () => {
+    // A 1.2 m hop over flat ground: where the rider sits on screen, above the camera's aim, at the top of the arc.
+    const onScreen = (airFollow: number) => {
+      const feel = { ...FEEL, airFollow };
+      const cam = new Camera();
+      cam.snap({ x: 0, y: 0, vx: 14, vy: 0, speed: 14, grounded: true }, 0, 900, feel);
+      let top = 0;
+      for (let t = 0; t <= 1; t += 1 / 120) {
+        const vy = 4.85 - 9.81 * t;
+        const y = Math.max(0, 4.85 * t - 4.905 * t * t);
+        cam.follow(1 / 120, { x: 14 * t, y, vx: 14, vy, speed: 14, grounded: y <= 0 }, 0, 900, feel);
+        top = Math.max(top, y - cam.y);
+      }
+      return top;
+    };
+    expect(focusY({ x: 0, y: 2, vx: 0, vy: 0, speed: 0, grounded: false }, 0)).toBeCloseTo(2 * (1 - FEEL.airFollow), 9);
+    expect(focusY({ x: 0, y: 2, vx: 0, vy: 0, speed: 0, grounded: true }, 0)).toBeCloseTo(2, 9);
+    expect(onScreen(FEEL.airFollow)).toBeGreaterThan(0.6);
+    expect(onScreen(FEEL.airFollow)).toBeGreaterThan(2 * onScreen(0));
   });
 
   it('does not shake at rest, shakes on a kick, then calms down', () => {

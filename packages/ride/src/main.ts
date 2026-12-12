@@ -2,6 +2,7 @@ import { Demo, fetchGithubProjects, buildViews, type ProjectView } from '@viz/co
 import { Sound } from './audio.ts';
 import { TUNING, type Controls } from './bike.ts';
 import { Camera } from './camera.ts';
+import { LINE } from './aline.ts';
 import { ROLL, SHAPE } from './chunks.ts';
 import { WALL } from './ground.ts';
 import { buildCourse, GRADE, gradeAt, SECTION_GRADE, type Course } from './course.ts';
@@ -45,7 +46,7 @@ const sound = new Sound(localStorage.getItem(MUTE_KEY) === '1');
 const toasts: View['toasts'] = [];
 const view: View = { ctx, W: 0, H: 0, run: null as unknown as Run, best, status, toasts, phase, camX: 0, camY: 0, scale: 30, shakeX: 0, shakeY: 0, time: 0, fx: null as unknown as Fx, hud: true, ghost: null, roll: 0 };
 
-if (params.has('tune')) mountTune({ TUNING, FEEL, 'GRADE (run)': GRADE, 'SECTION_GRADE (offset on the run)': SECTION_GRADE, 'SHAPE (step-ups, step-downs, rock rolls, walls, manual pads, forks; rebuild)': SHAPE, 'ROLL (rollers on steep runs; rebuild)': ROLL, 'WALL (stick)': WALL, 'MOVES (points)': MOVES }, { 'rebuild course (R)': () => start(true) });
+if (params.has('tune')) mountTune({ TUNING, FEEL, 'GRADE (run)': GRADE, 'SECTION_GRADE (offset on the run)': SECTION_GRADE, 'SHAPE (step-ups, step-downs, rock rolls, walls, manual pads, forks; rebuild)': SHAPE, 'ROLL (rollers on steep runs; rebuild)': ROLL, 'LINE (A-Line runs: roll-in, lips, landings; rebuild)': LINE, 'WALL (stick)': WALL, 'MOVES (points)': MOVES }, { 'rebuild course (R)': () => start(true) });
 
 /** The same run in the 2.5D renderer: `?view=3d`, or V in the game. three.js loads on first use so the 2D page stays light. */
 let want3d = false;
@@ -66,7 +67,7 @@ if (params.get('view') === '3d') use3d(true);
 /** A fresh run: camera, effects and event counters start from it. */
 function newRun(c: Course): Run {
   const r = new Run(c, TUNING, Number(params.get('at') ?? 2));
-  camera.snap(r.bike, c.ground.height(r.bike.x), innerHeight, FEEL, gradeAt(c, r.bike.x));
+  camera.snap(r.bike, c.ground.line(r.bike.x), innerHeight, FEEL, gradeAt(c, r.bike.x));
   view.fx = new Fx(r.bike);
   seenLandings = seenCrash = seenMoves = 0;
   seenImpact = r.bike.impactSeq;
@@ -133,7 +134,15 @@ function start(force = false): void {
     pending = null;
   }
   if (!course) return;
-  if (force && params.has('tune') && rebuild) course = rebuild();
+  if (force && params.has('tune') && rebuild) {
+    // A slider can set values no course can be built from (a line the reference rider cannot ride): keep the old course and say so.
+    try {
+      course = rebuild();
+    } catch (e) {
+      status = `rebuild failed, kept the last course: ${e instanceof Error ? e.message : String(e)}`;
+      console.error(e);
+    }
+  }
   run = newRun(course);
   phase = 'run';
 }
@@ -213,7 +222,7 @@ function frame(now: number): void {
     }
     const b = run.bike;
     sound.update(phase === 'run' ? { speed: b.speed, surface: b.surface, brake: controls().brake } : { speed: 0, surface: 'air', brake: false });
-    camera.follow(dt, b, run.course.ground.height(b.x), innerHeight, FEEL, gradeAt(run.course, b.x));
+    camera.follow(dt, b, run.course.ground.line(b.x), innerHeight, FEEL, gradeAt(run.course, b.x));
     const shake = camera.shake(b.speed);
     view.shakeX = shake.x;
     view.shakeY = shake.y;
