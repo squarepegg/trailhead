@@ -21,6 +21,9 @@ export function pixelsPerMetre(speed: number, H: number, feel: Feel = FEEL): num
   return (Math.min(hi, Math.max(lo, px)) * hs) / bikeLength();
 }
 
+/** Extra screen roll (rad, clockwise) for a downhill `grade` (positive, rise over run): `tilt` times the true angle. */
+export const tiltFor = (grade: number, feel: Feel = FEEL): number => feel.tilt * Math.atan(Math.max(0, grade));
+
 /** Follow camera with look-ahead, speed zoom and trauma-based shake. Pure: no DOM; call `follow` once per frame. */
 export class Camera {
   x = 0;
@@ -28,16 +31,20 @@ export class Camera {
   scale = 30;
   trauma = 0;
   time = 0;
+  /** Screen roll (rad, clockwise): the view tilts downhill so the grade reads (see `FEEL.tilt`). */
+  roll = 0;
 
-  snap(f: Focus, groundY: number, H: number, feel: Feel = FEEL): void {
+  snap(f: Focus, groundY: number, H: number, feel: Feel = FEEL, grade = 0): void {
     this.scale = pixelsPerMetre(f.speed, H, feel);
+    this.roll = tiltFor(grade, feel);
     this.x = f.x + f.vx * feel.lookAhead;
     this.y = Math.max(f.y, groundY);
     this.trauma = 0;
   }
 
-  follow(dt: number, f: Focus, groundY: number, H: number, feel: Feel = FEEL): void {
+  follow(dt: number, f: Focus, groundY: number, H: number, feel: Feel = FEEL, grade = 0): void {
     this.time += dt;
+    this.roll += (tiltFor(grade, feel) - this.roll) * Math.min(1, dt * feel.tiltRate);
     this.scale += (pixelsPerMetre(f.speed, H, feel) - this.scale) * Math.min(1, dt * feel.zoomRate);
     this.x += (f.x + f.vx * feel.lookAhead - this.x) * Math.min(1, dt * feel.followX);
     this.y += (Math.max(f.y, groundY) + f.vy * feel.lookAheadY - this.y) * Math.min(1, dt * feel.followY);
