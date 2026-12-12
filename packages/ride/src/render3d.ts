@@ -448,8 +448,10 @@ export class Scene3D {
     // Roll so the run's grade reads (see `rollFor`).
     const [a0, a1] = rollAnchors(plan, g, b.x);
     const target = rollFor(cam, a0, a1, gradeAt(run.course, b.x));
-    if (target !== null) this.#roll += (target - this.#roll) * (this.#snapRoll ? 1 : Math.min(1, dt * FEEL.tiltRate));
-    this.#snapRoll = false;
+    if (target !== null) {
+      this.#roll += (target - this.#roll) * (this.#snapRoll ? 1 : Math.min(1, dt * FEEL.tiltRate));
+      this.#snapRoll = false;
+    }
     cam.rotateZ(this.#roll);
 
     this.#sun.position.set(here.x - 28, b.y + 55, here.z + 18);
