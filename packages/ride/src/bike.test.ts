@@ -99,6 +99,22 @@ describe('bike', () => {
     expect(b.ext).toBeCloseTo(-TUNING.pumpDepth, 6);
   });
 
+  it('holding pump through a landing does not lift the wheels back off', () => {
+    // A load started just before touchdown used to carry the air's full tuck rate onto the ground.
+    const b = new Bike(flat, undefined, 2, 8);
+    run(b, NO_INPUT, 1);
+    for (let i = 0; i < 0.2 / STEP; i++) b.step({ ...NO_INPUT, pump: true });
+    b.step(NO_INPUT);
+    while (b.grounded) b.step(NO_INPUT);
+    while ((b.timeToLand ?? 1) > 0.04) b.step(NO_INPUT);
+    while (!b.grounded) b.step({ ...NO_INPUT, pump: true });
+    // On the ground the load starts again from rest: the first tick sinks by about g STEP^2, not `pumpIn` STEP.
+    const before = b.ext;
+    b.step({ ...NO_INPUT, pump: true });
+    expect(before).toBeGreaterThan(-TUNING.pumpDepth);
+    expect(before - b.ext).toBeLessThan(2 * TUNING.gravity * STEP * STEP);
+  });
+
   it('pumping in the air changes nothing about the flight', () => {
     const fly = (pump: boolean) => {
       const b = new Bike(flat, undefined, 2, 8);

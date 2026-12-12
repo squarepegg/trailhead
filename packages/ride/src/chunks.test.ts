@@ -111,9 +111,9 @@ describe('every chunk is fair to a rider who does nothing, on every section grad
     }
   });
 
-  it('rollers on a steep run throw a coasting rider no more than rollers on a 12% run', () => {
-    // The same 14 m rollers on a 23% run had a coasting rider in the air for half of every roller (4 s of every 10): the bike floated
-    // from crest to crest. Stretched for the grade, they leave the rider in the air about as much as at 12%.
+  it('rollers on a steep run throw a rider who does nothing no more than rollers on a 12% run', () => {
+    // A rider who does nothing (the game pedals for them, so this one pedals) was in the air for half of every 14 m roller on a 23%
+    // run (4 s of every 10): the bike floated from crest to crest. Stretched for the grade, the rollers leave them in the air about as much as at 12%.
     const airShare = (grade: number) => {
       const p = new PathBuilder(-grade);
       p.line(30, -30 * grade);

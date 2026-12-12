@@ -335,8 +335,9 @@ export class Bike {
       this.#pushTo = null;
       // Loading lets the body sink onto the bike: on the ground it can only drop as fast as gravity takes it, so the legs never yank
       // the wheels up off the dirt (they used to, at `pumpIn` from the first tick, and the bike floated over every crest it was loaded on).
-      this.#loadVel = this.grounded ? Math.min(t.pumpIn, this.#loadVel + t.gravity * STEP) : t.pumpIn;
-      this.ext = Math.max(-t.pumpDepth, this.ext - this.#loadVel * STEP);
+      // In the air the legs tuck at `pumpIn`; the sink on the ground starts from rest each time the wheels are down.
+      this.#loadVel = this.grounded ? Math.min(t.pumpIn, this.#loadVel + t.gravity * STEP) : 0;
+      this.ext = Math.max(-t.pumpDepth, this.ext - (this.grounded ? this.#loadVel : t.pumpIn) * STEP);
     } else {
       this.#loadVel = 0;
       if (this.#wasHeld && this.ext < -0.01) this.#pushTo = (t.pumpReach * -this.ext) / t.pumpDepth;

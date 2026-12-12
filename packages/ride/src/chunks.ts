@@ -19,9 +19,9 @@ export function regrade(p: PathBuilder, from: number, len = 10): void {
 
 /**
  * Rollers on a steep run. They are drawn for `grade` (12%). On steeper ground a rider coasts faster, and a crest of the same shape
- * throws them: at 23% a coasting rider was in the air for half of every 14 m roller. So a roller on steeper ground is `rollStretch`
+ * throws them: at 23% a rider who does nothing (auto-pedalling) was in the air for half of every 14 m roller. So a roller on steeper ground is `rollStretch`
  * times longer (`stretch` 1: by the ratio of coasting speeds) and that times `lift` taller (so pumping it is still worth about as
- * much), which leaves a coasting rider in the air about as much as on a 12% run. Mutable for `?tune` (R rebuilds the course).
+ * much), which leaves that rider in the air about as much as on a 12% run. Mutable for `?tune` (R rebuilds the course).
  */
 export const ROLL = { grade: 0.12, stretch: 1, lift: 0.5 };
 
