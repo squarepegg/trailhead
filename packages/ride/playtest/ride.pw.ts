@@ -23,7 +23,7 @@ for (const f of files) {
     page.on('pageerror', (e) => errors.push(e.message));
     await installClock(page);
     await page.goto('/?demo');
-    await page.waitForFunction(() => window.__ride?.run !== null);
+    await page.waitForFunction(() => window.__ride?.run !== null, undefined, { polling: 100 });
 
     await ride(page, rec, {
       shots: shotTicks(rec),

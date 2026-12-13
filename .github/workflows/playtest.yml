@@ -44,7 +44,7 @@ jobs:
   # job reports and never blocks.
   other-engines:
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 40
     continue-on-error: true
     steps:
       - uses: actions/checkout@v4

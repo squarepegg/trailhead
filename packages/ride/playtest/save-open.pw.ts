@@ -18,7 +18,7 @@ test('P saves the run and O plays it back bit for bit', async ({ page }, info) =
   page.on('pageerror', (e) => errors.push(e.message));
   await installClock(page);
   await page.goto('/?demo');
-  await page.waitForFunction(() => window.__ride?.run !== null);
+  await page.waitForFunction(() => window.__ride?.run !== null, undefined, { polling: 100 });
   await ride(page, rec, { upTo: RIDE });
 
   const [download] = await Promise.all([page.waitForEvent('download'), page.keyboard.press('KeyP')]);
@@ -35,7 +35,7 @@ test('P saves the run and O plays it back bit for bit', async ({ page }, info) =
 
   const [chooser] = await Promise.all([page.waitForEvent('filechooser'), page.keyboard.press('KeyO')]);
   await chooser.setFiles(path);
-  await page.waitForFunction(() => window.__ride.playback !== null);
+  await page.waitForFunction(() => window.__ride.playback !== null, undefined, { polling: 100 });
   await sync(page);
   await runTicks(page, RIDE - 120);
   await runTicks(page, 120, 2);
