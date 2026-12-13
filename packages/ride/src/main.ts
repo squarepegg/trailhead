@@ -16,6 +16,7 @@ import { MOVE_LABEL, MOVES } from './moves.ts';
 import { mountTune } from './tune.ts';
 import { FixedStep, Keys } from './input.ts';
 import { check, differences, Playback, Recorder, type Recording } from './replay.ts';
+import { keyPlan } from './keyplan.ts';
 import { changed, TUNABLES } from './tunables.ts';
 
 
@@ -36,6 +37,8 @@ interface Built {
   now: number;
   tune: Recording['course']['tune'];
   why: string;
+  /** Start point (m): the page's `?at=` unless the course came from a recording. */
+  at?: number;
 }
 
 let pending: Built | null = null;
@@ -93,7 +96,7 @@ if (params.get('view') === '3d') use3d(true);
 
 /** A fresh run: camera, effects, event counters and its recorder start from it. */
 function newRun(b: Built): Run {
-  const at = Number(params.get('at') ?? 2);
+  const at = b.at ?? Number(params.get('at') ?? 2);
   const r = new Run(b.course, TUNING, at);
   if (recording && recording.recorder.ticks > 0) recorded = recording;
   recording = { run: r, recorder: new Recorder({ build: __BUILD__, rider: navigator.userAgent, source: b.why, course: { now: b.now, views: b.views, tune: b.tune }, at }) };
@@ -403,6 +406,21 @@ Object.assign(window, {
       return r ? r.recorder.recording(r.run) : null;
     },
     play: (rec: unknown, name = 'recording') => play(rec, name),
+    /** Ticks recorded in the run in play. */
+    get ticks() { return recording?.recorder.ticks ?? 0; },
+    /** Ride a recording's course from its start point, on the keyboard: the playtest presses the recording's keys. */
+    ride: (json: unknown) => {
+      const rec = check(json);
+      const plan = keyPlan(rec);
+      if ('reason' in plan) throw new Error(`cannot ride this recording from the keyboard: ${plan.reason}`);
+      stopPlayback();
+      pending = null;
+      built = { ...make(rec.course.views, rec.course.now, rec.source), at: rec.run.at };
+      rebuild = null;
+      status = built.why;
+      run = newRun(built);
+      phase = 'ready';
+    },
   },
 });
 void load();

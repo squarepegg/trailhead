@@ -1,5 +1,6 @@
 import { Bike, NO_INPUT, TUNING, type Tuning } from './bike.ts';
 import { Ground, PathBuilder } from './ground.ts';
+import { atan, log } from './fmath.ts';
 
 /**
  * A downhill line built like A-Line at Whistler: steep faces, compressions, steep kick-ups and big tables and step-downs that land
@@ -202,7 +203,7 @@ export class LineBuilder {
   /** Metres of rollover to turn from slope `from` down to `m` at speed `v`, sized for the fastest designed rider (see `LINE.rollover`). */
   #rollover(v: number, from: number, m: number): number {
     const fast = (v + this.L.long) / 14;
-    return Math.max(5, this.L.rollover * fast * fast * Math.abs(Math.atan(m) - Math.atan(from)));
+    return Math.max(5, this.L.rollover * fast * fast * Math.abs(atan(m) - atan(from)));
   }
 
   /** Ease from slope `m` (downhill, negative) to flat over `LINE.compress` metres: the bottom of a compression. */
@@ -244,7 +245,7 @@ export class LineBuilder {
     const t = this.#ref.tuning;
     const most = L.lipSpeed * L.lipSpeed + 2 * g * L.maxRise * 0.85;
     if (vb * vb > most) {
-      const run = Math.min(80, (t.mass / (2 * t.airDrag)) * Math.log((vb * vb) / most));
+      const run = Math.min(80, (t.mass / (2 * t.airDrag)) * log((vb * vb) / most));
       p.line(p.x + run, p.y - 0.01 * run);
       vb = this.#speedHere(false);
     }

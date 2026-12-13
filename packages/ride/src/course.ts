@@ -3,6 +3,7 @@ import { aLineRun, aLineSets, arrivalSpeed, LINE } from './aline.ts';
 import * as C from './chunks.ts';
 import { Ground, PathBuilder, type Feature } from './ground.ts';
 import { Plan } from './plan.ts';
+import { exp, log2 } from './fmath.ts';
 
 /** How repo fields become course. Every number here is a named mapping, not decoration. */
 export const MAP = {
@@ -157,7 +158,7 @@ export interface Course {
 }
 
 export function kickersFor(v: ProjectView): number {
-  return Math.min(MAP.maxKickers, 1 + Math.floor(Math.log2(1 + v.events) / 1.5));
+  return Math.min(MAP.maxKickers, 1 + Math.floor(log2(1 + v.events) / 1.5));
 }
 
 export function rollsFor(v: ProjectView): number {
@@ -167,7 +168,7 @@ export function rollsFor(v: ProjectView): number {
 
 /** Slope of a repo's drop-in on a run of `grade`: hotter is steeper. */
 export function pitchFor(v: ProjectView, grade = -C.S0): number {
-  return grade + MAP.pitchBase + MAP.pitchRange * (1 - Math.exp(-Math.max(0, v.heat) / MAP.heatScale));
+  return grade + MAP.pitchBase + MAP.pitchRange * (1 - exp(-Math.max(0, v.heat) / MAP.heatScale));
 }
 
 /** A repo's baseline grade: its style's, or the mellow one when dormant. */
