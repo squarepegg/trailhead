@@ -358,3 +358,6 @@ export function signText(s: Stretch): string {
 export function stretchAt(c: Course, x: number): Stretch | null {
   return c.stretches.find((s) => x >= s.x0 && x < s.x1) ?? null;
 }
+
+/** The clock the simulated repos are built at: one fixed instant, so the demo course is the same on every load (and in every test). */
+export const DEMO_NOW = Date.UTC(2026, 0, 1);

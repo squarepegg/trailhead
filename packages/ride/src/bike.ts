@@ -1,4 +1,5 @@
 import { WALL, type Ground } from './ground.ts';
+import type { Digest } from './digest.ts';
 import { NO_TRICKS, TrickTracker, type TrickId, type Tricks } from './tricks.ts';
 
 /** Every tunable of the bike. Mutable on purpose: `?tune` edits it live. SI units, angles in radians, y up. */
@@ -307,6 +308,20 @@ export class Bike {
     b.#touch = [...this.#touch];
     b.#down = [...this.#down];
     return b;
+  }
+
+  /** Every value of the bike's state, private ones included, into `d`: what replays compare tick by tick (`replay.ts`). */
+  digest(d: Digest): Digest {
+    for (const n of [this.x, this.y, this.angle, this.vx, this.vy, this.w, this.spinRear, this.spinFront, this.ext, this.time, this.airTime, this.airRot]) d.num(n);
+    for (const n of [this.landings, this.flips, this.clean, this.sketchy, this.combo, this.points, this.totalAir, this.impact, this.impactSeq]) d.num(n);
+    d.bool(this.rearOn).bool(this.frontOn).bool(this.crashed).str(this.crashCause).json(this.last);
+    d.num(this.#extVel).num(this.#pushTo ?? NaN).num(this.#loadVel).bool(this.#wasHeld).num(this.#strokeLeft).num(this.#strokeAmp);
+    d.json(this.#pending).bool(this.#wasAir).num(this.#approach).bool(this.#offWall).num(this.#manualTime).bool(this.#inManual).num(this.#rearSurf);
+    d.num(this.#touch.length);
+    for (const n of this.#touch) d.num(n);
+    d.bool(this.#down[0]).bool(this.#down[1]);
+    this.jumpTricks.digest(d);
+    return d;
   }
 
   /** Teleport back onto the course at x, rolling, upright on the slope. Combo is lost. */
