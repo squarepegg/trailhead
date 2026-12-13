@@ -1,3 +1,4 @@
+import { hypot } from './fmath.ts';
 /** A raised surface (ramp, plank) that only collides from above, so a rider can pass under it. */
 export interface Deck {
   xs: number[];
@@ -160,7 +161,7 @@ export class Ground {
       const t = Math.min(1, Math.max(0, ((px - ax) * ex + (py - ay) * ey) / len2));
       const qx = ax + ex * t;
       const qy = ay + ey * t;
-      const d = Math.hypot(px - qx, py - qy);
+      const d = hypot(px - qx, py - qy);
       if (best && d >= best.d) continue;
       const len = Math.sqrt(len2);
       const nx = -ey / len;

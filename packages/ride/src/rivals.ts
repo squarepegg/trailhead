@@ -1,4 +1,5 @@
 import type { Course } from './course.ts';
+import { exp } from './fmath.ts';
 
 /** A repo's ghost rider: follows the design line of the course at a pace set by the repo's heat. */
 export interface Rival {
@@ -24,7 +25,7 @@ export const RIVAL = {
 } as const;
 
 export function paceFor(heat: number): number {
-  return RIVAL.base + RIVAL.range * (1 - Math.exp(-Math.max(0, heat) / RIVAL.heatScale));
+  return RIVAL.base + RIVAL.range * (1 - exp(-Math.max(0, heat) / RIVAL.heatScale));
 }
 
 /** Rivals start ahead of the player, the hottest furthest: something to chase from the first second. */
