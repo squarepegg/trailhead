@@ -567,7 +567,7 @@ function drawHud(v: View): void {
   ctx.fillStyle = '#222';
   if (v.phase === 'ready') {
     ctx.font = '600 20px system-ui, sans-serif';
-    ctx.fillText('Press Space or ↑ to start · 3 lives · R restarts · M sound', W / 2, H * 0.2);
+    ctx.fillText('Press Space or ↑ to start · 3 lives · R restarts · M sound · P saves a recording · O watches one', W / 2, H * 0.2);
     ctx.font = '13px system-ui, sans-serif';
     ctx.fillText('pedalling is automatic · ↓ brake · Space: hold to load, let go to pump or hop · in the air: ← → flip, Z X C ↑ ↓ Space tricks', W / 2, H * 0.2 + 24);
   }

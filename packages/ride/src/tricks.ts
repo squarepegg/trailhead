@@ -1,3 +1,4 @@
+import type { Digest } from './digest.ts';
 /** Air tricks other than flips. Tap tricks are timed moves that must finish before you land; hold tricks are poses you must release in time. */
 export type TrickId = 'whip' | 'barspin' | 'kick' | 'hands' | 'table' | 'superman';
 
@@ -66,6 +67,13 @@ export class TrickTracker {
     this.#hold = null;
     this.#sinceRelease = Infinity;
     this.#done.clear();
+  }
+
+  /** This tracker's state into `d` (see `Bike.digest`). */
+  digest(d: Digest): Digest {
+    d.json(this.#prev).str(this.#tap?.id).num(this.#tap?.t ?? NaN).str(this.#hold?.id).num(this.#hold?.t ?? NaN).num(this.#sinceRelease);
+    for (const [id, n] of this.#done) d.str(id).num(n);
+    return d;
   }
 
   /** What to draw right now: the trick and its progress 0..1, or null. A tap trick shows over a hold. */

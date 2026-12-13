@@ -2,10 +2,10 @@ import { DAY_MS, Demo, hash32, type ProjectView } from '@viz/core';
 import { describe, expect, it } from 'vitest';
 import { NO_INPUT } from './bike.ts';
 import { coastBot, expertBot, pedalBot, type Bot } from './bots.ts';
-import { buildCourse } from './course.ts';
+import { buildCourse, DEMO_NOW } from './course.ts';
 import { Run } from './run.ts';
 
-const course = buildCourse(new Demo().snapshot());
+const course = buildCourse(new Demo(DEMO_NOW).snapshot(DEMO_NOW), DEMO_NOW);
 
 /** Ride a bot for at most `seconds` of sim time. */
 function ride(bot: Bot, seconds: number): Run {

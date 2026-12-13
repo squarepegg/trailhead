@@ -1,5 +1,6 @@
 import { Bike, NO_INPUT, TUNING, type Controls, type Tuning } from './bike.ts';
 import type { Course } from './course.ts';
+import { Digest } from './digest.ts';
 import { MoveTracker } from './moves.ts';
 import { makeRivals, passed, stepRivals, type Rival } from './rivals.ts';
 
@@ -57,6 +58,14 @@ export class Run {
   /** Where the player ranks among repos, 1 = in front of all of them. */
   get rank(): number {
     return 1 + this.rivals.filter((r) => r.x > this.bike.x).length;
+  }
+
+  /** Every value of the run's state (bike, rivals, moves, lives, checkpoint) into `d`: two runs hash the same only if bit-identical. */
+  digest(d: Digest = new Digest()): Digest {
+    d.num(this.crashes).num(this.passes).bool(this.over).num(this.lives).num(this.crashSeq).str(this.lastCrash).num(this.#stall).num(this.#checkpoint);
+    this.bike.digest(d);
+    for (const r of this.rivals) d.num(r.x).num(r.speed);
+    return this.moves.digest(d);
   }
 
   step(c: Controls = NO_INPUT, dt = 1 / 120): void {

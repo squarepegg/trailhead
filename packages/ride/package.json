@@ -6,7 +6,8 @@
     "dev": "vite --port 5200",
     "build": "tsc -p . && vite build",
     "typecheck": "tsc -p .",
-    "test": "vitest run"
+    "test": "vitest run",
+    "replay": "node src/replay-cli.ts"
   },
   "dependencies": {
     "@viz/core": "workspace:*",
