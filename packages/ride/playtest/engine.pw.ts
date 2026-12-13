@@ -1,6 +1,7 @@
 import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { expect, test } from '@playwright/test';
+import * as F from '../src/fmath.ts';
 import { check, replay, type Outcome } from '../src/replay.ts';
 
 /**
@@ -40,6 +41,9 @@ for (const f of files) {
   });
 }
 
+/** `Math` with the sim's fmath functions in place of the engine's. */
+const fmathAsMath = new Proxy(Math, { get: (m, k) => (typeof k === 'string' && k in F ? (F as Record<string, unknown>)[k] : Reflect.get(m, k)) });
+
 /** The Math the sim and course builder use, on the same inputs here and in the page: which functions give a different last bit. */
 const FNS = ['sin', 'cos', 'atan', 'atan2', 'hypot', 'exp', 'log', 'log2', 'sqrt', 'pow'] as const;
 function sample(fn: (typeof FNS)[number], math: Math): string[] {
@@ -62,15 +66,26 @@ function sample(fn: (typeof FNS)[number], math: Math): string[] {
   return out;
 }
 
-test('the page computes Math as Node does', async ({ page }) => {
+test("the page's own Math may differ from Node's, the sim's fmath may not", async ({ page }) => {
   await page.goto('/?demo');
-  const diffs: string[] = [];
+  const engine: string[] = [];
+  const sim: string[] = [];
   for (const fn of FNS) {
     const node = sample(fn, Math);
-    const got = await page.evaluate(([src, f]) => new Function('fn', 'math', `return (${src})(fn, math)`)(f, Math) as string[], [sample.toString(), fn] as const);
-    const bad = got.map((g, i) => (g === node[i] ? null : `${node[i]} vs ${g.split(',')[2]}`)).filter((x) => x !== null);
-    if (bad.length) diffs.push(`Math.${fn}: ${bad.length} of ${node.length} differ, e.g. ${bad[0]}`);
+    const nodeF = sample(fn, fmathAsMath);
+    const got = await page.evaluate(async ([src, f]) => {
+      const path = '/src/fmath.ts';
+      const F = (await import(/* @vite-ignore */ path)) as Record<string, (...a: number[]) => number>;
+      const fm = new Proxy(Math, { get: (m, k) => (typeof k === 'string' && k in F ? F[k] : Reflect.get(m, k)) });
+      const run = new Function('fn', 'math', `return (${src})(fn, math)`) as (fn: string, math: Math) => string[];
+      return { engine: run(f, Math), sim: run(f, fm) };
+    }, [sample.toString(), fn] as const);
+    const count = (a: string[], b: string[]) => a.filter((g, i) => g !== b[i]).length;
+    const e = count(got.engine, node);
+    if (e) engine.push(`Math.${fn}: ${e} of ${node.length}`);
+    const f = count(got.sim, nodeF);
+    if (f) sim.push(`fmath ${fn}: ${f} of ${node.length}`);
   }
-  console.log(diffs.length ? diffs.join('\n') : 'all the same');
-  expect(diffs).toEqual([]);
+  console.log(`this engine's own Math against Node's: ${engine.length ? engine.join(', ') : 'all the same'}`);
+  expect(sim, "the sim's Math is the same here as in Node").toEqual([]);
 });

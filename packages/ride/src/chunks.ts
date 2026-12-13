@@ -1,4 +1,5 @@
 import { PathBuilder } from './ground.ts';
+import { sin } from './fmath.ts';
 
 /**
  * The default baseline slope (about 7 degrees down). A course gives each run its own baseline (`PathBuilder.slope`); every chunk
@@ -372,7 +373,7 @@ export function wallride(p: PathBuilder): void {
   for (let i = 0; i <= n; i++) {
     const t = i / n;
     xs.push(x0 + L * t);
-    ys.push(y0 + base * L * t + h * Math.sin(Math.PI * t) ** 2);
+    ys.push(y0 + base * L * t + h * sin(Math.PI * t) ** 2);
   }
   p.decks.push({ xs, ys, wall: true });
   p.line(x0 + L, y0 + base * L);
