@@ -31,6 +31,9 @@ export async function ride(page: Page, rec: Recording, opts: { upTo?: number; sh
   if ('reason' in plan) throw new Error(plan.reason);
   const end = Math.min(opts.upTo ?? rec.ticks, rec.ticks);
   const shots = (opts.shots ?? []).filter((t) => t <= end);
+  // An error in a frame stops the game loop (the next frame is never asked for), so say it before the tick count does.
+  const errors: string[] = [];
+  page.on('pageerror', (e) => errors.push(e.stack ?? e.message));
   await page.evaluate((r) => window.__ride.ride(r), rec);
   await idle(page);
   await page.keyboard.press('Enter');
@@ -50,6 +53,7 @@ export async function ride(page: Page, rec: Recording, opts: { upTo?: number; sh
       if (s > fast) await runTicks(page, s - fast, 2);
       cur = s;
       shots.shift();
+      expect(errors, `page errors by tick ${s}`).toEqual([]);
       expect(await page.evaluate(() => window.__ride.ticks), `the game is on tick ${s}`).toBe(s);
       await opts.shot?.(s);
     }
