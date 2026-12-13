@@ -1,3 +1,4 @@
+import type { Digest } from './digest.ts';
 import type { Bike, Controls } from './bike.ts';
 import type { Feature } from './ground.ts';
 
@@ -70,6 +71,21 @@ export class MoveTracker {
   #deck: { f: Feature; on: number; ticks: number } | null = null;
   /** A fork whose deck was ridden to its end: its drop's landing is what pays. */
   #high: Feature | null = null;
+
+  /** This tracker's state into `d` (see `Bike.digest`). Features go in by where they start. */
+  digest(d: Digest): Digest {
+    d.num(this.points).num(this.seq).str(this.last).json(this.count).num(this.#landings).num(this.#load).bool(this.#released).num(this.#prevX);
+    for (const set of [this.#popped, this.#paid]) {
+      d.num(set.size);
+      for (const f of set) d.num(f.x0);
+    }
+    for (const z of [this.#rock, this.#wall, this.#pad, this.#deck]) {
+      if (!z) d.str(null);
+      else d.num(z.f.x0).num(z.on).num(z.ticks).json({ ...z, f: undefined });
+    }
+    d.num(this.#high?.x0 ?? NaN);
+    return d;
+  }
 
   /** After a crash: drop every attempt in progress and pick up from where the bike is now (its respawn point). */
   reset(b?: Pick<Bike, 'landings' | 'x'>): void {

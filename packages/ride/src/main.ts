@@ -5,15 +5,19 @@ import { Camera } from './camera.ts';
 import { LINE } from './aline.ts';
 import { ROLL, SHAPE } from './chunks.ts';
 import { WALL } from './ground.ts';
-import { buildCourse, GRADE, gradeAt, SECTION_GRADE, type Course } from './course.ts';
+import { buildCourse, DEMO_NOW, GRADE, gradeAt, SECTION_GRADE, type Course } from './course.ts';
 import { FEEL } from './feel.ts';
 import { Fx } from './fx.ts';
 import { draw, drawOverlay, type View } from './render.ts';
 import type { Scene3D } from './render3d.ts';
 import { Run } from './run.ts';
-import { TRICK_LABEL, tricksFromKeys } from './tricks.ts';
+import { TRICK_LABEL } from './tricks.ts';
 import { MOVE_LABEL, MOVES } from './moves.ts';
 import { mountTune } from './tune.ts';
+import { FixedStep, Keys } from './input.ts';
+import { check, differences, Playback, Recorder, type Recording } from './replay.ts';
+import { changed, TUNABLES } from './tunables.ts';
+
 
 const params = new URLSearchParams(location.search);
 const BEST_KEY = 'trailhead.ride2.best';
@@ -25,17 +29,30 @@ const CARD_LOCK_MS = 350;
 const canvas = document.querySelector<HTMLCanvasElement>('#c')!;
 const ctx = canvas.getContext('2d')!;
 
-let pending: { course: Course; why: string } | null = null;
+/** A course and everything it was built from, so a recording can build it again: the repo views, the clock, the tunables changed. */
+interface Built {
+  course: Course;
+  views: ProjectView[];
+  now: number;
+  tune: Recording['course']['tune'];
+  why: string;
+}
+
+let pending: Built | null = null;
 let status = '';
 let run: Run | null = null;
-let course: Course | null = null;
+let built: Built | null = null;
 /** Builds the course again from the same repos: with `?tune`, R does this so grade changes take effect. */
-let rebuild: (() => Course) | null = null;
+let rebuild: (() => Built) | null = null;
 let phase: View['phase'] = 'ready';
 let best = Number(localStorage.getItem(BEST_KEY) ?? 0);
-const keys = new Set<string>();
-/** Keys pressed since the last sim tick, so a tap shorter than one tick still counts. */
-const latched = new Set<string>();
+const keys = new Keys();
+const clock = new FixedStep();
+/** Records the run in play, tick by tick; the last run that moved is kept so P can still save it after a new run is set up. */
+let recording: { recorder: Recorder; run: Run } | null = null;
+let recorded: { recorder: Recorder; run: Run } | null = null;
+/** Watching a recording instead of riding: the run and course are the playback's own. */
+let playback: { p: Playback; name: string; told: boolean } | null = null;
 let overAt = 0;
 let seenLandings = 0;
 let seenCrash = 0;
@@ -46,7 +63,17 @@ const sound = new Sound(localStorage.getItem(MUTE_KEY) === '1');
 const toasts: View['toasts'] = [];
 const view: View = { ctx, W: 0, H: 0, run: null as unknown as Run, best, status, toasts, phase, camX: 0, camY: 0, scale: 30, shakeX: 0, shakeY: 0, time: 0, fx: null as unknown as Fx, hud: true, ghost: null, roll: 0 };
 
-if (params.has('tune')) mountTune({ TUNING, FEEL, 'GRADE (run)': GRADE, 'SECTION_GRADE (offset on the run)': SECTION_GRADE, 'SHAPE (step-ups, step-downs, rock rolls, walls, manual pads, forks; rebuild)': SHAPE, 'ROLL (rollers on steep runs; rebuild)': ROLL, 'LINE (A-Line runs: roll-in, lips, landings; rebuild)': LINE, 'WALL (stick)': WALL, 'MOVES (points)': MOVES }, { 'rebuild course (R)': () => start(true) });
+const tunableName = new Map<object, string>(Object.entries(TUNABLES).map(([name, t]) => [t, name]));
+if (params.has('tune')) {
+  mountTune(
+    { TUNING, FEEL, 'GRADE (run)': GRADE, 'SECTION_GRADE (offset on the run)': SECTION_GRADE, 'SHAPE (step-ups, step-downs, rock rolls, walls, manual pads, forks; rebuild)': SHAPE, 'ROLL (rollers on steep runs; rebuild)': ROLL, 'LINE (A-Line runs: roll-in, lips, landings; rebuild)': LINE, 'WALL (stick)': WALL, 'MOVES (points)': MOVES },
+    { 'rebuild course (R)': () => start(true) },
+    // A slider moved mid-run changes the sim from the next tick: the recording logs it so a replay does the same.
+    (section, key, value) => {
+      if (!playback && phase === 'run') recording?.recorder.tune(tunableName.get(section) ?? '?', key, value);
+    },
+  );
+}
 
 /** The same run in the 2.5D renderer: `?view=3d`, or V in the game. three.js loads on first use so the 2D page stays light. */
 let want3d = false;
@@ -64,96 +91,203 @@ function use3d(on: boolean): void {
 }
 if (params.get('view') === '3d') use3d(true);
 
-/** A fresh run: camera, effects and event counters start from it. */
-function newRun(c: Course): Run {
-  const r = new Run(c, TUNING, Number(params.get('at') ?? 2));
+/** A fresh run: camera, effects, event counters and its recorder start from it. */
+function newRun(b: Built): Run {
+  const at = Number(params.get('at') ?? 2);
+  const r = new Run(b.course, TUNING, at);
+  if (recording && recording.recorder.ticks > 0) recorded = recording;
+  recording = { run: r, recorder: new Recorder({ build: __BUILD__, rider: navigator.userAgent, source: b.why, course: { now: b.now, views: b.views, tune: b.tune }, at }) };
+  clock.reset();
+  keys.forget();
+  watch(r);
+  return r;
+}
+
+/** Point the camera, effects and event counters at `r`. */
+function watch(r: Run): void {
+  const c = r.course;
   camera.snap(r.bike, c.ground.line(r.bike.x), innerHeight, FEEL, gradeAt(c, r.bike.x));
   view.fx = new Fx(r.bike);
   seenLandings = seenCrash = seenMoves = 0;
   seenImpact = r.bike.impactSeq;
-  return r;
 }
 
-function apply(c: Course, why: string): void {
-  if (phase === 'run') {
-    pending = { course: c, why };
+function apply(b: Built): void {
+  if (phase === 'run' || playback) {
+    pending = b;
     return;
   }
-  course = c;
-  status = why;
-  run = newRun(course);
+  built = b;
+  status = b.why;
+  run = newRun(b);
   phase = 'ready';
+}
+
+/** Build a course from repo views at one clock reading, noting what it was built from. */
+function make(views: ProjectView[], now: number, why: string): Built {
+  return { course: buildCourse(views, now), views, now, tune: changed(), why };
 }
 
 async function load(): Promise<void> {
   const demo = () => {
-    const views = new Demo().snapshot();
-    rebuild = () => buildCourse(views);
-    apply(rebuild(), 'simulated repos');
+    // The simulated repos on a fixed clock: the same demo course on every load.
+    const views = new Demo(DEMO_NOW).snapshot(DEMO_NOW);
+    rebuild = () => make(views, DEMO_NOW, 'simulated repos');
+    apply(rebuild());
   };
-  if (params.has('demo')) return demo();
-  const user = params.get('user') ?? 'squarepegg';
-  try {
-    const views: ProjectView[] = buildViews(await fetchGithubProjects(user), Date.now());
-    const built = buildCourse(views);
-    rebuild = () => buildCourse(views);
-    apply(built, `live · github.com/${user}`);
-  } catch {
-    demo();
-    if (!pending) status = 'github unavailable, showing simulated repos';
+  if (params.has('demo')) demo();
+  else {
+    const user = params.get('user') ?? 'squarepegg';
+    try {
+      // One clock reading for the views and the course (and every rebuild), so the course is a function of what a recording stores.
+      const now = Date.now();
+      const views: ProjectView[] = buildViews(await fetchGithubProjects(user), now);
+      rebuild = () => make(views, now, `live · github.com/${user}`);
+      apply(rebuild());
+    } catch {
+      demo();
+      if (!pending) status = 'github unavailable, showing simulated repos';
+    }
+  }
+  const url = params.get('replay');
+  if (url) {
+    try {
+      const res = await fetch(url);
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      play(await res.json(), url.split('/').pop() ?? url);
+    } catch (e) {
+      status = `could not load the replay ${url}: ${e instanceof Error ? e.message : String(e)}`;
+    }
   }
 }
 
-function controls(): Controls {
-  const result = controlsNow();
-  latched.clear();
-  return result;
+/** The controls the next tick will see, without using up taps: for sound and effects between ticks. */
+function nextControls(): Controls {
+  return playback ? playback.p.next : keys.peek();
 }
 
-function controlsNow(): Controls {
-  const left = keys.has('ArrowLeft') || keys.has('KeyA');
-  const right = keys.has('ArrowRight') || keys.has('KeyD');
-  return {
-    // Pedalling is automatic: it was tiring busywork that competed with pumping.
-    pedal: true,
-    pump: keys.has('Space'),
-    brake: keys.has('ArrowDown') || keys.has('KeyS'),
-    lean: left === right ? 0 : left ? -1 : 1,
-    stroke: 0,
-    tricks: tricksFromKeys(new Set([...keys, ...latched])),
+/** Save the run in play (or the last one that moved) as a JSON file: what P does. */
+function save(): void {
+  const live = recording && recording.recorder.ticks > 0 ? recording : recorded;
+  if (!live) {
+    toasts.push({ text: 'NOTHING TO SAVE YET', age: 0, color: '#b36b00' });
+    return;
+  }
+  const rec = live.recorder.recording(live.run);
+  const stamp = rec.recordedAt.replace(/[-:]/g, '').replace('T', '-').slice(0, 15);
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([JSON.stringify(rec)], { type: 'application/json' }));
+  a.download = `ride-${stamp}-${rec.expect!.score}.json`;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+  toasts.push({ text: `SAVED ${(rec.ticks / 120).toFixed(1)} s RECORDING`, age: 0, color: '#2a6a9a' });
+}
+
+/** Watch a recording: its course, its tunables, its controls. Esc goes back to riding. */
+function play(json: unknown, name: string): void {
+  // Put the rider's tunables back first: a new playback keeps what it finds as the values to restore when it closes.
+  playback?.p.close();
+  let p: Playback;
+  try {
+    p = new Playback(check(json));
+  } catch (e) {
+    stopPlayback();
+    status = `${name}: ${e instanceof Error ? e.message : String(e)}`;
+    return;
+  }
+  playback = { p, name, told: false };
+  run = p.run;
+  watch(run);
+  clock.reset();
+  phase = 'run';
+  if (p.unknown.length) console.warn(`${name}: this build has no tunable ${p.unknown.join(', ')}; skipped`);
+}
+
+/** Stop watching and go back to the course you were riding. */
+function stopPlayback(): void {
+  if (!playback) return;
+  playback.p.close();
+  playback = null;
+  if (pending) {
+    built = pending;
+    pending = null;
+  }
+  phase = 'ready';
+  if (built) {
+    status = built.why;
+    run = newRun(built);
+  }
+}
+
+/** Where a playback is, and once it ends, whether it came out as recorded. */
+function playbackStatus(): string {
+  const { p, name } = playback!;
+  const head = `REPLAY ${name} · ${(p.tick / 120).toFixed(1)} / ${(p.rec.ticks / 120).toFixed(1)} s · R restart · Esc back to riding`;
+  if (!p.done) return head;
+  const diff = differences(p.outcome(), p.rec);
+  if (!playback!.told) {
+    playback!.told = true;
+    if (diff.length) console.warn(`${name} did not replay as recorded:\n${diff.join('\n')}`);
+  }
+  return `${head} · ${!p.rec.expect ? 'ended' : diff.length ? `DIFFERS from the recording (${diff[0]})` : 'matches the recording bit for bit'}`;
+}
+
+function openFile(): void {
+  const input = document.createElement('input');
+  input.type = 'file';
+  input.accept = '.json,application/json';
+  input.onchange = () => {
+    const f = input.files?.[0];
+    if (f) void readRecording(f);
   };
+  input.click();
 }
 
-/** Start a run; `force` (the R key) also abandons one in progress. */
+async function readRecording(f: File): Promise<void> {
+  try {
+    play(JSON.parse(await f.text()), f.name);
+  } catch (e) {
+    status = `${f.name}: ${e instanceof Error ? e.message : String(e)}`;
+  }
+}
+
+/** Start a run; `force` (the R key) also abandons one in progress. In a playback, R plays it again from the start. */
 function start(force = false): void {
+  if (playback) {
+    if (force) play(playback.p.rec, playback.name);
+    return;
+  }
   if (phase === 'run' && !force) return;
   if (phase === 'over' && !force && performance.now() - overAt < CARD_LOCK_MS) return;
   if (pending) {
-    course = pending.course;
+    built = pending;
     status = pending.why;
     pending = null;
   }
-  if (!course) return;
+  if (!built) return;
   if (force && params.has('tune') && rebuild) {
     // A slider can set values no course can be built from (a line the reference rider cannot ride): keep the old course and say so.
     try {
-      course = rebuild();
+      built = rebuild();
     } catch (e) {
       status = `rebuild failed, kept the last course: ${e instanceof Error ? e.message : String(e)}`;
       console.error(e);
     }
   }
-  run = newRun(course);
+  run = newRun(built);
   phase = 'run';
 }
 
 const GAME_KEYS = new Set(['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space', 'KeyW', 'KeyA', 'KeyS', 'KeyD', 'KeyR', 'KeyM', 'KeyV', 'Enter', 'KeyZ', 'KeyX', 'KeyC']);
 addEventListener('keydown', (e) => {
   if ((e.target as Element).closest?.('#tune')) return;
+  // P saves a recording of the run, O opens one to watch, Esc stops watching.
+  if (e.code === 'KeyP' && !e.repeat && !playback) return save();
+  if (e.code === 'KeyO' && !e.repeat) return openFile();
+  if (e.code === 'Escape') return stopPlayback();
   if (!GAME_KEYS.has(e.code)) return;
   e.preventDefault();
-  keys.add(e.code);
-  latched.add(e.code);
+  if (!playback) keys.down(e.code);
   sound.unlock();
   if (e.code === 'KeyM') {
     sound.setMuted(!sound.muted);
@@ -162,8 +296,15 @@ addEventListener('keydown', (e) => {
   else if (e.code === 'KeyR') start(true);
   else if (e.code === 'ArrowUp' || e.code === 'KeyW' || e.code === 'Space' || e.code === 'Enter') start();
 });
-addEventListener('keyup', (e) => keys.delete(e.code));
+addEventListener('keyup', (e) => keys.up(e.code));
 addEventListener('blur', () => keys.clear());
+// Drop a recording on the page to watch it.
+addEventListener('dragover', (e) => e.preventDefault());
+addEventListener('drop', (e) => {
+  e.preventDefault();
+  const f = e.dataTransfer?.files[0];
+  if (f) void readRecording(f);
+});
 
 function resize(): void {
   const dpr = devicePixelRatio || 1;
@@ -175,19 +316,20 @@ addEventListener('resize', resize);
 resize();
 
 let last = performance.now();
-let acc = 0;
 function frame(now: number): void {
   const dt = Math.min(0.1, (now - last) / 1000);
   last = now;
   if (run) {
     if (phase === 'run') {
-      acc += dt;
-      while (acc >= 1 / 120 && !run.over) {
-        run.step(controls());
-        acc -= 1 / 120;
+      // Fixed-step sim: however the frames fall, each tick is one STEP with that tick's controls, recorded as it goes.
+      const ticks = clock.ticks(dt);
+      for (let i = 0; i < ticks && !run.over; i++) {
+        if (playback) playback.p.step();
+        else recording!.recorder.step(run, keys.take());
       }
+      if (playback) status = playbackStatus();
       const b = run.bike;
-      view.fx.update(dt, b, controls().brake);
+      view.fx.update(dt, b, nextControls().brake);
       if (b.impactSeq !== seenImpact) {
         seenImpact = b.impactSeq;
         if (b.impact >= FEEL.landMin) {
@@ -214,14 +356,14 @@ function frame(now: number): void {
       if (run.over) {
         phase = 'over';
         overAt = performance.now();
-        if (run.score > best) {
+        if (!playback && run.score > best) {
           best = run.score;
           localStorage.setItem(BEST_KEY, String(best));
         }
       }
     }
     const b = run.bike;
-    sound.update(phase === 'run' ? { speed: b.speed, surface: b.surface, brake: controls().brake } : { speed: 0, surface: 'air', brake: false });
+    sound.update(phase === 'run' ? { speed: b.speed, surface: b.surface, brake: nextControls().brake } : { speed: 0, surface: 'air', brake: false });
     camera.follow(dt, b, run.course.ground.line(b.x), innerHeight, FEEL, gradeAt(run.course, b.x));
     const shake = camera.shake(b.speed);
     view.shakeX = shake.x;
@@ -250,6 +392,18 @@ function frame(now: number): void {
 }
 
 // Read-only handle for headless checks.
-Object.assign(window, { __ride: { get run() { return run; }, get scene3d() { return scene3d; } } });
+// Headless checks: the run, the 3D scene, the recording so far, and a way to watch a recording.
+Object.assign(window, {
+  __ride: {
+    get run() { return run; },
+    get scene3d() { return scene3d; },
+    get playback() { return playback?.p ?? null; },
+    recording: () => {
+      const r = recording && recording.recorder.ticks > 0 ? recording : recorded;
+      return r ? r.recorder.recording(r.run) : null;
+    },
+    play: (rec: unknown, name = 'recording') => play(rec, name),
+  },
+});
 void load();
 requestAnimationFrame(frame);
