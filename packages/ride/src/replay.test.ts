@@ -186,6 +186,28 @@ describe('determinism', () => {
     }
     expect(new FixedStep().ticks(5)).toBe(Math.floor(0.1 / STEP + 1e-9));
   });
+
+  it('a key tapped on the ready or over card does not reach the first tick of the next run, and a key still held does', () => {
+    const keys = new Keys();
+    keys.down('KeyZ');
+    keys.up('KeyZ');
+    keys.down('KeyX');
+    keys.forget(); // a run starts
+    const c = keys.take();
+    expect(c.tricks.whip).toBeFalsy();
+    expect(keys.take()).toEqual(c);
+    keys.up('KeyX');
+    expect(keys.take()).not.toEqual(c);
+  });
+
+  it('a recording with a run of zero, negative or fractional ticks is turned away, even when the counts add up', () => {
+    const good = recordTrickster(1);
+    expect(() => check(good)).not.toThrow();
+    for (const inputs of [[[0, 0], [1, good.ticks]], [[1, -1], [0, good.ticks + 1]], [[0, 0.5], [1, good.ticks - 0.5]], [[-1, good.ticks]], [[0.5, good.ticks]]]) {
+      expect(() => check({ ...good, inputs }), JSON.stringify(inputs)).toThrow(/bad input run/);
+    }
+    expect(() => check({ ...good, ticks: 1.5, inputs: [[0, 1.5]] })).toThrow();
+  });
 });
 
 /**

@@ -98,6 +98,7 @@ function newRun(b: Built): Run {
   if (recording && recording.recorder.ticks > 0) recorded = recording;
   recording = { run: r, recorder: new Recorder({ build: __BUILD__, rider: navigator.userAgent, source: b.why, course: { now: b.now, views: b.views, tune: b.tune }, at }) };
   clock.reset();
+  keys.forget();
   watch(r);
   return r;
 }

@@ -206,6 +206,12 @@ export function check(x: unknown): Recording {
   if (!r.course || !Array.isArray(r.course.views) || typeof r.course.now !== 'number' || !Array.isArray(r.inputs) || typeof r.ticks !== 'number') {
     throw new Error('recording is missing its course or inputs');
   }
+  if (!Number.isInteger(r.ticks) || r.ticks < 0) throw new Error(`recording has ${r.ticks} ticks`);
+  for (const e of r.inputs) {
+    if (!Array.isArray(e) || e.length !== 2 || !Number.isInteger(e[0]) || e[0] < 0 || !Number.isInteger(e[1]) || e[1] < 1) {
+      throw new Error(`recording has a bad input run: ${JSON.stringify(e)}`);
+    }
+  }
   const n = r.inputs.reduce((s, [, k]) => s + k, 0);
   if (n !== r.ticks) throw new Error(`recording has ${n} ticks of input for ${r.ticks} ticks`);
   return r as Recording;

@@ -11,6 +11,7 @@
 import { execSync } from 'node:child_process';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { Demo } from '@viz/core';
 import { coastBot, expertBot, pedalBot, type Bot } from './bots.ts';
 import { buildCourse, DEMO_NOW } from './course.ts';
@@ -100,4 +101,4 @@ function main(argv: string[]): number {
   return failed ? 1 : 0;
 }
 
-if (import.meta.url === `file://${process.argv[1]}`) process.exitCode = main(process.argv.slice(2));
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) process.exitCode = main(process.argv.slice(2));

@@ -23,6 +23,11 @@ export class Keys {
     this.held.clear();
   }
 
+  /** Drop taps not yet used by a tick: a key pressed on the ready or over card must not reach the first tick of the next run. */
+  forget(): void {
+    this.#pressed.clear();
+  }
+
   /** The controls for the next tick, without using up the taps: for sound and effects. */
   peek(): Controls {
     const left = this.held.has('ArrowLeft') || this.held.has('KeyA');
