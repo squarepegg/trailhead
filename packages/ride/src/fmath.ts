@@ -480,3 +480,26 @@ export function log2(x: number): number {
   valHi = ww;
   return valLo + valHi;
 }
+
+/**
+ * `Math.hypot` of two numbers as V8 computes it (`math.tq`): scale by the larger magnitude, Kahan-sum the squares, `sqrt` (exact in
+ * IEEE) and scale back. SpiderMonkey and JavaScriptCore round differently in the last bit for about 40% of inputs.
+ */
+export function hypot(x: number, y: number): number {
+  const a = Math.abs(x);
+  const b = Math.abs(y);
+  if (a === Infinity || b === Infinity) return Infinity;
+  if (a !== a || b !== b) return NaN;
+  const max = a > b ? a : b;
+  if (max === 0) return 0;
+  let sum = 0;
+  let comp = 0;
+  for (const v of [a, b]) {
+    const n = v / max;
+    const summand = n * n - comp;
+    const pre = sum + summand;
+    comp = pre - sum - summand;
+    sum = pre;
+  }
+  return Math.sqrt(sum) * max;
+}

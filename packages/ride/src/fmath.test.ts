@@ -38,6 +38,8 @@ describe('fmath', () => {
     }
     const bad = xs.map((x, i) => [ys[i]!, x] as const).filter(([y, x]) => !Object.is(F.atan2(y, x), Math.atan2(y, x)));
     expect(bad.slice(0, 3), 'atan2 differs from Math.atan2').toEqual([]);
+    const badH = xs.map((x, i) => [x, ys[i]!] as const).filter(([x, y]) => !Object.is(F.hypot(x, y), Math.hypot(x, y)));
+    expect(badH.slice(0, 3), 'hypot differs from Math.hypot').toEqual([]);
   });
 
   it('gives the same bits as when it was written (whatever this engine Math does)', () => {
@@ -45,5 +47,8 @@ describe('fmath', () => {
     for (const name of Object.keys(ONE) as (keyof typeof ONE)[]) for (const x of xs) d.num(F[name](x));
     for (let i = 0; i < xs.length; i++) d.num(F.atan2(ys[i]!, xs[i]!));
     expect(d.hex()).toBe('a81a4a07228df165');
+    const h = new Digest();
+    for (let i = 0; i < xs.length; i++) h.num(F.hypot(xs[i]!, ys[i]!));
+    expect(h.hex()).toBe('b9a09f37e25e43bc');
   });
 });

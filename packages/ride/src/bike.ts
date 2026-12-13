@@ -237,7 +237,7 @@ export class Bike {
   }
 
   get speed(): number {
-    return Math.hypot(this.vx, this.vy);
+    return fm.hypot(this.vx, this.vy);
   }
 
   /** What the wheels are on, for sound and dust. */
