@@ -6,7 +6,7 @@ import { idle, runTicks, sync } from './clock.ts';
 /** A second of 60 Hz frames before each screenshot, so the camera and effects have settled the way a player sees them. */
 const LEAD_IN = 120;
 
-/** Ticks worth a screenshot: every `every` ticks, a quarter second after each crash, and the last tick. At most `max`, in order. */
+/** Ticks worth a screenshot: every `every` ticks, a quarter second after each crash, and the last tick. At most `max`, in order; past the cap the last tick is kept and later middle ones dropped. */
 export function shotTicks(rec: Recording, every = 20 * 120, max = 20): number[] {
   const at = new Set<number>();
   for (let t = every; t < rec.ticks; t += every) at.add(t);
@@ -17,8 +17,8 @@ export function shotTicks(rec: Recording, every = 20 * 120, max = 20): number[] 
       at.add(Math.min(rec.ticks, t + 30));
     }
   });
-  at.add(rec.ticks);
-  return [...at].sort((a, b) => a - b).slice(0, max);
+  at.delete(rec.ticks);
+  return [...[...at].sort((a, b) => a - b).slice(0, max - 1), rec.ticks];
 }
 
 /**
