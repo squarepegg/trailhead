@@ -1,0 +1,71 @@
+name: Ride playtest
+
+# Rides the keyboard recordings in src/replays/ and clicks through P and O in a real browser (packages/ride/playtest).
+on:
+  pull_request:
+    paths: ['packages/ride/**', 'packages/core/**', 'pnpm-lock.yaml', '.github/workflows/playtest.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: playtest-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  chromium:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm --filter @viz/ride exec playwright install --with-deps --only-shell chromium
+      - run: pnpm --filter @viz/ride playtest
+        env:
+          CI: '1'
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: playtest-chromium
+          path: |
+            packages/ride/playwright-report
+            packages/ride/test-results
+          retention-days: 14
+
+  # Do Firefox and Safari's engines give the same runs as V8? Recordings only promise to match on the engine that made them, so this
+  # job reports and never blocks.
+  other-engines:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm --filter @viz/ride exec playwright install --with-deps firefox webkit
+      - run: pnpm --filter @viz/ride playtest --project firefox --project webkit
+        env:
+          CI: '1'
+          PLAYTEST_ENGINES: all
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: playtest-other-engines
+          path: |
+            packages/ride/playwright-report
+            packages/ride/test-results
+          retention-days: 14
