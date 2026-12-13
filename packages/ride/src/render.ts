@@ -531,7 +531,7 @@ function drawHud(v: View): void {
     '         rock roll: no brake on the face   wallride: keep 10 m/s or slide off',
     '         manual: hold ← on the pad, let go for a blink before you loop out',
     '         fork: hop onto the deck for the fast high line, or roll the roots under it',
-    'R restart   M sound   V 2D / 3D',
+    'R restart   M sound   V 2D / 3D   K hand-drawn (3D)',
   ];
   ctx.font = '12px ui-monospace, Menlo, monospace';
   ctx.textAlign = 'left';

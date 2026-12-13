@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { gradeAt, signText, type Course } from './course.ts';
 import { FEEL } from './feel.ts';
 import { focusY } from './camera.ts';
+import { groundStrokes, Ink, INK, type InkGroup } from './ink.ts';
 import type { Pose } from './plan.ts';
 import { LABEL, type View } from './render.ts';
 import type { TrickId } from './tricks.ts';
@@ -303,11 +304,20 @@ export class Scene3D {
     return { back: back ?? R3.camBack, side: side ?? R3.camSide, up: up ?? R3.camUp };
   })();
   labels: Label[] = [];
+  /** The ink look (see `ink.ts`): made on first use, so the plain view pays nothing for it. */
+  #ink: Ink | null = null;
+  #inkWorld: InkGroup | null = null;
+  #inkRidges: InkGroup | null = null;
+  /** Ink groups that move with a bike: their wobble is anchored to it. */
+  readonly #inkBikes = new Map<THREE.Object3D, InkGroup>();
+  readonly #plainSky: string;
+  readonly #res = new THREE.Vector2();
 
   constructor(parent: HTMLElement) {
     this.canvas = document.createElement('canvas');
     Object.assign(this.canvas.style, { position: 'fixed', inset: '0', zIndex: '0', width: '100vw', height: '100vh', background: 'linear-gradient(#5f98c9 0%, #a9cbe0 38%, #dbe6ea 62%)' });
     parent.prepend(this.canvas);
+    this.#plainSky = this.canvas.style.background;
     this.#renderer = new THREE.WebGLRenderer({ canvas: this.canvas, antialias: true });
     this.#renderer.setPixelRatio(Math.min(2, devicePixelRatio || 1));
     this.#renderer.setClearColor(0x000000, 0);
@@ -347,6 +357,46 @@ export class Scene3D {
     return this.#course;
   }
 
+  /** True while the ink look is on. */
+  get ink(): boolean {
+    return this.#ink?.on ?? false;
+  }
+
+  /** Switch between the plain look and ink (hand drawn, redrawn a few times a second). */
+  setInk(on: boolean): void {
+    if (on && !this.#ink) {
+      this.#ink = new Ink(this.#scene);
+      this.#inkWorld = this.#ink.group(0.35, INK.wobble);
+      this.#inkRidges = this.#ink.group(0.01, INK.wobble, { fog: false });
+    }
+    if (!this.#ink) return;
+    this.#ink.set(on);
+    this.#dressInk();
+    this.canvas.style.background = on ? INK.sky : this.#plainSky;
+    (this.#scene.fog as THREE.Fog).color.set(on ? INK.paper : 0xdbe6ea);
+  }
+
+  /** Ink everything that is not inked yet: after `setInk(true)`, and after `load` builds a new world while ink is on. */
+  #dressInk(): void {
+    const ink = this.#ink;
+    if (!ink?.on) return;
+    const bike = (root: THREE.Object3D, alpha: number): void => {
+      let g = this.#inkBikes.get(root);
+      if (!g) this.#inkBikes.set(root, (g = ink.group(2.2, INK.riderWobble, { alpha })));
+      ink.dress(root, g);
+    };
+    bike(this.#bike.root, 1);
+    for (const gh of this.#ghosts) bike(gh.root, 0.5);
+    for (const [root] of this.#inkBikes) if (!root.parent) this.#inkBikes.delete(root);
+    for (const r of this.#ridges) ink.dress(r, this.#inkRidges!);
+    if (this.#dust) ink.dress(this.#dust, this.#inkWorld!);
+    if (this.#world && this.#ground && !this.#world.userData.inkDressed) {
+      ink.dress(this.#world, this.#inkWorld!);
+      const ground = this.#ground;
+      ink.strokes(this.#world, groundStrokes(this.#course!, (x, d) => ground.at(x, d), R3.trailHalf), this.#inkWorld!);
+    }
+  }
+
   /** Build the world for a course (and drop the previous one). */
   load(course: Course): void {
     if (this.#world) {
@@ -381,6 +431,7 @@ export class Scene3D {
     this.#dust.count = 0;
     this.#scene.add(this.#dust);
     this.#run = null;
+    this.#dressInk();
   }
 
   /** Put the world pose of profile distance x (and height y) on an object. */
@@ -462,6 +513,14 @@ export class Scene3D {
       r.position.set(cam.position.x + Math.cos(a) * 1000, cam.position.y - 140 + (r.userData.h as number) / 2, cam.position.z + Math.sin(a) * 1000);
     }
     this.#particles(v);
+    if (this.#ink?.on) {
+      for (const [root, g] of this.#inkBikes) {
+        g.u.uInkAnchor.value.copy(root.position);
+        if (root === this.#bike.root) g.u.uInkWobble.value = INK.riderWobble + INK.riderWobblePerSpeed * b.speed;
+      }
+      this.#renderer.getDrawingBufferSize(this.#res);
+      this.#ink.update(dt, b.speed, this.#res, this.#renderer.getPixelRatio());
+    }
     this.#renderer.render(this.#scene, cam);
 
     // Names above rivals, drawn by the 2D overlay.
@@ -516,6 +575,14 @@ class Group3D {
   constructor(course: Course) {
     this.#course = course;
     this.group.add(this.#terrain(), ...this.#decks(), ...this.#signs(), ...this.#flags(), ...this.#logs(), ...this.#rocks(), ...this.#trees());
+  }
+
+  /** World point on the terrain at profile distance x and lateral offset d (right is +), as the terrain mesh places it. */
+  at(x: number, d: number): [number, number, number] {
+    const pose = this.#course.plan.at(x);
+    const k = this.#course.plan.turn(x);
+    const e = this.#lat(d, k);
+    return [pose.x - Math.sin(pose.h) * e, this.#side(x, e, pose, this.#course.ground.height(x), this.#bridged(x), k), pose.z + Math.cos(pose.h) * e];
   }
 
   /** Terrain height at profile distance x and lateral offset d (right is +), for the camera to stay above it. */
@@ -612,6 +679,8 @@ class Group3D {
     geo.computeVertexNormals();
     const mesh = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1, flatShading: true, side: THREE.DoubleSide }));
     mesh.receiveShadow = true;
+    // Ink draws the ground with strokes, not an outline.
+    mesh.userData.inkNoHull = true;
     return mesh;
   }
 
@@ -645,6 +714,7 @@ class Group3D {
       geo.computeVertexNormals();
       const m = new THREE.Mesh(geo, deck.wall ? wallWood : wood);
       m.castShadow = m.receiveShadow = true;
+      m.userData.inkNoHull = true;
       out.push(m);
       for (let x = deck.xs[0]! + 1; x < deck.xs[n - 1]!; x += 2.2) {
         const i = deck.xs.findIndex((px) => px >= x);
