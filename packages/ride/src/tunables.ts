@@ -47,8 +47,9 @@ export function set(over: Overrides = {}, base: Readonly<Overrides> = DEFAULTS):
   const unknown: string[] = [];
   for (const [g, kv] of Object.entries(over)) {
     for (const [k, v] of Object.entries(kv)) {
-      const t = TUNABLES[g];
-      if (!t || !(k in t)) unknown.push(`${g}.${k}`);
+      // Own names only: a file's `__proto__` or `toString` must not reach Object.prototype.
+      const t = Object.hasOwn(TUNABLES, g) ? TUNABLES[g] : undefined;
+      if (!t || !Object.hasOwn(t, k)) unknown.push(`${g}.${k}`);
       else t[k] = v;
     }
   }

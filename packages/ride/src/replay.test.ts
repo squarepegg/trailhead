@@ -165,13 +165,15 @@ describe('determinism', () => {
     const keys = new Keys();
     const clock = new FixedStep();
     const ticks: Controls[] = [];
-    // 240 Hz: about every other frame runs no tick. Whip goes down and up inside one frame that runs none.
+    // 240 Hz: every other frame runs no tick. Whip goes down and up inside one frame that runs none.
     for (let frame = 0; frame < 8; frame++) {
-      if (frame === 3) {
+      if (frame === 2) {
         keys.down('KeyZ');
         keys.up('KeyZ');
       }
-      for (let n = clock.ticks(1 / 240); n > 0; n--) ticks.push(keys.take());
+      const n = clock.ticks(1 / 240);
+      if (frame === 2) expect(n).toBe(0);
+      for (let i = 0; i < n; i++) ticks.push(keys.take());
       keys.peek(); // what sound and effects read every frame
     }
     expect(ticks.filter((c) => c.tricks.whip)).toHaveLength(1);
@@ -224,6 +226,13 @@ describe('determinism', () => {
     ];
     for (const r of bad) expect(() => check(r), JSON.stringify({ ...(r as object), course: undefined, inputs: undefined })).toThrow();
     expect(changed()).toEqual({});
+    // Names come from a file: only the tables' own names are set, never Object.prototype's.
+    const sneaky = JSON.parse(JSON.stringify(good).replace('"tune":{}', '"tune":{"__proto__":{"toString":1,"constructor":2},"TUNING":{"constructor":3}}')) as Recording;
+    const p = new Playback(sneaky);
+    expect(p.unknown).toEqual(['__proto__.toString', '__proto__.constructor', 'TUNING.constructor']);
+    p.close();
+    expect(typeof ({} as { toString: unknown }).toString).toBe('function');
+    expect(TUNING.constructor).toBe(Object);
     expect(() => check({ ...good, strokes: [[0, 0.5], [7, 1]], tuneEvents: [{ t: 0, g: 'TUNING', k: 'grip', v: 1.1 }, { t: 0, g: 'TUNING', k: 'airDrag', v: 0.7 }] })).not.toThrow();
   });
 });
