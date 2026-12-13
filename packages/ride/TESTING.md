@@ -1,0 +1,100 @@
+# Testing the ride game
+
+Everything here runs from the repo root. Use Node 24 (what CI uses). The headless replay command needs at least Node 22.18, since it
+runs the TypeScript directly.
+
+## 1. Install
+
+```sh
+pnpm install
+```
+
+## 2. The automated checks
+
+```sh
+pnpm typecheck
+pnpm test                          # every package; the ride tests take a minute or two
+pnpm --filter @viz/ride build
+```
+
+`pnpm --filter @viz/ride test` runs only the ride tests. The recordings in `src/replays/` run as part of them and must replay bit for
+bit.
+
+CI: the Pages deploy runs `pnpm test` and the build on every push to main, and stops the deploy if they fail. The playtest workflow
+runs the browser playtests on pull requests that touch `packages/ride` or `packages/core`. Unit tests do not run on pull requests, so
+run them yourself before merging.
+
+## 3. Play it
+
+```sh
+pnpm --filter @viz/ride dev        # http://localhost:5200
+```
+
+- `/?demo` rides simulated repos, so the course is always the same. Without `?demo` it uses the public repos of `?user=` (default
+  squarepegg).
+- `/?demo&view=3d` or **V** switches to the 2.5D view.
+- `/sandbox.html` is the flat pump-track sandbox.
+- `?tune` adds the tuning sliders.
+
+Controls: Space, W, Up or Enter to start. M mutes, R restarts. The legend on screen has the rest.
+
+### Course spots on the demo course
+
+`?demo&at=<metres>` starts the rider at that point. These are where things are on the demo course as built today:
+
+| Spot | URL |
+| --- | --- |
+| A-Line flow run from the top (drop-in, step-down, berms, tables) | `/?demo&at=40` |
+| Step-down | `/?demo&at=290` |
+| Rock roll | `/?demo&at=450` |
+| Skinny deck | `/?demo&at=655` |
+| Send run: kicker line, then gap, double and drop | `/?demo&at=1362` |
+| Gap | `/?demo&at=1505` |
+| Second A-Line flow run | `/?demo&at=1817` |
+| Big drop | `/?demo&at=2945` |
+
+If the course changes, list the sections and features again with the same `buildCourse(new Demo(DEMO_NOW).snapshot(DEMO_NOW),
+DEMO_NOW)` call that `replay-cli.ts` uses.
+
+## 4. Record and replay
+
+In the game:
+
+1. Ride a bit, then press **P**. The browser downloads the run as a small JSON file.
+2. Press **O** and pick that file, or drop it on the page. It plays back. **Esc** stops watching.
+3. `/?replay=<url>` opens a recording from a URL.
+
+Headless, from the repo root:
+
+```sh
+pnpm --filter @viz/ride replay <file.json>                    # exit 1 if it does not replay as recorded
+pnpm --filter @viz/ride replay --trace 120 <file.json>        # also print the bike every second
+pnpm --filter @viz/ride replay --bot trickster <out.json>     # record a bot on the demo course
+pnpm --filter @viz/ride replay --bot trickster --keys <out.json>   # the same, on a keyboard, so the playtests can ride it
+```
+
+Paths are relative to where you run the command. To keep a run as a test, drop its file in `packages/ride/src/replays/`. After a
+deliberate physics change, `UPDATE_REPLAYS=1 pnpm --filter @viz/ride test` (or `replay --update`) stores the new outcomes.
+
+## 5. Browser playtests (Playwright)
+
+```sh
+pnpm --filter @viz/ride exec playwright install chromium      # once
+pnpm --filter @viz/ride playtest
+```
+
+They start their own dev server on port 5210 and:
+
+- ride every keyboard recording in `src/replays/` with real key presses, tick for tick, and check the browser's recording matches the
+  file bit for bit (`ride.pw.ts`);
+- click through P and O: ride 8 s, save, open the file, watch it play back (`save-open.pw.ts`);
+- replay every recording inside the page with no game loop and compare the state hash with Node on every tick (`engine.pw.ts`).
+
+Firefox and WebKit too: install them, then `PLAYTEST_ENGINES=all pnpm --filter @viz/ride playtest`. Screenshots and the HTML report
+land in `packages/ride/playwright-report/` and `test-results/` when `CI` is set.
+
+## 6. The ink look
+
+Open `/?demo&view=3d&look=ink`, or press **K** in the game to toggle it (it switches to the 2.5D view). Check the browser console for
+shader errors first: it had not been checked in a browser when it merged. The numbers to tune are `INK` in `src/ink.ts` (hatch density, line
+width, drawing rate).

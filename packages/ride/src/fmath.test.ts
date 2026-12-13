@@ -2,7 +2,10 @@ import { describe, expect, it } from 'vitest';
 import { Digest } from './digest.ts';
 import * as F from './fmath.ts';
 
-/** Inputs over the ranges the sim uses and far past them, plus random bit patterns (NaNs, subnormals, huge). The same in every engine. */
+/**
+ * Inputs over the ranges the sim uses and far past them, plus random bit patterns (NaNs, subnormals, huge). The same in every engine:
+ * the magnitudes come from `F.exp`, not `10 **`, because `**` with a fractional power is the engine's own (Node 22 and Node 24 differ).
+ */
 function inputs(n: number, seed: number): number[] {
   let s = seed;
   const rnd = () => {
@@ -14,7 +17,7 @@ function inputs(n: number, seed: number): number[] {
   const out: number[] = [0, -0, 1, -1, Infinity, -Infinity, NaN, Math.PI, -Math.PI, Math.PI / 2, 5e-324, 709.78, -745.2, 2 ** 52];
   for (let i = 0; i < n; i++) {
     const k = i % 3;
-    if (k === 0) out.push((rnd() - 0.5) * 10 ** (rnd() * 12 - 6));
+    if (k === 0) out.push((rnd() - 0.5) * F.exp((rnd() * 12 - 6) * Math.LN10));
     else if (k === 1) out.push((rnd() - 0.5) * 8);
     else {
       u[0] = (rnd() * 2 ** 32) >>> 0;
@@ -23,6 +26,19 @@ function inputs(n: number, seed: number): number[] {
     }
   }
   return out;
+}
+
+/** Past 2^19 * pi/2, `F.sin` and `F.cos` hand over to the engine's Math (the sim never gets there), so the hash leaves those out. */
+function engineTrig(x: number): boolean {
+  const f = new Float64Array([x]);
+  const ix = new Uint32Array(f.buffer)[1]! & 0x7fffffff;
+  return ix > 0x413921fb && ix < 0x7ff00000;
+}
+
+/** A NaN's payload bits are the engine's to choose, so every NaN hashes the same. */
+function put(d: Digest, v: number): void {
+  if (Number.isNaN(v)) d.bool(false);
+  else d.num(v);
 }
 
 const ONE = { sin: Math.sin, cos: Math.cos, atan: Math.atan, exp: Math.exp, log: Math.log, log2: Math.log2 } as const;
@@ -44,11 +60,13 @@ describe('fmath', () => {
 
   it('gives the same bits as when it was written (whatever this engine Math does)', () => {
     const d = new Digest();
-    for (const name of Object.keys(ONE) as (keyof typeof ONE)[]) for (const x of xs) d.num(F[name](x));
-    for (let i = 0; i < xs.length; i++) d.num(F.atan2(ys[i]!, xs[i]!));
-    expect(d.hex()).toBe('a81a4a07228df165');
+    for (const name of Object.keys(ONE) as (keyof typeof ONE)[]) {
+      for (const x of xs) if (!((name === 'sin' || name === 'cos') && engineTrig(x))) put(d, F[name](x));
+    }
+    for (let i = 0; i < xs.length; i++) put(d, F.atan2(ys[i]!, xs[i]!));
+    expect(d.hex()).toBe('601d9bc6440bea6c');
     const h = new Digest();
-    for (let i = 0; i < xs.length; i++) h.num(F.hypot(xs[i]!, ys[i]!));
-    expect(h.hex()).toBe('b9a09f37e25e43bc');
+    for (let i = 0; i < xs.length; i++) put(h, F.hypot(xs[i]!, ys[i]!));
+    expect(h.hex()).toBe('9466da9d66d17229');
   });
 });

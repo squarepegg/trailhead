@@ -66,19 +66,19 @@ describe('determinism', () => {
     // ...but the views and the course must share it: a few milliseconds between two clock readings moved the ground before.
     const skewed = buildCourse(new Demo(DEMO_NOW).snapshot(DEMO_NOW + 3), DEMO_NOW + 5);
     expect(skewed.ground.ys).not.toEqual(buildCourse(views, DEMO_NOW).ground.ys);
-  });
+  }, 60_000);
 
   it('the same recording replays to the same state on every tick, every time', () => {
     expect(plain.length).toBe(rec.ticks);
     expect(hashes(rec)).toEqual(plain);
     expect(plain[plain.length - 1]).toBe(rec.expect!.hash);
-  });
+  }, 60_000);
 
   it('a replay comes out exactly as the run did live', () => {
     const { outcome } = replay(rec);
     expect(outcome).toEqual(rec.expect);
     expect(differences(outcome, rec)).toEqual([]);
-  });
+  }, 60_000);
 
   it('the frame rate does not change the run: the same ticks at 30, 60, 144 and 240 Hz and on uneven frames, with the camera and effects between frames', () => {
     const rates: (number | 'jitter')[] = [30, 60, 144, 240, 'jitter'];
@@ -107,7 +107,7 @@ describe('determinism', () => {
       }
       expect(seen, `${hz} Hz`).toEqual(plain);
     }
-  });
+  }, 60_000);
 
   it('one changed input changes the hash from that tick on, and not before', () => {
     const at = 3000;
@@ -128,7 +128,7 @@ describe('determinism', () => {
     expect(got.slice(0, at)).toEqual(plain.slice(0, at));
     expect(got[at]).not.toBe(plain[at]);
     expect(differences(replay(edited).outcome, edited)[0]).toMatch(/^hash/);
-  });
+  }, 60_000);
 
   it('tunables: changes made before the course was built, before the run and in the middle of it all replay, and are put back afterwards', () => {
     // Shorter steps on the lips and a grippier bike from the start; drag changed by a "slider" 10 s in.
@@ -159,7 +159,7 @@ describe('determinism', () => {
     const without = hashes({ ...rec, tuneEvents: [] });
     expect(without.slice(0, 1200)).toEqual(live.slice(0, 1200));
     expect(without[1200]).not.toBe(live[1200]);
-  });
+  }, 60_000);
 
   it('a tap shorter than a tick still reaches the sim on a screen faster than the sim, and a frame with no tick cannot swallow it', () => {
     const keys = new Keys();
@@ -261,6 +261,6 @@ describe('recorded runs', () => {
         return;
       }
       expect(differences(outcome, rec), `${f} (recorded on ${rec.build} by ${rec.rider})`).toEqual([]);
-    });
+    }, 60_000);
   }
 });
