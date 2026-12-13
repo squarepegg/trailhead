@@ -16,6 +16,7 @@ import { MOVE_LABEL, MOVES } from './moves.ts';
 import { mountTune } from './tune.ts';
 import { FixedStep, Keys } from './input.ts';
 import { check, differences, Playback, Recorder, type Recording } from './replay.ts';
+import { buildTrail, trailById, TRAILS, type Trail } from './park.ts';
 import { keyPlan } from './keyplan.ts';
 import { changed, TUNABLES } from './tunables.ts';
 
@@ -39,6 +40,8 @@ interface Built {
   why: string;
   /** Start point (m): the page's `?at=` unless the course came from a recording. */
   at?: number;
+  /** The bike park trail it is, if it is one. */
+  trail?: string;
 }
 
 let pending: Built | null = null;
@@ -109,7 +112,9 @@ function newRun(b: Built): Run {
   const at = b.at ?? Number(params.get('at') ?? 2);
   const r = new Run(b.course, TUNING, at);
   if (recording && recording.recorder.ticks > 0) recorded = recording;
-  recording = { run: r, recorder: new Recorder({ build: __BUILD__, rider: navigator.userAgent, source: b.why, course: { now: b.now, views: b.views, tune: b.tune }, at }) };
+  const course: Recording['course'] = { now: b.now, views: b.views, tune: b.tune };
+  if (b.trail) course.trail = b.trail;
+  recording = { run: r, recorder: new Recorder({ build: __BUILD__, rider: navigator.userAgent, source: b.why, course, at }) };
   clock.reset();
   keys.forget();
   watch(r);
@@ -141,7 +146,30 @@ function make(views: ProjectView[], now: number, why: string): Built {
   return { course: buildCourse(views, now), views, now, tune: changed(), why };
 }
 
+/** A bike park trail, built from its recipe (and the tunables changed now). */
+function makeTrail(t: Trail): Built {
+  return { course: buildTrail(t), views: [], now: DEMO_NOW, tune: changed(), why: `bike park · ${t.name} · ?trail=${t.id}`, trail: t.id };
+}
+
+/** Ride a park trail: what the number keys do on the start and end cards. Keeps the page's address in step so a reload rides it again. */
+function pickTrail(t: Trail): void {
+  rebuild = () => makeTrail(t);
+  view.park = { trails: TRAILS, current: t.id };
+  const url = new URL(location.href);
+  url.searchParams.set('trail', t.id);
+  history.replaceState(null, '', url);
+  if (phase === 'over') phase = 'ready';
+  apply(rebuild());
+}
+
 async function load(): Promise<void> {
+  // The bike park, unless the page asks for repos (`?demo`, `?user=`): `?trail=<id>` picks the trail, A-Line if none.
+  if (!params.has('demo') && !params.has('user')) {
+    pickTrail(trailById(params.get('trail')) ?? trailById('a-line')!);
+    const url = params.get('replay');
+    if (url) await loadReplay(url);
+    return;
+  }
   const demo = () => {
     // The simulated repos on a fixed clock: the same demo course on every load.
     const views = new Demo(DEMO_NOW).snapshot(DEMO_NOW);
@@ -163,14 +191,16 @@ async function load(): Promise<void> {
     }
   }
   const url = params.get('replay');
-  if (url) {
-    try {
-      const res = await fetch(url);
-      if (!res.ok) throw new Error(`HTTP ${res.status}`);
-      play(await res.json(), url.split('/').pop() ?? url);
-    } catch (e) {
-      status = `could not load the replay ${url}: ${e instanceof Error ? e.message : String(e)}`;
-    }
+  if (url) await loadReplay(url);
+}
+
+async function loadReplay(url: string): Promise<void> {
+  try {
+    const res = await fetch(url);
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    play(await res.json(), url.split('/').pop() ?? url);
+  } catch (e) {
+    status = `could not load the replay ${url}: ${e instanceof Error ? e.message : String(e)}`;
   }
 }
 
@@ -298,6 +328,16 @@ addEventListener('keydown', (e) => {
   if (e.code === 'KeyP' && !e.repeat && !playback) return save();
   if (e.code === 'KeyO' && !e.repeat) return openFile();
   if (e.code === 'Escape') return stopPlayback();
+  // In the park, a number picks a trail on the start or end card.
+  const n = /^Digit([1-9])$/.exec(e.code);
+  if (n && view.park && !playback && phase !== 'run') {
+    const t = view.park.trails[Number(n[1]) - 1];
+    if (t) {
+      e.preventDefault();
+      pickTrail(t);
+    }
+    return;
+  }
   if (!GAME_KEYS.has(e.code)) return;
   e.preventDefault();
   if (!playback) keys.down(e.code);

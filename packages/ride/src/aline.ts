@@ -1,5 +1,5 @@
 import { Bike, NO_INPUT, TUNING, type Tuning } from './bike.ts';
-import { Ground, PathBuilder } from './ground.ts';
+import { Ground, overLimit, PathBuilder } from './ground.ts';
 import { atan, log } from './fmath.ts';
 
 /**
@@ -55,6 +55,16 @@ export const LINE = {
    * the fastest designed rider (`long` over the reference) carries there, so the line stays on the ground.
    */
   rollover: 28,
+  /** A gap's pit is this deep under the lip (m): short of the landing is down in it, a crash. */
+  pit: 4,
+  /** A drop's ledge: the run-out to its edge (m) and how far its face falls before the landing starts (m). */
+  ledge: 5,
+  dropFace: 1.2,
+  /**
+   * A kick-up the reference rider comes into faster than `maxRise` can take: 0 sheds the excess on a flat run-up; above 0, on a climb
+   * of this grade (rise over run) to the kick-up instead, so the line goes down, up and over the top rather than down and along.
+   */
+  climb: 0,
 };
 
 export type Line = typeof LINE;
@@ -87,6 +97,10 @@ export const LIMITS: { [K in keyof Line]: [number, number] } = {
   rockFace: [0.2, 1.2],
   rockLen: [2, 20],
   rollover: [14, 80],
+  pit: [1.5, 12],
+  ledge: [1, 20],
+  dropFace: [0.3, 5],
+  climb: [0, 0.4],
 };
 
 /** `LINE` as a line is built from it: each value within `LIMITS`, the low end if it is not a number, and `maxRise` at least `minRise`. */
@@ -105,10 +119,12 @@ export function saneLine(line: Line = LINE): Line {
 export const lipSlope = (): number => saneLine().lip;
 
 /** What a jump in the line is. */
-export type LineJump = 'table' | 'stepdown' | 'rockroll' | 'skinny';
+export type LineJump = 'table' | 'stepdown' | 'rockroll' | 'skinny' | 'gap' | 'drop';
 
 /** The reference rider: auto-pedal, as the game rides, and no other input. */
 const REF = { ...NO_INPUT, pedal: true };
+/** The reference rider braking (a `brake` line's zones). */
+const BRAKING = { ...NO_INPUT, brake: true };
 const STEP = 1 / 120;
 
 /** Recorded flight of the reference rider off one lip: take-off speed, and the path the ground under its wheels would trace. */
@@ -127,7 +143,7 @@ export interface Flight {
  * where it stopped, and a copy of the bike taken as it passed `mark`. With `dv`, the rider leaves the lip that much faster (or slower,
  * negative): the flight of a rider who came in faster or slower, for the speed window a landing is drawn for.
  */
-export function probe(p: PathBuilder, from: Bike, mark = Infinity, dv = 0): { flight: Flight | null; bike: Bike; atMark: Bike | null } {
+export function probe(p: PathBuilder, from: Bike, mark = Infinity, dv = 0, ride: (b: Bike) => typeof REF = () => REF): { flight: Flight | null; bike: Bike; atMark: Bike | null } {
   const lipX = p.x;
   const lipY = p.y;
   const g = new Ground([...p.xs, lipX + 0.5, lipX + 80], [...p.ys, lipY - 1, lipY - 300], p.pits, p.decks, p.rocks);
@@ -137,7 +153,7 @@ export function probe(p: PathBuilder, from: Bike, mark = Infinity, dv = 0): { fl
   let ticks = 0;
   let atMark: Bike | null = null;
   while (ticks++ < 120 * 30 && !b.crashed) {
-    b.step(REF);
+    b.step(ride(b));
     if (!atMark && b.x >= mark && b.grounded) atMark = b.fork(g);
     if (!b.grounded && b.x >= lipX - 0.6) break;
   }
@@ -180,14 +196,46 @@ export class LineBuilder {
   /** The reference rider as it passed the middle of the last straight landing: where each probe rides on from. */
   #ref: Bike;
   #mark: number;
+  /**
+   * With `brake`, a jump whose run-in comes in too fast is not given a flat run-up to shed the speed: the reference rider brakes in the
+   * last metres before the kick-up instead (`brakeZone`), so the line stays steep and speed control is the rider's job. Each zone is
+   * where, and down to what speed, the reference rider braked.
+   */
+  readonly brake: boolean;
+  readonly zones: { x0: number; x1: number; v: number }[] = [];
+  readonly #ride = (b: Bike): typeof REF =>
+    this.zones.some((z) => b.x >= z.x0 && b.x < z.x1 && b.speed > z.v) || (this.brake && overLimit(this.p.features, b.x, b.speed)) ? BRAKING : REF;
+
+  /** The reference rider as it started. */
+  readonly #start: Bike;
 
   /** Starts at the cursor of `p` (which should be on a straight stretch) with the reference rider 4 m back at `speed`. */
-  constructor(p: PathBuilder, speed: number, tuning: Tuning = TUNING, line: Line = LINE) {
+  constructor(p: PathBuilder, speed: number, tuning: Tuning = TUNING, line: Line = LINE, opts: { brake?: boolean } = {}) {
     this.p = p;
     this.L = saneLine(line);
     this.#ref = new Bike(groundOf(p), { ...tuning }, p.x - 4, speed);
+    this.#start = this.#ref.fork(groundOf(p));
     this.#mark = Infinity;
+    this.brake = opts.brake ?? false;
   }
+
+  /**
+   * The reference rider's speed as it passes each x (ascending) on the whole trail as built: the speed the line was built for there,
+   * and so the speed to put a rider back on the trail at after a crash. NaN where it never got (it does not crash on its own line).
+   */
+  speedsAt(xs: readonly number[]): number[] {
+    const b = this.#start.fork(groundOf(this.p));
+    const out = xs.map(() => NaN);
+    let i = 0;
+    for (let t = 0; t < 120 * 600 && i < xs.length && !b.crashed; t++) {
+      b.step(this.#ride(b));
+      while (i < xs.length && b.x >= xs[i]!) out[i++] = b.speed;
+    }
+    return out;
+  }
+
+  /** Metres before a kick-up where a braking reference rider sheds speed. */
+  static readonly brakeZone = 14;
 
   /** The steep roll-in at the top: over the crest onto `rollIn`, down it, and through a compression to the bottom of the first kick-up. */
   rollIn(): void {
@@ -215,7 +263,7 @@ export class LineBuilder {
 
   /** Speed of the reference rider at the end of the trail so far; with `move`, the restart point also moves up to the last landing. */
   #speedHere(move: boolean): number {
-    const r = probe(this.p, this.#ref, move ? this.#mark : Infinity);
+    const r = probe(this.p, this.#ref, move ? this.#mark : Infinity, 0, this.#ride);
     if (r.bike.crashed) throw new Error(`reference rider crashed (${r.bike.crashCause}) before x=${this.p.x.toFixed(1)}`);
     if (move && r.atMark) this.#ref = r.atMark;
     return r.flight?.speed ?? r.bike.speed;
@@ -243,8 +291,20 @@ export class LineBuilder {
     // Coming in faster than the tallest kick-up can take down to `lipSpeed`: a flat run-up first, long enough for drag to shed the
     // excess (v^2 falls as exp(-2 airDrag x / mass)), so every lip is ridden at the speed it was built for and the line never runs away.
     const t = this.#ref.tuning;
-    const most = L.lipSpeed * L.lipSpeed + 2 * g * L.maxRise * 0.85;
-    if (vb * vb > most) {
+    const most = L.lipSpeed * L.lipSpeed + (kind === 'drop' ? 0 : 2 * g * L.maxRise * 0.85);
+    let climbed = 0;
+    if (vb * vb > most && this.brake) {
+      this.zones.push({ x0: p.x - LineBuilder.brakeZone, x1: p.x + 1, v: Math.sqrt(most) });
+      vb = this.#speedHere(false);
+    } else if (vb * vb > most && L.climb > 0 && kind !== 'drop') {
+      // Up a climb: v^2 falls as (v0^2 + c) exp(-2 k x) - c, with k = airDrag / mass and c = g climb / k.
+      const k = t.airDrag / t.mass;
+      const c = (g * L.climb) / k;
+      const run = Math.min(80, log((vb * vb + c) / (most + c)) / (2 * k));
+      p.line(p.x + run, p.y + L.climb * run);
+      climbed = L.climb;
+      vb = this.#speedHere(false);
+    } else if (vb * vb > most) {
       const run = Math.min(80, (t.mass / (2 * t.airDrag)) * log((vb * vb) / most));
       p.line(p.x + run, p.y - 0.01 * run);
       vb = this.#speedHere(false);
@@ -253,7 +313,11 @@ export class LineBuilder {
     const x0 = p.x;
     const y0 = p.y;
     const wl = (2 * rise) / L.lip;
-    if (kind === 'skinny') {
+    if (kind === 'drop') {
+      // A ledge: off the compression onto a near-flat run-out to an edge, no kick-up.
+      p.spline([[x0, y0, 0], [x0 + 3, y0 - 0.06, -0.04]]);
+      p.line(p.x + L.ledge, p.y - 0.04 * L.ledge);
+    } else if (kind === 'skinny') {
       // A plank kicker on stilts: the deck rises off the bottom on the same curve, over dirt that stays low under it.
       const xs: number[] = [];
       const ys: number[] = [];
@@ -269,15 +333,15 @@ export class LineBuilder {
       p.xs.push(x0 + wl + 0.01);
       p.ys.push(y0 + rise);
     } else {
-      p.spline([[x0, y0, 0], [x0 + wl, y0 + rise, L.lip]]);
+      p.spline([[x0, y0, climbed], [x0 + wl, y0 + rise, L.lip]]);
     }
     const lipX = p.x;
     const lipY = p.y;
     if (kind === 'rockroll') p.rocks.push({ x0, x1: lipX });
-    const { flight, bike } = probe(p, this.#ref);
+    const { flight, bike } = probe(p, this.#ref, Infinity, 0, this.#ride);
     if (!flight) throw new Error(`reference rider did not leave the lip at x=${lipX.toFixed(1)}: from ${this.#ref.x.toFixed(1)} at ${this.#ref.speed.toFixed(1)}, ended at ${bike.x.toFixed(1)} going ${bike.speed.toFixed(1)}${bike.crashed ? `, crashed (${bike.crashCause})` : ''}, bottom ${vb.toFixed(1)}, rise ${rise.toFixed(1)}`);
-    const slow = (L.short > 0 && probe(p, this.#ref, Infinity, -Math.min(L.short, flight.speed - 2)).flight) || flight;
-    const fast = (L.long > 0 && probe(p, this.#ref, Infinity, L.long).flight) || flight;
+    const slow = (L.short > 0 && probe(p, this.#ref, Infinity, -Math.min(L.short, flight.speed - 2), this.#ride).flight) || flight;
+    const fast = (L.long > 0 && probe(p, this.#ref, Infinity, L.long, this.#ride).flight) || flight;
     this.flights.push(flight);
     if (kind === 'skinny') {
       // Back to the ditch under the deck's end.
@@ -292,9 +356,10 @@ export class LineBuilder {
     const deckY = lipY - L.deck;
     const deckFrom = kind === 'skinny' ? lipX + 0.5 : lipX + 1.2;
     const deckAt = (x: number) => deckY - 0.02 * (x - deckFrom);
-    let knuckle = Math.max(deckFrom + L.knuckle, slow.xs[0]!);
-    while (knuckle < lipX + 300 && along(slow, knuckle).y - L.clear > deckAt(knuckle)) knuckle += 0.25;
-    const ms = Math.max(-L.maxLand, Math.min(-0.1, along(flight, fallen(flight, kind === 'stepdown' ? L.stepDrop : L.tableDrop)).m));
+    let knuckle = kind === 'drop' ? lipX + 0.5 : Math.max(deckFrom + L.knuckle, slow.xs[0]!);
+    if (kind === 'drop') while (knuckle < lipX + 300 && along(slow, knuckle).y - L.clear > lipY - L.dropFace) knuckle += 0.1;
+    else while (knuckle < lipX + 300 && along(slow, knuckle).y - L.clear > deckAt(knuckle)) knuckle += 0.25;
+    const ms = Math.max(-L.maxLand, Math.min(-0.1, along(flight, fallen(flight, kind === 'stepdown' || kind === 'drop' ? L.stepDrop : L.tableDrop)).m));
     let xt = knuckle;
     while (xt < lipX + 300 && along(slow, xt).m > ms) xt += 0.1;
     const yt = along(slow, xt).y - L.clear;
@@ -302,7 +367,19 @@ export class LineBuilder {
       y: (x: number) => (x < xt ? along(slow, x).y - L.clear : yt + ms * (x - xt)),
       m: (x: number) => (x < xt ? along(slow, x).m : ms),
     };
-    if (kind === 'skinny') {
+    // A gap and a drop have no deck: a gap is a pit from its lip to the landing's wall, a drop a face straight down to its landing.
+    const open = kind === 'gap' || kind === 'drop';
+    const r = open ? 0 : L.knuckle;
+    if (kind === 'gap') {
+      const floor = lipY - L.pit;
+      p.line(lipX + 1, floor);
+      if (knuckle - 1 > p.x + 0.25) p.line(knuckle - 1, floor);
+      p.line(knuckle, land.y(knuckle));
+      p.pits.push({ x0: lipX, x1: knuckle });
+    } else if (kind === 'drop') {
+      p.line(lipX + 0.15, lipY - 0.3);
+      p.line(knuckle, land.y(knuckle));
+    } else if (kind === 'skinny') {
       // The dirt comes up under the plank's end to the table's deck: short off the plank, you case the deck as on any table.
       p.line(deckFrom, deckY);
     } else {
@@ -310,8 +387,7 @@ export class LineBuilder {
       p.spline([[lipX, lipY, L.lip], [deckFrom, deckY, 0]]);
     }
     // The deck to the knuckle, rounded over `knuckle` metres each side onto the landing.
-    const r = L.knuckle;
-    if (knuckle - r > p.x) p.line(knuckle - r, deckAt(knuckle - r));
+    if (!open && knuckle - r > p.x) p.line(knuckle - r, deckAt(knuckle - r));
     const k1 = Math.max(p.x + 0.25, knuckle + r);
     if (r > 0) p.spline([[p.x, p.y, -0.02], [k1, land.y(k1), land.m(k1)]]);
     // Where the fast rider's wheels meet it: the landing runs on `landLen` past that.
@@ -324,7 +400,7 @@ export class LineBuilder {
     p.line(end + L.landLen, ye + m * L.landLen);
     this.#mark = end + L.landLen / 2;
     this.#compress(m);
-    p.cases.push({ x0: lipX, x1: knuckle - r });
+    if (!open) p.cases.push({ x0: lipX, x1: knuckle - r });
     const zone = kind === 'rockroll' ? { x0: face0, x1: x0 } : { x0: knuckle - r, x1: end + L.landLen };
     p.features.push({ kind, x0: kind === 'rockroll' ? face0 - 5 : x0, x1: p.x, lip: lipX, speed: flight.speed, zone });
   }

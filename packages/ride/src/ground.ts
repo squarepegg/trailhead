@@ -180,7 +180,9 @@ export type Knot = readonly [x: number, y: number, slope: number];
 export interface Feature {
   kind:
     | 'kicker' | 'drop' | 'bigdrop' | 'gap' | 'double' | 'bridge' | 'rollers' | 'whoops' | 'logs' | 'skinny' | 'berm' | 'swell' | 'steep' | 'slab' | 'table'
-    | 'stepup' | 'stepdown' | 'rockroll' | 'wallride' | 'manual' | 'fork';
+    | 'stepup' | 'stepdown' | 'rockroll' | 'wallride' | 'manual' | 'fork'
+    // Park tech (`park.ts`): a steep chute, roots across the line, a rock garden, a ledge to drop off.
+    | 'chute' | 'roots' | 'garden' | 'ledge';
   x0: number;
   x1: number;
   /** Take-off lip x for jumps. */
@@ -192,6 +194,29 @@ export interface Feature {
    * manual pad's top, a fork's high line (its deck).
    */
   zone?: { x0: number; x1: number };
+  /**
+   * Tech (`park.ts`): the fastest a rider can enter it and come out on two wheels (m/s), measured when the trail is built. Faster is a
+   * crash waiting to happen; a rider who knows the line has scrubbed down to it by `x0` and holds it to `x1` (`overLimit`).
+   */
+  limit?: number;
+  /** The entry speeds (m/s) the limit was picked from: the widest window a rider got through it at, slowest and fastest. */
+  window?: [number, number];
+}
+
+/** How hard a rider who knows the line reckons the brakes slow the bike on a descent (m/s^2): where braking for a `limit` starts. */
+export const BRAKE_PLAN = 3;
+
+/**
+ * Whether a rider at `x` going `speed` should be braking for a feature's `limit`: inside it and over the limit, or before it and too fast
+ * to scrub down to the limit by its start at `BRAKE_PLAN`.
+ */
+export function overLimit(features: readonly Feature[], x: number, speed: number): boolean {
+  for (const f of features) {
+    if (f.limit === undefined || x >= f.x1 || speed <= f.limit) continue;
+    if (x >= f.x0 - 1) return true;
+    if (f.x0 - x < (speed * speed - f.limit * f.limit) / (2 * BRAKE_PLAN) + 3) return true;
+  }
+  return false;
 }
 
 /** Builds a ground left to right. Chunks append through the cursor and always end on the baseline slope, so they compose. */

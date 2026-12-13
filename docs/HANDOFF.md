@@ -6,6 +6,20 @@ Repo: `~/projects/me/viz` (github.com/squarepegg/trailhead, public). Live demo: 
 
 A 2D bike-park game over your repos. `pnpm --filter @viz/ride dev` (port 5200): the game at `/` (`?demo` = simulated repos, `?at=<x>` starts mid-course, `?tune` sliders), the pump-track sandbox at `/sandbox.html`. Checks: `pnpm typecheck && pnpm test && pnpm --filter @viz/ride build` (270 ride tests at last run). Commits so far: `0e7a4fa` S0 juice, `f048076` pump/consequences/doubles, `72b7261` sandbox, `866483c` lives + auto-pedal + flat sandbox, `f352fb6` air tricks. Feel is unjudged by any agent; headless runs prove mechanics, not fun.
 
+### Bike park (2026-12-13)
+
+`/` is now a bike park (`park.ts`): nine trails modelled on Whistler lines, each its own course, picked with `?trail=<id>` or keys 1 to 9
+on the start and end cards. Blues (Crank It Up, B-Line) climb into small tables and never need the brakes. Blacks: A-Line (tables and
+step-downs, down, up and over the top), Freight Train (bigger, faster, a bridge and drops; come in hot and you case), Duffman (roots,
+chute, rock face). Double blacks: Dirt Merchant (step-downs, drops, gaps over pits), Joyride (slab, ledge, skinny, rock face into a
+garden), Schleyer (roots, rock gardens, ledges, near-60% rock face). Pro: Crabapple Hits (six gaps, flights over 20 m). Jumps come from
+`aline.ts` (new kinds `gap` and `drop`, `climb` to shed speed on a rise into the kick-up, `brake` lines that need a speed check). Tech
+features (roots, gardens, ledges, bridges, skinnies) are measured for the window of speeds they can be ridden at (`Feature.window`,
+`limit`); bots brake to `limit`. Respawn speeds per checkpoint (`Course.respawn`). Recordings carry `course.trail`.
+Known gaps: game trails fall 1.3 to 3 times the real average (air drag is about twice a rider's); the steepest 10 m on jump lines is the
+landing slope (90%), which GPS numbers never show; 2D cannot model a skinny's balance or a hip; tech crashes are mostly "too slow, went
+over the bars". `park-report.ts` prints all of it.
+
 ### How it plays now
 
 - **Controls.** Pedalling is automatic (manual pedalling was tiring and competed with pumping). Space: hold to load, let go to push (pump on terrain, bunny hop on flat); in the air Space is superman. ↓ brake. ← → flip in the air. Z whip, X barspin, C can-can (taps); ↑ no-hander, ↓ tabletop, Space superman (holds). R or Enter restarts, M mutes, ↑/Space/Enter starts.

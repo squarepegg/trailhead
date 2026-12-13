@@ -2,6 +2,7 @@ import { NO_INPUT, type Controls } from './bike.ts';
 import { NO_TRICKS, TRICK } from './tricks.ts';
 import type { Run } from './run.ts';
 import { gradeAt } from './course.ts';
+import { overLimit } from './ground.ts';
 
 /** A scripted rider: reads the run, returns the controls for this tick. Used by tests to measure what skill is worth. */
 export type Bot = (run: Run) => Controls;
@@ -118,6 +119,8 @@ export function expertBot(skills: Skills = { pumpTerrain: true, pop: true }, bas
       }
       if ((f.kind === 'rollers' || f.kind === 'swell') && b.x >= f.x0 && b.x < f.x1) onRollers = true;
     }
+    // Tech (park trails): scrub down to each feature's measured limit before it and hold it through, as the trail was built for.
+    if (overLimit(run.course.features, b.x, b.speed)) brake = true;
     if (!special && onRollers && b.grounded && skills.pumpTerrain) {
       // Pump the terrain: hold from over the crest, let go as the dip comes.
       const r = g.slope(b.x) - (baseSlope ?? -gradeAt(run.course, b.x));

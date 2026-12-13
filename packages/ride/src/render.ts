@@ -1,9 +1,10 @@
 import type { Bike } from './bike.ts';
-import { sectionAt, signText, stretchAt } from './course.ts';
+import { RATING_NAME, sectionAt, signText, stretchAt, type Stretch } from './course.ts';
 import { FEEL } from './feel.ts';
 import { lineStrength, type Fx } from './fx.ts';
 import type { TrickId } from './tricks.ts';
 import type { Run } from './run.ts';
+import type { Trail } from './park.ts';
 
 export interface View {
   ctx: CanvasRenderingContext2D;
@@ -28,6 +29,32 @@ export interface View {
   ghost: Bike | null;
   /** Screen roll (rad, clockwise) of the world about the camera focus, so a descent reads steep; the sky and HUD stay level. */
   roll: number;
+  /** In the bike park: the trails the number keys pick on the start and end cards, and the one being ridden. */
+  park?: { trails: readonly Trail[]; current: string } | null;
+}
+
+/** A trail rating's colour: green circle, blue square, black diamond, double black diamond, orange pro line. */
+export const RATING_COLOR: Record<Stretch['rating'], string> = { green: '#2a9a4b', blue: '#2a6ad0', black: '#111', 'double-black': '#111', pro: '#e0701a' };
+
+/** Draw a rating's mark centred at (cx, cy), `r` its half size. */
+export function ratingMark(ctx: CanvasRenderingContext2D, rating: Stretch['rating'], cx: number, cy: number, r: number): void {
+  ctx.fillStyle = RATING_COLOR[rating];
+  ctx.beginPath();
+  const diamond = (x: number) => {
+    ctx.moveTo(x, cy - r * 1.3);
+    ctx.lineTo(x + r * 1.3, cy);
+    ctx.lineTo(x, cy + r * 1.3);
+    ctx.lineTo(x - r * 1.3, cy);
+    ctx.closePath();
+  };
+  if (rating === 'green') ctx.arc(cx, cy, r, 0, Math.PI * 2);
+  else if (rating === 'blue') ctx.rect(cx - r, cy - r, 2 * r, 2 * r);
+  else if (rating === 'black') diamond(cx);
+  else if (rating === 'double-black') {
+    diamond(cx - r * 0.75);
+    diamond(cx + r * 1.95);
+  } else ctx.ellipse(cx + r * 0.6, cy, r * 1.6, r, 0, 0, Math.PI * 2);
+  ctx.fill();
 }
 
 const sx = (v: View, x: number) => (x - v.camX) * v.scale + v.W * FEEL.anchorX;
@@ -279,24 +306,12 @@ function drawFeatures(v: View, left: number, right: number): void {
     ctx.fillStyle = '#fffe';
     const w = 12 * k;
     ctx.fillRect(x, y - 8 * k, w, 4.2 * k);
-    const c = s.rating === 'green' ? '#2a9a4b' : s.rating === 'blue' ? '#2a6ad0' : '#111';
-    ctx.fillStyle = c;
-    const r = 0.7 * k;
-    const cx = x + 1.2 * k;
-    const cy = y - 6 * k;
-    ctx.beginPath();
-    if (s.rating === 'green') ctx.arc(cx, cy, r, 0, Math.PI * 2);
-    else if (s.rating === 'blue') ctx.rect(cx - r, cy - r, 2 * r, 2 * r);
-    else {
-      ctx.moveTo(cx, cy - r * 1.3);
-      ctx.lineTo(cx + r * 1.3, cy);
-      ctx.lineTo(cx, cy + r * 1.3);
-      ctx.lineTo(cx - r * 1.3, cy);
-    }
-    ctx.fill();
+    const r = (s.trail ? 0.55 : 0.7) * k;
+    ratingMark(ctx, s.rating, x + 1.2 * k, y - 6 * k, r);
+    const nameX = s.rating === 'double-black' || s.rating === 'pro' ? 3.6 * k : 2.6 * k;
     ctx.fillStyle = `hsl(${s.view.hue} 50% 25%)`;
     ctx.font = `600 ${Math.max(10, 1.1 * k)}px system-ui, sans-serif`;
-    ctx.fillText(s.view.name, x + 2.6 * k, y - 6.3 * k, w - 3 * k);
+    ctx.fillText(s.view.name, x + nameX, y - 6.3 * k, w - nameX - 0.4 * k);
     ctx.font = `${Math.max(9, 0.8 * k)}px system-ui, sans-serif`;
     ctx.fillStyle = '#333';
     ctx.fillText(signText(s), x + 0.5 * k, y - 4.7 * k, w - k);
@@ -543,7 +558,21 @@ function drawHud(v: View): void {
   legend.forEach((l, i) => ctx.fillText(l, 20, ly + 20 + i * 16));
 
   const s = stretchAt(run.course, b.x);
-  if (s) {
+  if (s?.trail) {
+    // A park trail: its name and rating, the section you are in, and the real trail beside the game's.
+    const sec = sectionAt(s, b.x);
+    ctx.textAlign = 'center';
+    ctx.font = '600 15px system-ui, sans-serif';
+    const title = `${s.view.name} · ${RATING_NAME[s.rating]}`;
+    const tw = ctx.measureText(title).width;
+    ratingMark(ctx, s.rating, W / 2 - tw / 2 - 22, 23, 6);
+    ctx.fillStyle = '#222';
+    ctx.fillText(title, W / 2, 28);
+    ctx.font = '12px system-ui, sans-serif';
+    const r = s.trail.real;
+    const game = `${Math.round(s.x1 - s.x0)} m, ${Math.round(s.grade * (s.x1 - s.x0))} m down, ${Math.round(s.grade * 100)}% avg`;
+    ctx.fillText(`${sec?.label ?? ''} ${Math.round((sec?.grade ?? s.grade) * 100)}% · this trail ${game} · on the mountain ${r.length} m, ${r.drop} m down, ${Math.round(r.avg * 100)}% avg`, W / 2, 46);
+  } else if (s) {
     const days = Math.max(0, s.view.lastTouched - s.view.firstSeen) / 86_400_000;
     ctx.fillStyle = '#222';
     ctx.textAlign = 'center';
@@ -565,6 +594,7 @@ function drawHud(v: View): void {
   });
   ctx.globalAlpha = 1;
   ctx.fillStyle = '#222';
+  if (v.park && v.phase !== 'run') drawTrailChooser(v, v.park);
   if (v.phase === 'ready') {
     ctx.font = '600 20px system-ui, sans-serif';
     ctx.fillText('Press Space or ↑ to start · 3 lives · R restarts · M sound · P saves a recording · O watches one', W / 2, H * 0.2);
@@ -584,4 +614,37 @@ function drawHud(v: View): void {
     ctx.fillText(`rank ${run.rank}/${run.rivals.length + 1} · ${run.passes} repos passed`, W / 2, H * 0.14 + 98);
     ctx.fillText('Press ↑ / R to ride again', W / 2, H * 0.14 + 130);
   }
+}
+
+/** The park's trails on the start and end cards, each with its number key, rating and what it is like. */
+function drawTrailChooser(v: View, park: NonNullable<View['park']>): void {
+  const { ctx, W, H } = v;
+  const rowH = 30;
+  const w = Math.min(W - 40, 760);
+  const h = park.trails.length * rowH + 34;
+  const x = W / 2 - w / 2;
+  const y = Math.max(H * 0.2 + 40, H * 0.14 + 160);
+  ctx.fillStyle = '#fffe';
+  ctx.fillRect(x, y, w, h);
+  ctx.textAlign = 'left';
+  ctx.fillStyle = '#222';
+  ctx.font = '600 13px system-ui, sans-serif';
+  ctx.fillText('WHISTLER-STYLE BIKE PARK · press a number to pick a trail', x + 14, y + 20);
+  park.trails.forEach((t, i) => {
+    const ry = y + 34 + i * rowH;
+    if (t.id === park.current) {
+      ctx.fillStyle = '#ffe9a8';
+      ctx.fillRect(x + 4, ry - 4, w - 8, rowH - 2);
+    }
+    ctx.fillStyle = '#222';
+    ctx.font = '600 13px ui-monospace, Menlo, monospace';
+    ctx.fillText(String(i + 1), x + 14, ry + 14);
+    ratingMark(ctx, t.grade, x + 40, ry + 10, 6);
+    ctx.fillStyle = '#222';
+    ctx.font = '600 13px system-ui, sans-serif';
+    ctx.fillText(t.name, x + 66, ry + 9);
+    ctx.font = '11px system-ui, sans-serif';
+    ctx.fillStyle = '#444';
+    ctx.fillText(`${RATING_NAME[t.grade]} · ${t.about}`, x + 66, ry + 22, w - 80);
+  });
 }

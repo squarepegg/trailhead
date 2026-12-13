@@ -88,7 +88,7 @@ export class Run {
       this.crashSeq++;
       this.lives--;
       if (this.lives <= 0) this.over = true;
-      else b.respawn(cps[this.#checkpoint]!, RUN.respawnSpeed);
+      else b.respawn(cps[this.#checkpoint]!, this.course.respawn?.[this.#checkpoint] ?? RUN.respawnSpeed);
       this.moves.reset(b);
       return;
     }
