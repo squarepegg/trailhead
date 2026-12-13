@@ -40,8 +40,8 @@ jobs:
             packages/ride/test-results
           retention-days: 14
 
-  # Do Firefox and Safari's engines give the same runs as V8? Recordings only promise to match on the engine that made them, so this
-  # job reports and never blocks.
+  # Do Firefox and Safari's engines give the same runs as V8? They should, since the sim's Math is fmath.ts. This job reports and
+  # never blocks: WebKit is slow on a runner.
   other-engines:
     runs-on: ubuntu-latest
     timeout-minutes: 40
