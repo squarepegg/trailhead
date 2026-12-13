@@ -1,5 +1,6 @@
 import { DAY_MS, hash32, type ProjectView } from '@viz/core';
-import { aLineRun, aLineSets, arrivalSpeed, LINE } from './aline.ts';
+import { arrivalSpeed, LINE, LINE_JUMPS, LineBuilder, type LineJump } from './aline.ts';
+import { TUNING } from './bike.ts';
 import * as C from './chunks.ts';
 import { Ground, PathBuilder, type Feature } from './ground.ts';
 import { Plan } from './plan.ts';
@@ -15,14 +16,12 @@ export const MAP = {
   freshDays: 7,
   /** idle this long: dormant. A gentle drop-in, rollers and one small kicker only, so a quiet repo is mellow, never harder. */
   dormantDays: 60,
-  /** Drop-in slope (rise over run, downhill) = run grade + 0.08 + 0.15 * (1 - exp(-heat / 6)): hot repos drop in steeper. Dormant ones use grade + `dormantPitch`. */
-  pitchBase: 0.08,
-  pitchRange: 0.15,
-  dormantPitch: 0.05,
+  /** Roll-in slope (rise over run, downhill) = run grade + 0.15 + 0.2 * (1 - exp(-heat / 6)): hot repos drop in steeper. Dormant ones use grade + `dormantPitch`. */
+  pitchBase: 0.15,
+  pitchRange: 0.2,
+  dormantPitch: 0.08,
   heatScale: 6,
-  /** Length of the steep face of a drop-in (m). */
-  dropLen: 30,
-  /** A lap is the most recently touched repos. With sections and the A-Line flow run a 6-repo lap is about 5 minutes (4 km on the demo). */
+  /** A lap is the most recently touched repos. */
   maxStretches: 6,
   /** Heat at which a repo is hot: an extra tech feature, an extra send feature, an extra berm-and-table pair on a flow run. */
   threeFeatureHeat: 3,
@@ -34,16 +33,17 @@ export const MAP = {
 export type Style = 'flow' | 'tech' | 'send' | 'woods';
 
 /**
- * Baseline grade of a run (downhill rise over run, positive) by style; dormant repos get the mellow one whatever their style.
- * It is the baseline each section offsets from via SECTION_GRADE; a section's chunks sit on that sum and end on it. Mutable for `?tune` (R rebuilds the course).
- * Coasting top speed on each (measured, airDrag 0.6): 0.14 13.2 m/s, 0.16 14.1, 0.18 15.0, 0.20 15.8, 0.22 16.6.
+ * The fall line of a run (downhill rise over run, positive) by style; dormant repos get the mellow one whatever their style. The whole
+ * run keeps this grade between its features: kick-ups rise off it, decks, berms and rollers follow it, landings fall steeper than it
+ * and ease back onto it (`aline.ts`). A run's average comes out steeper still, from its landings. Mutable for `?tune` (R rebuilds).
+ * Coasting top speed on a straight fall line (airDrag 0.6): 12% 12.6 m/s, 20% 16.4, 24% 17.9, 30% 19.9.
  */
 export const GRADE: Record<Style | 'dormant', number> = {
-  flow: 0.18,
-  tech: 0.21,
+  flow: 0.16,
+  tech: 0.2,
   send: 0.2,
-  woods: 0.16,
-  dormant: 0.14,
+  woods: 0.15,
+  dormant: 0.1,
 };
 
 export interface Stretch {
@@ -56,16 +56,16 @@ export interface Stretch {
   rolls: number;
   /** Trail rating on the sign: green dormant, blue normal, black fresh. */
   rating: 'green' | 'blue' | 'black';
-  /** Slope of the opening drop-in, from heat (positive, downhill). */
+  /** Slope of the opening roll-in, from heat (positive, downhill). */
   pitch: number;
-  /** Baseline grade of the run (positive, downhill), from its style; each section sits on this plus its SECTION_GRADE offset. */
+  /** Fall line of the run (positive, downhill), from its style (`GRADE`). */
   grade: number;
   /** The opening drop-in: dirt, or rock for a tech stretch. */
   dropIn: 'steep' | 'slab';
   style: Style;
-  /** The pool features the sections placed, in order. Kickers, rollers and the drop-in are not in it. */
+  /** The pool features the run placed, in order (berms included). Rollers and the roll-in are not in it. */
   extras: Extra[];
-  /** The run as named sections, top to bottom: a drop-in, then the style's mix, then a finish line. */
+  /** The run as named sections, top to bottom: a drop-in, a pump section, one section per set of features, then a finish line. */
   sections: Section[];
 }
 
@@ -76,76 +76,71 @@ export interface Section {
   kind: SectionKind;
   x0: number;
   x1: number;
-  /** Baseline grade of this section (positive, downhill): the run's grade plus the section's offset. */
+  /** Grade the section actually drops (positive, downhill): from the ground at its ends. */
   grade: number;
 }
 
-/**
- * Grade of each section over the run's grade (positive is steeper). Mutable for `?tune` (R rebuilds the course).
- * Tech and send sit a little steeper; the pump section is flatter, so speed there comes from pumping. Coasting top speed
- * (airDrag 0.6): 8% 9.8 m/s, 10% 11.1, 12% 12.2, 15% 13.7, 23% 16.9.
- */
-export const SECTION_GRADE: Record<Exclude<SectionKind, 'drop-in'>, number> = {
-  flow: 0,
-  tech: 0.02,
-  send: 0.01,
-  pump: -0.06,
-  finish: 0,
-};
+/** What a set of features in a run is called, by style: its sections and its sign. */
+export const SET_KIND: Record<Style, Exclude<SectionKind, 'drop-in' | 'pump' | 'finish'>> = { flow: 'flow', tech: 'tech', send: 'send', woods: 'flow' };
 
-/** Berm and table pairs in a flow section of a send or woods run (a flow run's flow section is its A-Line, `aline.ts`). */
-export const FLOW_REPS = { short: 1 } as const;
+export type Extra = 'berm' | 'skinny' | 'logs' | 'whoops' | 'bigdrop' | 'bridge' | 'drop' | 'double' | 'table' | 'stepup' | 'stepdown' | 'rockroll' | 'wallride' | 'manual' | 'fork' | 'gap';
+
+/** Built features (`chunks.ts`) that a line places on its fall line between jumps. */
+export type LineChunk = 'logs' | 'fork' | 'bridge' | 'wallride' | 'manual' | 'whoops';
+/** One thing in a set: a jump of the line, a berm, or a built feature. */
+export type Element = LineJump | LineChunk | 'berm';
 
 /**
- * The middle of a run by style (between its drop-in and its finish line); the repo's hash rotates the order. Dormant runs are always
- * pump then flow. A flow run is an A-Line (`aline.ts`): its middle is one long flow section of jump sets.
- */
-export const MIX: Record<Style, Exclude<SectionKind, 'drop-in' | 'finish'>[]> = {
-  flow: ['flow'],
-  tech: ['tech', 'pump'],
-  send: ['send', 'flow'],
-  woods: ['tech', 'flow'],
-};
-
-export type Extra = 'berm' | 'skinny' | 'logs' | 'whoops' | 'bigdrop' | 'bridge' | 'drop' | 'double' | 'table' | 'stepup' | 'stepdown' | 'rockroll' | 'wallride' | 'manual' | 'fork';
-
-/**
- * The pool: every extra (an `Extra`) a style's run places, and no other; its sections decide where. Kickers, gaps and rollers are not
- * extras: the jump line (events) and the age rollers go on every run whatever its style. A dormant run places only berms from the pool.
- * `table` on the list is also what puts tables in the flow section and the finish line; `wallride` puts a wall in a flow section
- * without tables; `manual` puts a manual pad in the pump section (bare rock on a tech run). A flow run's list is its A-Line's jumps
- * (`aLineSets`): tables, step-downs, a rock roll, a skinny when fresh, and the berms between sets.
+ * The pool: every extra a style's run places, and no other. Every run is a line on its fall line (`aline.ts`): a roll-in, the age
+ * rollers, then sets of features with a berm before each set after the first (and before any jump the line comes into too fast).
+ * The events set how many tables open the first set; a fresh repo ends it with a gap. A dormant run places one table between berms.
  */
 export const STYLES: Record<Style, Extra[]> = {
-  flow: ['berm', 'table', 'stepdown', 'rockroll', 'skinny'],
-  tech: ['logs', 'skinny', 'bridge', 'rockroll', 'fork', 'whoops', 'manual'],
-  send: ['bigdrop', 'double', 'drop', 'stepdown', 'berm', 'table'],
-  woods: ['logs', 'skinny', 'bridge', 'rockroll', 'fork', 'berm', 'wallride'],
+  flow: ['berm', 'table', 'stepdown', 'rockroll', 'skinny', 'gap'],
+  tech: ['berm', 'table', 'rockroll', 'skinny', 'stepdown', 'logs', 'fork', 'bridge', 'manual', 'whoops', 'gap'],
+  send: ['berm', 'table', 'drop', 'stepdown', 'gap'],
+  woods: ['berm', 'table', 'skinny', 'rockroll', 'wallride', 'logs', 'fork', 'bridge', 'gap'],
 };
-/** Features a tech section and a send section pick from, in the order the hash rotates. */
-export const TECH: Extra[] = ['logs', 'rockroll', 'fork', 'skinny', 'bridge'];
-export const SEND: Extra[] = ['stepdown', 'bigdrop', 'double', 'drop'];
+/** The built features a tech or woods run puts between its jumps, in the order the repo's hash rotates them. */
+export const TECH: LineChunk[] = ['logs', 'fork', 'bridge'];
 const STYLE_NAMES = Object.keys(STYLES) as Style[];
 
-const place = (p: PathBuilder, e: Extra): void => {
+/** The two sets of a run, top to bottom. The second follows a berm. */
+export function setsFor(style: Style | 'dormant', kickers: number, hot: boolean, fresh: boolean, turn = 0): Element[][] {
+  if (style === 'dormant') return [['berm', 'table', 'berm']];
+  const t = Array.from({ length: kickers }, () => 'table' as const);
+  const gap: Element[] = fresh ? ['gap'] : [];
+  const c = (i: number): LineChunk => TECH[(turn + i) % TECH.length]!;
+  // A busy repo gets one more jump at the end of its second set.
+  const more = (e: Element): Element[] => (hot ? [e] : []);
+  switch (style) {
+    case 'flow': {
+      return [[...t, 'stepdown', ...gap], ['rockroll', 'table', fresh ? 'skinny' : 'stepdown', ...more('table')]];
+    }
+    case 'send': {
+      return [[...t, 'drop', ...gap], ['stepdown', 'table', 'drop', ...more('stepdown')]];
+    }
+    case 'tech': {
+      return [[...t, 'rockroll', c(0), 'skinny', ...gap], [c(1), 'rockroll', 'stepdown', ...more('skinny')]];
+    }
+    case 'woods': {
+      return [[...t, 'wallride', 'skinny', ...gap], [c(0), 'table', 'rockroll', ...more('table')]];
+    }
+  }
+}
+
+const place = (p: PathBuilder, e: LineChunk): void => {
   switch (e) {
-    case 'berm': return C.berm(p);
-    case 'skinny': return C.skinny(p);
     case 'logs': return C.logs(p);
     case 'whoops': return C.whoops(p);
-    case 'bigdrop': return C.bigDrop(p);
     case 'bridge': return C.bridge(p);
-    case 'drop': return C.drop(p);
-    case 'double': return C.double(p);
-    case 'table': return C.table(p);
-    case 'stepup': return C.stepUp(p);
-    case 'stepdown': return C.stepDown(p);
-    case 'rockroll': return C.rockRoll(p);
     case 'wallride': return C.wallride(p);
-    case 'manual': return C.manualPad(p);
+    case 'manual': return C.manualPad(p, true);
     case 'fork': return C.fork(p);
   }
 };
+
+const EXTRAS = new Set<string>(['berm', 'skinny', 'logs', 'whoops', 'bigdrop', 'bridge', 'drop', 'double', 'table', 'stepup', 'stepdown', 'rockroll', 'wallride', 'manual', 'fork', 'gap']);
 
 export interface Course {
   ground: Ground;
@@ -208,131 +203,50 @@ export function buildCourse(views: readonly ProjectView[], now = Date.now()): Co
     const x0 = p.x;
     const idle = (now - v.lastTouched) / DAY_MS;
     const dormant = dormantOf(v);
-    const fresh = idle <= MAP.freshDays;
+    const fresh = idle <= MAP.freshDays && !dormant;
     const hot = v.heat >= MAP.threeFeatureHeat;
-    const kickers = dormant ? 1 : kickersFor(v);
+    const kickers = kickersFor(v);
     const rolls = rollsFor(v);
     const h = hash32(v.path);
     const style = styleOf(v);
     const grade = gradeFor(style, dormant);
-    const pool = STYLES[style];
-    const has = (e: Extra) => pool.includes(e);
-    const extras: Extra[] = [];
-    const put = (e: Extra) => {
-      place(p, e);
-      extras.push(e);
-    };
-    const sections: Section[] = [];
     const dropIn = style === 'tech' && !dormant ? 'slab' : 'steep';
-
-    if (style === 'flow' && !dormant) {
-      // An A-Line run: a real downhill line (`aline.ts`), not chunks on a baseline. Its sections are the roll-in, the jump sets
-      // and the finish. The drop-in's and flow section's grades are what they actually drop; the finish is on the run's grade.
-      const run = aLineRun(p, aLineSets(kickers, hot, fresh), arrivalSpeed(p), -grade);
-      // The finish: the run-out, the age rollers, and a roller onto the baseline.
-      C.rollers(p, rolls);
-      C.rollers(p, 1, 12, 0.6);
-      const drop = (a: number, b: number) => (heightAt(p, a) - heightAt(p, b)) / (b - a);
-      for (const f of p.features) if (f.x0 >= x0 && (f.kind === 'berm' || run.jumps.includes(f.kind as never))) extras.push(f.kind as Extra);
-      sections.push(
-        { kind: 'drop-in', x0, x1: run.jumpsAt, grade: drop(x0, run.jumpsAt) },
-        { kind: 'flow', x0: run.jumpsAt, x1: run.runOutAt, grade: drop(run.jumpsAt, run.runOutAt) },
-        { kind: 'finish', x0: run.runOutAt, x1: p.x, grade },
-      );
-      stretches.push({ view: v, x0, x1: p.x, fresh, dormant, kickers: run.jumps.length, rolls, pitch: LINE.rollIn, grade, dropIn: 'steep', style, extras, sections, rating: fresh ? 'black' : 'blue' });
-      checkpoints.push(p.x);
-      continue;
-    }
-
-    // Drop-in: starts on the previous run's grade and lands on this run's, so runs of different grades join smoothly.
-    let from = p.slope;
-    p.slope = -grade;
-    const pitch = dropIn === 'slab' ? grade + C.SLAB_OVER : dormant ? grade + MAP.dormantPitch : pitchFor(v, grade);
-    if (dropIn === 'slab') C.slab(p, from);
-    else C.steep(p, -pitch, MAP.dropLen, 'steep', from);
-    sections.push({ kind: 'drop-in', x0, x1: p.x, grade });
-
-    // The style's mix, rotated by the hash. The jump line (events -> kickers) and a fresh repo's gap go in the send section if
-    // there is one, else in the finish line.
-    const mix = dormant ? (['pump', 'flow'] as const) : MIX[style];
-    const turn = dormant ? 0 : (h >>> 3) % mix.length;
-    const middle = mix.map((_, i) => mix[(turn + i) % mix.length]!);
-    const sends = middle.includes('send');
-    let techAt = (h >>> 7) % TECH.length;
-    let sendAt = (h >>> 11) % SEND.length;
-    const jumpLine = (big: boolean) => {
-      for (let i = 0; i < kickers; i++) {
-        C.rollers(p, 1, 8, 0.5);
-        C.kicker(p, big ? 1.6 : 1.1);
-      }
-      if (fresh) C.gap(p);
-    };
-    const section = (kind: Exclude<SectionKind, 'drop-in'>, build: () => void) => {
+    const pitch = dormant ? grade + MAP.dormantPitch : pitchFor(v, grade);
+    const sections: Section[] = [];
+    const drop = (a: number, b: number) => (heightAt(p, a) - heightAt(p, b)) / (b - a);
+    const section = (kind: SectionKind, build: () => void) => {
       const sx = p.x;
-      from = p.slope;
-      p.slope = -(grade + SECTION_GRADE[kind]);
-      C.regrade(p, from);
       build();
-      sections.push({ kind, x0: sx, x1: p.x, grade: -p.slope });
+      sections.push({ kind, x0: sx, x1: p.x, grade: drop(sx, p.x) });
     };
-    for (const kind of middle) {
-      section(kind, () => {
-        switch (kind) {
-          case 'flow': {
-            // Berm, table (a woods flow section: berm, wallride, berm; a dormant one: berm, roller, berm).
-            const reps = dormant ? 1 : FLOW_REPS.short;
-            for (let i = 0; i < reps; i++) {
-              put('berm');
-              if (has('table') && !dormant) put('table');
-              else if (has('wallride') && !dormant) put('wallride');
-              else C.rollers(p, 1, 12, 0.6);
-            }
-            if (dormant || !has('table')) put('berm');
-            break;
-          }
-          case 'tech': {
-            const n = hot ? 3 : 2;
-            for (let i = 0; i < n; i++) {
-              // A straight lead-in: a short roller here launches a rider at speed onto the next feature.
-              if (i > 0) p.line(p.x + 10, p.y + 10 * p.slope);
-              put(TECH[techAt++ % TECH.length]!);
-            }
-            break;
-          }
-          case 'send': {
-            jumpLine(true);
-            const n = hot ? 2 : 1;
-            for (let i = 0; i < n; i++) {
-              C.rollers(p, 1, 8, 0.5);
-              put(SEND[sendAt++ % SEND.length]!);
-            }
-            break;
-          }
-          case 'pump':
-            C.rollers(p, rolls);
-            if (!dormant && has('manual')) {
-              if (style === 'tech') {
-                C.manualPad(p, true);
-                extras.push('manual');
-              } else put('manual');
-            }
-            if (!dormant) put('whoops');
-            break;
-        }
-      });
-    }
-    // Finish line: the age rollers if no pump section took them, the jump line unless the send section had it, then a table where the
-    // style has one, then a roller onto the baseline.
-    section('finish', () => {
-      if (!middle.includes('pump')) C.rollers(p, rolls);
-      if (!sends) jumpLine(!dormant);
-      if (has('table') && !dormant) {
-        C.rollers(p, 1, 8, 0.5);
-        put('table');
+    // The whole run is one line down its fall line (`aline.ts`): a roll-in, the age rollers, the sets, a run-out.
+    const L = new LineBuilder(p, arrivalSpeed(p), TUNING, LINE, grade);
+    let jumps = 0;
+    const element = (e: Element) => {
+      if ((LINE_JUMPS as readonly string[]).includes(e)) {
+        L.jump(e as LineJump);
+        jumps++;
+      } else if (e === 'berm') L.berm();
+      else L.chunk((q) => place(q, e as LineChunk));
+    };
+    section('drop-in', () => L.rollIn(pitch, dropIn === 'slab'));
+    section('pump', () => {
+      L.rollers(rolls);
+      if (style === 'tech' && !dormant) {
+        element('manual');
+        element('whoops');
       }
-      C.rollers(p, 1, 12, 0.6);
     });
-    stretches.push({ view: v, x0, x1: p.x, fresh, dormant, kickers, rolls, pitch, grade, dropIn, style, extras, sections, rating: dormant ? 'green' : fresh ? 'black' : 'blue' });
+    const sets = setsFor(dormant ? 'dormant' : style, kickers, hot, fresh, (h >>> 7) % TECH.length);
+    sets.forEach((set, i) => {
+      section(dormant ? 'flow' : SET_KIND[style], () => {
+        if (i > 0) L.berm();
+        set.forEach(element);
+      });
+    });
+    section('finish', () => L.runOut(L.fall, 25));
+    const extras = p.features.filter((f) => f.x0 >= x0 && EXTRAS.has(f.kind)).map((f) => f.kind as Extra);
+    stretches.push({ view: v, x0, x1: p.x, fresh, dormant, kickers: jumps, rolls, pitch, grade, dropIn, style, extras, sections, rating: dormant ? 'green' : fresh ? 'black' : 'blue' });
     checkpoints.push(p.x);
   }
   // Finish run-out.

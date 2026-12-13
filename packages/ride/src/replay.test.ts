@@ -41,7 +41,8 @@ afterEach(() => {
   set();
 });
 
-describe('determinism', () => {
+// Each of these builds the demo course (about 1 s; a long line of jumps sized by riding them) one or more times.
+describe('determinism', { timeout: 30_000 }, () => {
   const rec = recordTrickster(60);
   const plain = hashes(rec);
 
@@ -242,7 +243,7 @@ describe('determinism', () => {
  * game with P and drop it in the folder. After a deliberate physics change, `UPDATE_REPLAYS=1 pnpm --filter @viz/ride test` (or the
  * `replay --update` command) stores the new outcomes; `require` is kept, so a hand-written "must not crash" still guards the fix.
  */
-describe('recorded runs', () => {
+describe('recorded runs', { timeout: 30_000 }, () => {
   const dir = join(import.meta.dirname, 'replays');
   const files = readdirSync(dir).filter((f) => f.endsWith('.json'));
 

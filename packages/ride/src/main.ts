@@ -5,7 +5,7 @@ import { Camera } from './camera.ts';
 import { LINE } from './aline.ts';
 import { ROLL, SHAPE } from './chunks.ts';
 import { WALL } from './ground.ts';
-import { buildCourse, DEMO_NOW, GRADE, gradeAt, SECTION_GRADE, type Course } from './course.ts';
+import { buildCourse, DEMO_NOW, GRADE, gradeAt, type Course } from './course.ts';
 import { FEEL } from './feel.ts';
 import { Fx } from './fx.ts';
 import { draw, drawOverlay, type View } from './render.ts';
@@ -69,7 +69,7 @@ const view: View = { ctx, W: 0, H: 0, run: null as unknown as Run, best, status,
 const tunableName = new Map<object, string>(Object.entries(TUNABLES).map(([name, t]) => [t, name]));
 if (params.has('tune')) {
   mountTune(
-    { TUNING, FEEL, 'GRADE (run)': GRADE, 'SECTION_GRADE (offset on the run)': SECTION_GRADE, 'SHAPE (step-ups, step-downs, rock rolls, walls, manual pads, forks; rebuild)': SHAPE, 'ROLL (rollers on steep runs; rebuild)': ROLL, 'LINE (A-Line runs: roll-in, lips, landings; rebuild)': LINE, 'WALL (stick)': WALL, 'MOVES (points)': MOVES },
+    { TUNING, FEEL, 'GRADE (fall line of a run; rebuild)': GRADE, 'SHAPE (step-ups, step-downs, rock rolls, walls, manual pads, forks; rebuild)': SHAPE, 'ROLL (rollers on steep runs; rebuild)': ROLL, 'LINE (every run: fall line, roll-in, lips, landings, berms, rollers; rebuild)': LINE, 'WALL (stick)': WALL, 'MOVES (points)': MOVES },
     { 'rebuild course (R)': () => start(true) },
     // A slider moved mid-run changes the sim from the next tick: the recording logs it so a replay does the same.
     (section, key, value) => {

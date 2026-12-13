@@ -15,51 +15,39 @@ function ride(bot: Bot, seconds: number): Run {
 }
 
 describe('what skill is worth on a whole course', () => {
-  // The slowest finishers (the expert and the trickster, who slow for every lip) take 366 s on the demo course: about 6% headroom.
-  const T = 390;
+  // Every rider who stays on the bike takes about 413 s on the demo course (the fall line sets the pace): about 9% headroom.
+  const T = 450;
   const finished = (r: Run) => r.over && !r.dead;
+  const coast = ride(coastBot, T);
   const pedal = ride(pedalBot, T);
   const steady = ride(expertBot({ pumpTerrain: false, pop: false }), T);
   const pump = ride(expertBot({ pumpTerrain: true, pop: false }), T);
   const expert = ride(expertBot(), T);
   const trickster = ride(expertBot({ pumpTerrain: true, pop: true, tricks: true }), T);
 
-  it('a rider who does nothing, or only pedals, does not get through the course', () => {
-    expect(finished(ride(coastBot, T))).toBe(false);
-    expect(finished(pedal)).toBe(false);
-    expect(pedal.crashes).toBeGreaterThan(0);
+  it('the whole course is one rideable line: a rider who does nothing gets down it without a crash', () => {
+    // Every run is a line down its fall line with jumps sized for the rider who rolls in (`aline.ts`), so no input is the floor,
+    // not a crash. The old send doubles that took the pedal rider out are gone.
+    for (const r of [coast, pedal, steady]) expect([finished(r), r.crashes]).toEqual([true, 0]);
   });
 
-  it('a rider who only manages speed before jumps finishes without a crash, with a modest score', () => {
-    expect(finished(steady)).toBe(true);
-    expect(steady.crashes).toBe(0);
+  it('pumping and popping finish clean, and cost little on a line ridden at the speed it was built for', () => {
+    // Every lip is ridden at its built speed, so pumping and popping add almost no air: on the demo course they come out within
+    // about 5% of the safe rider, the expert a little under (it brakes before lips it would reach fast). Scoring them is open work.
+    for (const r of [pump, expert]) expect([finished(r), r.crashes]).toEqual([true, 0]);
+    expect(pump.score).toBeGreaterThan(steady.score * 0.95);
+    expect(expert.score).toBeGreaterThan(steady.score * 0.9);
   });
 
-  it('pumping the terrain adds score on top, and popping lips and hopping logs adds more', () => {
-    expect(finished(pump)).toBe(true);
-    // The A-Line runs are jumps, berms and faces, with rollers only in their finish; their lips are ridden at the speed they were
-    // built for (flat run-ups shed the rest, and the bots brake to it), so pumping gains almost nothing there. On the demo course it
-    // adds about 0.2%: the 2 to 3% it used to show was mostly cased decks re-launching a second, scoring air. Not losing score is
-    // what this checks; making pumping a jump line pay is the next stage's scoring work.
-    expect(pump.score).toBeGreaterThanOrEqual(steady.score);
-    expect(finished(expert)).toBe(true);
-    expect(expert.crashes).toBe(0);
-    expect(expert.score).toBeGreaterThan(pump.score * 1.1);
-  });
-
-  it('adding air tricks on top scores clearly more again and still finishes without a crash', () => {
-    expect(finished(trickster)).toBe(true);
-    expect(trickster.crashes).toBe(0);
-    expect(trickster.score).toBeGreaterThan(expert.score * 1.15);
-  });
-
-  it('the expert scores at least 2.5x the pedal-only rider', () => {
-    // About 2.7x on the demo course (3.1x before cased decks stopped scoring): the pedal rider crashes out on the send doubles.
-    expect(expert.score).toBeGreaterThanOrEqual(2.5 * pedal.score);
+  it('air tricks are where the score is: the trickster finishes clean and scores at least 4x the pedal-only rider', () => {
+    // About 5.8x on the demo course.
+    expect([finished(trickster), trickster.crashes]).toEqual([true, 0]);
+    expect(trickster.score).toBeGreaterThanOrEqual(4 * pedal.score);
+    expect(trickster.score).toBeGreaterThan(expert.score * 4);
   });
 });
 
-describe('every style of run, at its own grade, is rideable with skill', () => {
+describe('every style of run, at its own grade, is rideable, and tricks are what score', () => {
   const now = 1_800_000_000_000;
   const view = (name: string, ageDays: number, idleDays: number, heat: number, events: number): ProjectView => ({
     path: `/${name}`, name, url: '', stage: 'climb', progress: 0, heat,
@@ -77,26 +65,27 @@ describe('every style of run, at its own grade, is rideable with skill', () => {
     return r;
   };
 
-  it('two dormant runs (the flattest grades, 8% in the pump section): the safe rider and the expert finish without a crash', () => {
+  it('two dormant runs (the gentlest fall line, 10%): the safe rider, the expert and the trickster finish without a crash', () => {
     const c = buildCourse([view(named('tech', 2), 400, 200, 0, 1), view(named('flow', 2), 300, 120, 0, 1)], now);
     expect(c.stretches.every((s) => s.dormant)).toBe(true);
     const steady = go(c, expertBot({ pumpTerrain: false, pop: false }));
     const expert = go(c, expertBot());
-    expect([finishedClean(steady), finishedClean(expert)]).toEqual([true, true]);
-    expect(expert.score).toBeGreaterThan(steady.score);
+    const trickster = go(c, expertBot({ pumpTerrain: true, pop: true, tricks: true }));
+    expect([finishedClean(steady), finishedClean(expert), finishedClean(trickster)]).toEqual([true, true, true]);
+    expect(trickster.score).toBeGreaterThan(steady.score * 3);
   });
 
   for (const style of STYLES) {
-    it(`two ${style} runs, hot and fresh: the safe rider and the expert finish without a crash, and the expert scores more`, () => {
+    it(`two ${style} runs, hot and fresh: the safe rider, the expert and the trickster finish without a crash, and tricks score 3x`, () => {
       const c = buildCourse([view(named(style, 0), 90, 1, 9, 40), view(named(style, 1), 60, 3, 2, 5)], now);
       const steady = go(c, expertBot({ pumpTerrain: false, pop: false }));
       const expert = go(c, expertBot());
-      expect([finishedClean(steady), finishedClean(expert)]).toEqual([true, true]);
-      // A pop is a real hop now (about 0.5 m off flat ground, not 0.9), so the air it adds, and its points, are smaller than they
-      // were: the expert scores about 1.2x to 1.45x by style, but only about 1.08x on flow, the A-Line runs, where every lip is ridden
-      // at the speed it was built for and a cased deck (which used to land twice and score twice) now scores nothing. Scoring air by
-      // its time and height, so skill on a jump line counts, is the next stage's work.
-      expect(expert.score).toBeGreaterThan(steady.score * (style === 'flow' ? 1.05 : 1.15));
+      const trickster = go(c, expertBot({ pumpTerrain: true, pop: true, tricks: true }));
+      expect([finishedClean(steady), finishedClean(expert), finishedClean(trickster)]).toEqual([true, true, true]);
+      // Pumping and popping are worth little on a line built for its speed (the expert comes out at 0.96x to 1.02x the safe rider);
+      // tricks are worth about 5.4x to 6x.
+      expect(expert.score).toBeGreaterThan(steady.score * 0.85);
+      expect(trickster.score).toBeGreaterThan(steady.score * 3);
     });
   }
 });

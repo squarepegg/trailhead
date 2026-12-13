@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { NO_INPUT, type Controls } from './bike.ts';
 import { EXPERT, expertBot } from './bots.ts';
 import * as C from './chunks.ts';
-import { GRADE, SECTION_GRADE } from './course.ts';
+import { GRADE } from './course.ts';
 import { Ground, PathBuilder, type Feature } from './ground.ts';
 import { MOVES, MoveTracker } from './moves.ts';
 import { Run } from './run.ts';
@@ -54,7 +54,7 @@ const manual = (r: Run, f: Feature) => {
   return { lean: on && b.time % (EXPERT.manualHold + EXPERT.manualRest) < EXPERT.manualHold ? -1 : 0 } as const;
 };
 
-const GRADES = [...new Set([-C.S0, ...Object.values(GRADE).flatMap((g) => [g, ...Object.values(SECTION_GRADE).map((o) => Math.round((g + o) * 1000) / 1000)])])].sort((a, b) => a - b);
+const GRADES = [...new Set([-C.S0, ...Object.values(GRADE)])].sort((a, b) => a - b);
 
 describe('a fork', () => {
   it('has a deck over the trail that starts within a hop of it, with the low line in a gully well under it', () => {

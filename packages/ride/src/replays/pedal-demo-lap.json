@@ -1,11 +1,11 @@
 {
  "format": "trailhead-ride-recording",
  "version": 1,
- "build": "d6ef35b",
- "recordedAt": "2026-12-13T01:22:04.639Z",
+ "build": "088ddc5",
+ "recordedAt": "2026-12-13T22:06:46.979Z",
  "rider": "bot:pedal",
  "source": "simulated repos",
- "note": "Auto-pedal and nothing else on the demo course: it cases the gap and double and runs out of lives.",
+ "note": "Auto-pedal and nothing else on the demo course: every run is one line down its fall line with jumps sized for a rider who rolls in, so it gets down clean.",
  "course": {
   "now": 1767225600000,
   "views": [
@@ -341,28 +341,29 @@
   "at": 2,
   "tune": {}
  },
- "ticks": 21882,
+ "ticks": 49615,
  "inputs": [
   [
    1,
-   21882
+   49615
   ]
  ],
  "expect": {
-  "hash": "5e993ca76675f354",
-  "ticks": 21882,
-  "time": 182.3499999999985,
-  "score": 12120,
-  "crashes": 3,
-  "lives": 0,
-  "finished": false,
-  "dead": true,
-  "x": 1594.0830854442322,
-  "points": 11691,
-  "movePoints": 240,
-  "passes": 1
+  "hash": "484ac3fbef5d32d1",
+  "ticks": 49615,
+  "time": 413.45833333312163,
+  "score": 39879,
+  "crashes": 0,
+  "lives": 3,
+  "finished": true,
+  "dead": false,
+  "x": 6997.772669132226,
+  "points": 37679,
+  "movePoints": 1380,
+  "passes": 4
  },
  "require": {
-  "finished": false
+  "finished": true,
+  "maxCrashes": 0
  }
 }
