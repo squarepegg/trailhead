@@ -214,7 +214,30 @@ export function check(x: unknown): Recording {
   }
   const n = r.inputs.reduce((s, [, k]) => s + k, 0);
   if (n !== r.ticks) throw new Error(`recording has ${n} ticks of input for ${r.ticks} ticks`);
+  if (!isOverrides(r.course.tune)) throw new Error('recording has bad course tunables');
+  if (!r.run || typeof r.run !== 'object' || !Number.isFinite(r.run.at) || !isOverrides(r.run.tune)) throw new Error('recording is missing its run');
+  // Playback walks strokes and tune events in tick order.
+  let last = -1;
+  for (const e of r.strokes ?? []) {
+    if (!Array.isArray(e) || e.length !== 2 || !Number.isInteger(e[0]) || e[0] <= last || !Number.isFinite(e[1])) {
+      throw new Error(`recording has a bad pedal stroke: ${JSON.stringify(e)}`);
+    }
+    last = e[0];
+  }
+  last = 0;
+  for (const e of r.tuneEvents ?? []) {
+    if (!e || !Number.isInteger(e.t) || e.t < last || typeof e.g !== 'string' || typeof e.k !== 'string' || !Number.isFinite(e.v)) {
+      throw new Error(`recording has a bad tunable change: ${JSON.stringify(e)}`);
+    }
+    last = e.t;
+  }
   return r as Recording;
+}
+
+/** `{ GROUP: { key: number } }`, as `changed` makes. */
+function isOverrides(x: unknown): x is Overrides {
+  if (!x || typeof x !== 'object' || Array.isArray(x)) return false;
+  return Object.values(x).every((kv) => kv && typeof kv === 'object' && !Array.isArray(kv) && Object.values(kv).every((v) => Number.isFinite(v)));
 }
 
 /**

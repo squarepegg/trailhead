@@ -185,14 +185,16 @@ function save(): void {
 
 /** Watch a recording: its course, its tunables, its controls. Esc goes back to riding. */
 function play(json: unknown, name: string): void {
+  // Put the rider's tunables back first: a new playback keeps what it finds as the values to restore when it closes.
+  playback?.p.close();
   let p: Playback;
   try {
     p = new Playback(check(json));
   } catch (e) {
+    stopPlayback();
     status = `${name}: ${e instanceof Error ? e.message : String(e)}`;
     return;
   }
-  playback?.p.close();
   playback = { p, name, told: false };
   run = p.run;
   watch(run);

@@ -208,6 +208,24 @@ describe('determinism', () => {
     }
     expect(() => check({ ...good, ticks: 1.5, inputs: [[0, 1.5]] })).toThrow();
   });
+
+  it('a recording with a missing run, or bad tunables, strokes or tunable changes, is turned away before anything is set', () => {
+    const good = recordTrickster(1);
+    const { run: _, ...noRun } = good;
+    const bad: unknown[] = [
+      noRun,
+      { ...good, run: { at: 2 } },
+      { ...good, run: { ...good.run, tune: { TUNING: { grip: 'x' } } } },
+      { ...good, course: { ...good.course, tune: null } },
+      { ...good, strokes: [[5, 1], [3, 1]] },
+      { ...good, strokes: [[-1, 1]] },
+      { ...good, tuneEvents: [{ t: 3, g: 'TUNING', k: 'grip', v: '1.2' }] },
+      { ...good, tuneEvents: [{ t: 9, g: 'TUNING', k: 'grip', v: 1 }, { t: 3, g: 'TUNING', k: 'grip', v: 1 }] },
+    ];
+    for (const r of bad) expect(() => check(r), JSON.stringify({ ...(r as object), course: undefined, inputs: undefined })).toThrow();
+    expect(changed()).toEqual({});
+    expect(() => check({ ...good, strokes: [[0, 0.5], [7, 1]], tuneEvents: [{ t: 0, g: 'TUNING', k: 'grip', v: 1.1 }, { t: 0, g: 'TUNING', k: 'airDrag', v: 0.7 }] })).not.toThrow();
+  });
 });
 
 /**
