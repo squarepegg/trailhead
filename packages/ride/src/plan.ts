@@ -1,4 +1,5 @@
 import type { Feature } from './ground.ts';
+import { cos, sin } from './fmath.ts';
 
 /**
  * The route seen from above. The sim is a side profile: x is distance down the trail and y is height. A `Plan` says where that
@@ -86,8 +87,8 @@ export class Plan {
       if (i > 0) {
         const hm = (h + this.#hs[i - 1]!) / 2;
         // x is horizontal distance along the trail, so each step covers exactly `step` metres of ground.
-        cx += PLAN.step * Math.cos(hm);
-        cz += PLAN.step * Math.sin(hm);
+        cx += PLAN.step * cos(hm);
+        cz += PLAN.step * sin(hm);
       }
       this.#xs[i] = cx;
       this.#zs[i] = cz;
@@ -114,13 +115,13 @@ export class Plan {
     const last = this.#hs.length - 1;
     if (x <= 0) {
       const h = this.#hs[0]!;
-      return { x: x * Math.cos(h), z: x * Math.sin(h), h };
+      return { x: x * cos(h), z: x * sin(h), h };
     }
     const f = x / PLAN.step;
     if (f >= last) {
       const h = this.#hs[last]!;
       const d = x - last * PLAN.step;
-      return { x: this.#xs[last]! + d * Math.cos(h), z: this.#zs[last]! + d * Math.sin(h), h };
+      return { x: this.#xs[last]! + d * cos(h), z: this.#zs[last]! + d * sin(h), h };
     }
     const i = Math.floor(f);
     const t = f - i;

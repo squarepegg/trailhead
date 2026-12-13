@@ -1,6 +1,8 @@
 import { WALL, type Ground } from './ground.ts';
 import type { Digest } from './digest.ts';
 import { NO_TRICKS, TrickTracker, type TrickId, type Tricks } from './tricks.ts';
+import * as fm from './fmath.ts';
+import { atan, atan2 } from './fmath.ts';
 
 /** Every tunable of the bike. Mutable on purpose: `?tune` edits it live. SI units, angles in radians, y up. */
 export interface Tuning {
@@ -219,9 +221,9 @@ export class Bike {
     this.ground = ground;
     this.tuning = tuning;
     this.x = x;
-    this.angle = Math.atan(ground.slope(x));
-    this.vx = speed * Math.cos(this.angle);
-    this.vy = speed * Math.sin(this.angle);
+    this.angle = atan(ground.slope(x));
+    this.vx = speed * fm.cos(this.angle);
+    this.vy = speed * fm.sin(this.angle);
     this.spinRear = this.spinFront = speed / tuning.wheelRadius;
     this.y = 0;
     this.#settle();
@@ -235,7 +237,7 @@ export class Bike {
   }
 
   get speed(): number {
-    return Math.hypot(this.vx, this.vy);
+    return fm.hypot(this.vx, this.vy);
   }
 
   /** What the wheels are on, for sound and dust. */
@@ -327,9 +329,9 @@ export class Bike {
   /** Teleport back onto the course at x, rolling, upright on the slope. Combo is lost. */
   respawn(x: number, speed: number): void {
     this.x = x;
-    this.angle = Math.atan(this.ground.slope(x));
-    this.vx = speed * Math.cos(this.angle);
-    this.vy = speed * Math.sin(this.angle);
+    this.angle = atan(this.ground.slope(x));
+    this.vx = speed * fm.cos(this.angle);
+    this.vy = speed * fm.sin(this.angle);
     this.w = 0;
     this.spinRear = this.spinFront = speed / this.tuning.wheelRadius;
     this.crashed = false;
@@ -404,8 +406,8 @@ export class Bike {
 
   #sub(c: Controls, dt: number): void {
     const t = this.tuning;
-    const cos = Math.cos(this.angle);
-    const sin = Math.sin(this.angle);
+    const cos = fm.cos(this.angle);
+    const sin = fm.sin(this.angle);
     let fx = -t.airDrag * this.speed * this.vx;
     let fy = -t.mass * t.gravity - t.airDrag * this.speed * this.vy;
     let torque = 0;
@@ -452,7 +454,7 @@ export class Bike {
         const cy = hit.below ? py - ny * hit.d : hit.qy;
         torque += (cx - this.x) * Fy - (cy - this.y) * Fx;
         reaction = t.wheelRadius * ft;
-        if (wh.rear) this.#rearSurf = Math.atan2(-nx, ny);
+        if (wh.rear) this.#rearSurf = atan2(-nx, ny);
         const w = wh.rear ? 0 : 1;
         if (!this.#down[w]) {
           this.#down[w] = true;
@@ -504,7 +506,7 @@ export class Bike {
       let target = c.lean * -t.airSpin;
       if (c.lean === 0 && t.landingAssist > 0) {
         const ahead = this.x + this.vx * 0.35;
-        const err = wrap(Math.atan(this.ground.slope(ahead)) - this.angle);
+        const err = wrap(atan(this.ground.slope(ahead)) - this.angle);
         target = t.landingAssist * Math.max(-4, Math.min(4, 4 * err));
       }
       torque += Math.max(-600, Math.min(600, t.airRate * (target - this.w)));
@@ -555,7 +557,7 @@ export class Bike {
         this.crashCause = 'trick';
       }
       if (this.airTime >= t.minAir) {
-        const misalign = Math.abs(wrap(this.angle - Math.atan(this.ground.slope(this.x))));
+        const misalign = Math.abs(wrap(this.angle - atan(this.ground.slope(this.x))));
         const flips = Math.floor(Math.abs(this.airRot) / TAU + 0.2);
         // Cased if any wheel that touched down came down on a deck.
         const cased = this.#touch.some((x) => this.ground.casedAt(x));
