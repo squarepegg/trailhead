@@ -87,9 +87,19 @@ function use3d(on: boolean): void {
   void import('./render3d.ts').then((m) => {
     scene3d = new m.Scene3D(document.body);
     loading3d = false;
+    if (wantInk) scene3d.setInk(true);
   });
 }
 if (params.get('view') === '3d') use3d(true);
+
+/** The hand-drawn ink look of the 2.5D view: `?look=ink`, or K in the game (which also switches to the 2.5D view). */
+let wantInk = params.get('look') === 'ink';
+function useInk(on: boolean): void {
+  wantInk = on;
+  if (on) use3d(true);
+  scene3d?.setInk(on);
+}
+if (wantInk) useInk(true);
 
 /** A fresh run: camera, effects, event counters and its recorder start from it. */
 function newRun(b: Built): Run {
@@ -278,7 +288,7 @@ function start(force = false): void {
   phase = 'run';
 }
 
-const GAME_KEYS = new Set(['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space', 'KeyW', 'KeyA', 'KeyS', 'KeyD', 'KeyR', 'KeyM', 'KeyV', 'Enter', 'KeyZ', 'KeyX', 'KeyC']);
+const GAME_KEYS = new Set(['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space', 'KeyW', 'KeyA', 'KeyS', 'KeyD', 'KeyR', 'KeyM', 'KeyV', 'Enter', 'KeyZ', 'KeyX', 'KeyC', 'KeyK']);
 addEventListener('keydown', (e) => {
   if ((e.target as Element).closest?.('#tune')) return;
   // P saves a recording of the run, O opens one to watch, Esc stops watching.
@@ -293,6 +303,7 @@ addEventListener('keydown', (e) => {
     sound.setMuted(!sound.muted);
     localStorage.setItem(MUTE_KEY, sound.muted ? '1' : '0');
   } else if (e.code === 'KeyV') use3d(!want3d);
+  else if (e.code === 'KeyK') useInk(!(wantInk && want3d));
   else if (e.code === 'KeyR') start(true);
   else if (e.code === 'ArrowUp' || e.code === 'KeyW' || e.code === 'Space' || e.code === 'Enter') start();
 });
