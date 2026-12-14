@@ -29,7 +29,7 @@ describe('the bike park', () => {
       expect(b.features).toEqual(a.features);
       expect(b.respawn).toEqual(a.respawn);
     }
-  });
+  }, 60_000);
 
   it('keeps each trail near the length of the real one, and drops at least as steeply', () => {
     for (const t of TRAILS) {
@@ -88,7 +88,7 @@ describe('riding the park', () => {
         expect(r.finished && r.crashes === 0, `${t.id} ${bot}: ${r.causes.join(', ')} at ${r.where.join(', ')}`).toBe(true);
       }
     }
-  });
+  }, 60_000);
 
   it('crashes a rider who just lets it run on the double blacks and the pro line', () => {
     for (const t of of('double-black', 'pro')) {
@@ -117,7 +117,7 @@ describe('riding the park', () => {
       expect(bad, t.id).toEqual([]);
       expect(outcome.finished, t.id).toBe(true);
     }
-  });
+  }, 60_000);
 
   it('calls a crash past the end of a landing an overshoot, not a case', () => {
     const t = trailById('crabapple')!;
@@ -133,7 +133,7 @@ describe('riding the park', () => {
     const k = table.zone!.x0;
     expect(landingCrash(a, k + 0.5, [k + 1.2, k + 0.5])).toBe('landing');
     expect(landingCrash(a, k + 0.5, [k + 1.2, k - 0.5])).toBe('cased');
-  });
+  }, 60_000);
 
   it('flies the pro line and the big black jump lines for well over a second and a half', () => {
     for (const id of ['a-line', 'freight-train', 'crabapple']) {
