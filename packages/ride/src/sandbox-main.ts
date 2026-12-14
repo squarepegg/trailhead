@@ -312,6 +312,7 @@ function frame(now: number): void {
   requestAnimationFrame(frame);
 }
 
-Object.assign(window, { __sandbox: { tel, setMode, get mode() { return mode; } } });
+// Headless checks: the telemetry (laps and pump cycles), the pedalling mode and what the page is saying on screen.
+Object.assign(window, { __sandbox: { tel, setMode, get mode() { return mode; }, get toasts() { return toasts.map((t) => t.text); } } });
 newLap();
 requestAnimationFrame(frame);

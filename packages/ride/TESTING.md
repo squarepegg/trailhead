@@ -20,9 +20,9 @@ pnpm --filter @viz/ride build
 `pnpm --filter @viz/ride test` runs only the ride tests. The recordings in `src/replays/` run as part of them and must replay bit for
 bit.
 
-CI: the Pages deploy runs `pnpm test` and the build on every push to main, and stops the deploy if they fail. The playtest workflow
-runs the browser playtests on pull requests that touch `packages/ride` or `packages/core`. Unit tests do not run on pull requests, so
-run them yourself before merging.
+CI: the Unit tests workflow runs `pnpm test` on every pull request. The Pages deploy runs `pnpm test` and the build on every push to
+main, and stops the deploy if they fail. The playtest workflow runs the browser playtests on pull requests that touch `packages/ride`
+or `packages/core`. The Pages site is the 3D repo view (`packages/web`); the ride game is not deployed, so play it locally.
 
 ## 3. Play it
 
@@ -76,6 +76,10 @@ pnpm --filter @viz/ride replay --bot trickster --keys <out.json>   # the same, o
 pnpm --filter @viz/ride replay --bot player --keys --trail crabapple <out.json>   # a bike park trail instead of the demo course
 ```
 
+Bots: `coast`, `pedal`, `steady`, `pump`, `expert`, `trickster`, `player`, and players who get it wrong: `late-pump` (still on Space
+at the kick-up), `early-pump` (lets go before the compression) and `no-brake`. `keyboard-trickster` is the trickster as a person
+plays it on a keyboard: it lets go of Space and Down in the air unless it means the superman or table they also are.
+
 The `player` bot rides like a person on the keyboard: it brakes before a lip it would reach too fast (on the ground only), then holds
 Space through the compression and lets go on the kick-up. On the keyboard Space is also superman and Down also tabletop; a key already
 held when the wheels leave the lip starts no trick until it is let go.
@@ -97,6 +101,15 @@ They start their own dev server on port 5210 and:
 - ride all nine bike park trails with the `player` bot's key presses (recorded in Node as the test starts): each lap must finish with
   no crash and no cased or sketchy landing, and match Node bit for bit; and coast into Crabapple Hits' first gap to check the game
   says the rider overshot, not that they cased it (`park.pw.ts`);
+- ride the repo course as the demo repos stand now, 10 days on and 120 days on (three different courses) with the `player` bot: each
+  must finish clean and match Node bit for bit (`repo.pw.ts`);
+- ride with players who get it wrong (`sloppy.pw.ts`): on the blues, coasting, pumping late or early and never braking must not crash;
+  late and early pumps must still clear the jump trails; never braking on Crabapple Hits and Freight Train must crash only by
+  overshooting, and the game must say so after every crash, never CASED IT; and `keyboard-trickster` must land clean tricks on A-Line,
+  Dirt Merchant and Crabapple Hits. Every ride must match Node bit for bit;
+- ride the pump-track sandbox (`sandbox.html`, auto mode) three times with real presses of Space: not pumping, pumping over the crest
+  into the trough, and pumping uphill. Each lap must take as long as it does in Node, pumping well must be over a second faster than
+  not pumping and pumping uphill slower (`sandbox.pw.ts`);
 - click through P and O: ride 8 s, save, open the file, watch it play back (`save-open.pw.ts`);
 - replay every recording inside the page with no game loop and compare the state hash with Node on every tick (`engine.pw.ts`).
 

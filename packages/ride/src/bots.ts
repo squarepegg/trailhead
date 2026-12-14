@@ -192,7 +192,7 @@ export const PLAYER = { brakeRange: EXPERT.speedRange, over: EXPERT.overSpeed, p
  * before the lip, to go further. It does not pump a plank (skinny) or a fork's deck. Through `keysFor` its pump is also a superman and
  * its brake a tabletop, as the keyboard sends them.
  */
-export function playerBot(): Bot {
+export function playerBot(o: { brakeRange: number; over: number; pumpFrom: number; pumpTo: number } = PLAYER): Bot {
   const steady = expertBot({ pumpTerrain: false, pop: false });
   return (run) => {
     const c = steady(run);
@@ -204,8 +204,20 @@ export function playerBot(): Bot {
     }
     if (!next) return c;
     const d = next.lip! - b.x;
-    const fast = next.speed !== undefined && d < PLAYER.brakeRange && reach(run, next.lip!) > next.speed + PLAYER.over;
+    const fast = next.speed !== undefined && d < o.brakeRange && reach(run, next.lip!) > next.speed + o.over;
     if (fast) return { ...c, brake: true, pump: false };
-    return d <= PLAYER.pumpFrom && d >= PLAYER.pumpTo ? { ...c, pump: true, brake: false } : c;
+    return d <= o.pumpFrom && d >= o.pumpTo ? { ...c, pump: true, brake: false } : c;
+  };
+}
+
+/**
+ * `bot` played the way a person plays it on a keyboard, where Space is pump and superman and ArrowDown brake and table: in the air it
+ * lets go of both unless it means the trick, as a person does. Without this an expert that brakes or pumps in the air does a table or
+ * a superman it never chose, and botches the landing.
+ */
+export function inTheAirLikeAPerson(bot: Bot): Bot {
+  return (run) => {
+    const c = bot(run);
+    return run.bike.grounded ? c : { ...c, pump: c.tricks.superman, brake: c.tricks.table };
   };
 }

@@ -104,6 +104,10 @@ export class Run {
 
 export type CrashCause = 'head' | 'landing' | 'cased' | 'overshot' | 'trick' | 'loopout' | 'fell' | 'stalled';
 
+/** What the game says on screen for each cause of a crash. */
+export const CRASH_TEXT: Record<CrashCause, string> = { head: 'WIPEOUT', landing: 'HARD LANDING', cased: 'CASED IT', overshot: 'TOO FAST: OVERSHOT THE LANDING',
+  trick: 'BOTCHED A TRICK', loopout: 'LOOPED OUT', fell: 'SHORT: INTO THE GAP', stalled: 'STALLED' };
+
 /**
  * A crash on landing at `x` (the bike's middle; `wheels`, where its wheels touched), by where it came down on the jump it flew off (the last one whose lip is behind `x`): on a table's deck
  * or short of a landing's knuckle is `cased`; past the end of the landing is `overshot`; anywhere
