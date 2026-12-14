@@ -4,7 +4,8 @@ import { expertBot } from './bots.ts';
 import { buildTrail, TRAILS, trailById, type Trail } from './park.ts';
 import { numbers, ride } from './park-report.ts';
 import { check, differences, Recorder, replay } from './replay.ts';
-import { Run } from './run.ts';
+import { landingCrash, Run } from './run.ts';
+import { recordBot } from './replay-cli.ts';
 import { changed } from './tunables.ts';
 import { DEMO_NOW } from './course.ts';
 
@@ -93,6 +94,39 @@ describe('riding the park', () => {
     for (const t of of('double-black', 'pro')) {
       for (const bot of ['coast', 'pedal']) expect(ride(course(t), bot).crashes, `${t.id} ${bot}`).toBeGreaterThan(0);
     }
+  });
+
+  it('takes a player on the keyboard who brakes, then pumps into every jump, down every trail clean: no casing, no crashes', () => {
+    for (const t of TRAILS) {
+      // Recorded as key presses, as a person sends them (pump is also superman, brake also tabletop), and checked on playback.
+      const rec = recordBot('player', 400, 2, 'test', 2, t.id);
+      const bad: string[] = [];
+      let seq = 0;
+      let landings = 0;
+      const { outcome } = replay(rec, (_, __, run) => {
+        if (run.crashSeq !== seq) bad.push(`crash ${run.lastCrash} at ${run.bike.x.toFixed(0)} m`);
+        seq = run.crashSeq;
+        const b = run.bike;
+        if (b.landings === landings) return;
+        landings = b.landings;
+        const l = b.last!;
+        // Short of the knuckle is casing it, even on a gap's wall; past the landing's end onto the run-out is fine while it is clean.
+        const cased = l.cased || landingCrash(run.course, l.x) === 'cased';
+        if (cased || !l.clean) bad.push(`${cased ? 'cased' : 'sketchy'} landing at ${l.x.toFixed(0)} m`);
+      });
+      expect(bad, t.id).toEqual([]);
+      expect(outcome.finished, t.id).toBe(true);
+    }
+  });
+
+  it('calls a crash past the end of a landing an overshoot, not a case', () => {
+    const t = trailById('crabapple')!;
+    const c = buildTrail(t);
+    const f = c.features.find((g) => g.speed !== undefined && g.zone)!;
+    expect(landingCrash(c, f.zone!.x0 - 1)).toBe('cased');
+    expect(landingCrash(c, (f.zone!.x0 + f.zone!.x1) / 2)).toBe('landing');
+    expect(landingCrash(c, f.zone!.x1 + 1)).toBe('overshot');
+    expect(ride(course(t), 'coast').causes).toContain('overshot');
   });
 
   it('flies the pro line and the big black jump lines for well over a second and a half', () => {

@@ -7,6 +7,7 @@ declare global {
       readonly run: { crashes: number; over: boolean } | null;
       readonly playback: { done: boolean; tick: number; outcome(): Outcome } | null;
       readonly ticks: number;
+      readonly toasts: string[];
       recording(): Recording | null;
       play(rec: unknown, name?: string): void;
       ride(rec: unknown): void;

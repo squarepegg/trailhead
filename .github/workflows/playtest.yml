@@ -1,6 +1,7 @@
 name: Ride playtest
 
-# Rides the keyboard recordings in src/replays/ and clicks through P and O in a real browser (packages/ride/playtest).
+# Rides the keyboard recordings in src/replays/ and every bike park trail, and clicks through P and O, in a real browser
+# (packages/ride/playtest).
 on:
   pull_request:
     paths: ['packages/ride/**', 'packages/core/**', 'pnpm-lock.yaml', '.github/workflows/playtest.yml']
@@ -16,7 +17,7 @@ concurrency:
 jobs:
   chromium:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
       - uses: pnpm/action-setup@v4
@@ -44,7 +45,7 @@ jobs:
   # never blocks: WebKit is slow on a runner.
   other-engines:
     runs-on: ubuntu-latest
-    timeout-minutes: 40
+    timeout-minutes: 60
     continue-on-error: true
     steps:
       - uses: actions/checkout@v4

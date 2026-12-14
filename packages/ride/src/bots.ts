@@ -2,7 +2,7 @@ import { NO_INPUT, type Controls } from './bike.ts';
 import { NO_TRICKS, TRICK } from './tricks.ts';
 import type { Run } from './run.ts';
 import { gradeAt } from './course.ts';
-import { overLimit } from './ground.ts';
+import { overLimit, type Feature } from './ground.ts';
 
 /** A scripted rider: reads the run, returns the controls for this tick. Used by tests to measure what skill is worth. */
 export type Bot = (run: Run) => Controls;
@@ -85,11 +85,7 @@ export function expertBot(skills: Skills = { pumpTerrain: true, pop: true }, bas
           // the speed you would reach its lip at, since the approach can be a steep roll-in.
           special = true;
           if (f.speed !== undefined) {
-            if (d < EXPERT.speedRange) {
-              const t = b.tuning;
-              const v2 = b.speed ** 2 - 2 * t.gravity * (topAt(run, f.lip - 0.05) - topAt(run, b.x)) - 2 * (t.airDrag / t.mass) * b.speed ** 2 * d;
-              if (Math.sqrt(Math.max(0, v2)) > f.speed + EXPERT.overSpeed) brake = true;
-            }
+            if (d < EXPERT.speedRange && reach(run, f.lip) > f.speed + EXPERT.overSpeed) brake = true;
           } else if (b.speed > EXPERT.maxLipSpeed) brake = true;
         }
       }
@@ -147,6 +143,14 @@ export function expertBot(skills: Skills = { pumpTerrain: true, pop: true }, bas
   };
 }
 
+/** The speed the bike would reach `lip` at from where it is, rolling: losing (or gaining) the height between, and air drag on the way. */
+function reach(run: Run, lip: number): number {
+  const b = run.bike;
+  const t = b.tuning;
+  const v2 = b.speed ** 2 - 2 * t.gravity * (topAt(run, lip - 0.05) - topAt(run, b.x)) - 2 * (t.airDrag / t.mass) * b.speed ** 2 * (lip - b.x);
+  return Math.sqrt(Math.max(0, v2));
+}
+
 /** Height of what a rider rolls on at x: the ground, or a plank's deck over it (a skinny's lip is its plank's end, above the dirt). */
 function topAt(run: Run, x: number): number {
   const g = run.course.ground;
@@ -174,4 +178,34 @@ function logCrests(run: Run): number[] {
     }
   }
   return out;
+}
+
+/**
+ * How `playerBot` rides into a jump: brakes on the ground from `brakeRange` metres out while it would reach the lip more than `over` m/s
+ * faster than the jump was built for, then holds pump from `pumpFrom` metres before the lip to `pumpTo`, so it is let go on the kick-up.
+ */
+export const PLAYER = { brakeRange: EXPERT.speedRange, over: EXPERT.overSpeed, pumpFrom: 10, pumpTo: 3 } as const;
+
+/**
+ * A player on the keyboard, riding the way most people do: pedals, brakes before the lips (on the ground, never in the air), takes the
+ * tech as `expertBot` does, and pumps into every jump, holding pump (Space) through the compression and letting go on the kick-up,
+ * before the lip, to go further. It does not pump a plank (skinny) or a fork's deck. Through `keysFor` its pump is also a superman and
+ * its brake a tabletop, as the keyboard sends them.
+ */
+export function playerBot(): Bot {
+  const steady = expertBot({ pumpTerrain: false, pop: false });
+  return (run) => {
+    const c = steady(run);
+    const b = run.bike;
+    if (!b.grounded) return { ...c, brake: false, pump: false };
+    let next: Feature | null = null;
+    for (const f of run.course.features) {
+      if (f.lip !== undefined && f.lip > b.x && (!next || f.lip < next.lip!) && f.kind !== 'skinny' && f.kind !== 'fork') next = f;
+    }
+    if (!next) return c;
+    const d = next.lip! - b.x;
+    const fast = next.speed !== undefined && d < PLAYER.brakeRange && reach(run, next.lip!) > next.speed + PLAYER.over;
+    if (fast) return { ...c, brake: true, pump: false };
+    return d <= PLAYER.pumpFrom && d >= PLAYER.pumpTo ? { ...c, pump: true, brake: false } : c;
+  };
 }
