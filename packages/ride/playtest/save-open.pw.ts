@@ -16,6 +16,9 @@ const RIDE = 8 * 120;
 test('P saves the run and O plays it back bit for bit', async ({ page }, info) => {
   const errors: string[] = [];
   page.on('pageerror', (e) => errors.push(e.message));
+  // What the page said: a file chooser the browser refuses to open says why only on the console.
+  const said: string[] = [];
+  page.on('console', (m) => said.push(`${m.type()}: ${m.text()}`));
   await installClock(page);
   await page.goto('/?demo');
   await page.waitForFunction(() => window.__ride?.run !== null, undefined, { polling: 100 });
@@ -33,7 +36,10 @@ test('P saves the run and O plays it back bit for bit', async ({ page }, info) =
   const prefix = rec.inputs.flatMap(([m, n]) => Array<number>(n).fill(m)).slice(0, RIDE);
   expect(saved.inputs.flatMap(([m, n]) => Array<number>(n).fill(m))).toEqual(prefix);
 
-  const [chooser] = await Promise.all([page.waitForEvent('filechooser'), page.keyboard.press('KeyO')]);
+  const opened = page.waitForEvent('filechooser', { timeout: 15_000 }).catch((e: Error) => {
+    throw new Error(`O opened no file chooser. The page said:\n${said.join('\n') || '(nothing)'}\n${e.message}`);
+  });
+  const [chooser] = await Promise.all([opened, page.keyboard.press('KeyO')]);
   await chooser.setFiles(path);
   await page.waitForFunction(() => window.__ride.playback !== null, undefined, { polling: 100 });
   await sync(page);
