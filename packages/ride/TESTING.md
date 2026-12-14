@@ -73,7 +73,12 @@ pnpm --filter @viz/ride replay <file.json>                    # exit 1 if it doe
 pnpm --filter @viz/ride replay --trace 120 <file.json>        # also print the bike every second
 pnpm --filter @viz/ride replay --bot trickster <out.json>     # record a bot on the demo course
 pnpm --filter @viz/ride replay --bot trickster --keys <out.json>   # the same, on a keyboard, so the playtests can ride it
+pnpm --filter @viz/ride replay --bot player --keys --trail crabapple <out.json>   # a bike park trail instead of the demo course
 ```
+
+The `player` bot rides like a person on the keyboard: it brakes before a lip it would reach too fast (on the ground only), then holds
+Space through the compression and lets go on the kick-up. On the keyboard Space is also superman and Down also tabletop; a key already
+held when the wheels leave the lip starts no trick until it is let go.
 
 Paths are relative to where you run the command. To keep a run as a test, drop its file in `packages/ride/src/replays/`. After a
 deliberate physics change, `UPDATE_REPLAYS=1 pnpm --filter @viz/ride test` (or `replay --update`) stores the new outcomes.
@@ -89,6 +94,9 @@ They start their own dev server on port 5210 and:
 
 - ride every keyboard recording in `src/replays/` with real key presses, tick for tick, and check the browser's recording matches the
   file bit for bit (`ride.pw.ts`);
+- ride all nine bike park trails with the `player` bot's key presses (recorded in Node as the test starts): each lap must finish with
+  no crash and no cased or sketchy landing, and match Node bit for bit; and coast into Crabapple Hits' first gap to check the game
+  says the rider overshot, not that they cased it (`park.pw.ts`);
 - click through P and O: ride 8 s, save, open the file, watch it play back (`save-open.pw.ts`);
 - replay every recording inside the page with no game loop and compare the state hash with Node on every tick (`engine.pw.ts`).
 
@@ -106,4 +114,9 @@ width, drawing rate).
 `node src/park-report.ts [id...]` (from `packages/ride`, through your TypeScript loader) prints each trail's length, descent,
 average and steepest 10 m pitch beside the real trail's (Trailforks, read 2026-12-13), and how each bot rides it: crashes and where,
 time, top speed, airtime. `park.test.ts` holds the trails to their grades: blues clean for a coasting rider, double blacks and the pro
-line crash one, every trail clean for a rider who brakes to each lip's speed.
+line crash one, every trail clean for a rider who brakes to each lip's speed and for the keyboard `player` who pumps into every jump.
+
+A landing crash says where the rider came down: short of the knuckle is **CASED IT**, past the end of the landing is **TOO FAST:
+OVERSHOT THE LANDING** (`landingCrash` in `run.ts`). Each landing is built for its lip's speed (`LINE` in `aline.ts`): `short` m/s
+slower still clears the knuckle, and the landing runs on for a rider up to `long` or `pump` m/s faster, so pumping a lip you came into
+at the right speed lands on the slope. On the double blacks and the pro line you have to brake (Down or S) to that speed first.

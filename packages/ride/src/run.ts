@@ -1,6 +1,7 @@
 import { Bike, NO_INPUT, TUNING, type Controls, type Tuning } from './bike.ts';
 import type { Course } from './course.ts';
 import { Digest } from './digest.ts';
+import type { Feature } from './ground.ts';
 import { MoveTracker } from './moves.ts';
 import { makeRivals, passed, stepRivals, type Rival } from './rivals.ts';
 
@@ -34,8 +35,11 @@ export class Run {
   lives: number = RUN.lives;
   /** Increments on every crash, so a renderer can react. */
   crashSeq = 0;
-  /** What caused the latest crash. */
-  lastCrash: 'head' | 'landing' | 'trick' | 'loopout' | 'fell' | 'stalled' | null = null;
+  /**
+   * What caused the latest crash. A landing too hard to ride away from is told apart by where it came down (`landingCrash`): short of
+   * the knuckle (`cased`), past the end of the landing (`overshot`), or on it (`landing`).
+   */
+  lastCrash: CrashCause | null = null;
   #stall = 0;
   #checkpoint = 0;
 
@@ -82,7 +86,7 @@ export class Run {
     this.#stall = b.speed < RUN.stallSpeed ? this.#stall + dt : 0;
     const fell = b.y < g.height(b.x) - RUN.fallDepth || (b.y < g.line(b.x) - RUN.pitDepth && g.pits.some((p) => b.x > p.x0 && b.x < p.x1));
     if (b.crashed || fell || this.#stall >= RUN.stallTime) {
-      this.lastCrash = b.crashed ? (b.crashCause ?? 'head') : fell ? 'fell' : 'stalled';
+      this.lastCrash = b.crashed ? (b.crashCause === 'landing' ? landingCrash(this.course, b.x, b.touchdown) : (b.crashCause ?? 'head')) : fell ? 'fell' : 'stalled';
       this.#stall = 0;
       this.crashes++;
       this.crashSeq++;
@@ -96,4 +100,22 @@ export class Run {
     this.moves.update(this.course.features, b, c);
     if (b.x >= this.course.ground.length - 5) this.over = true;
   }
+}
+
+export type CrashCause = 'head' | 'landing' | 'cased' | 'overshot' | 'trick' | 'loopout' | 'fell' | 'stalled';
+
+/**
+ * A crash on landing at `x` (the bike's middle; `wheels`, where its wheels touched), by where it came down on the jump it flew off (the last one whose lip is behind `x`): on a table's deck
+ * or short of a landing's knuckle is `cased`; past the end of the landing is `overshot`; anywhere
+ * else, or off a jump with no measured landing, it was just too hard (`landing`).
+ */
+export function landingCrash(c: Course, x: number, wheels: readonly number[] = []): 'landing' | 'cased' | 'overshot' {
+  // Any wheel that came down on a deck cased it, as the bike judges a landing, even with the bike's middle past the knuckle.
+  if (c.ground.casedAt(x) || wheels.some((w) => c.ground.casedAt(w))) return 'cased';
+  let f: Feature | undefined;
+  for (const g of c.features) if (g.lip !== undefined && g.lip < x && (!f || g.lip > f.lip!)) f = g;
+  // Only a park jump's zone is its landing, measured from the flight off it (it has a `speed`); elsewhere a zone is a move's sweet spot.
+  if (!f?.zone || f.speed === undefined || f.kind === 'rockroll') return 'landing';
+  if (x < f.zone.x0) return 'cased';
+  return x > f.zone.x1 ? 'overshot' : 'landing';
 }

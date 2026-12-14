@@ -33,6 +33,11 @@ export const TRICK = {
   tableRate: 220,
   supermanRate: 260,
   minHold: 0.25,
+  /**
+   * A hold is a pose only once held this long (the time it takes to stretch out into it). Shorter, it was a push on the bars into
+   * the landing: touching down in it, or just after letting go, costs nothing.
+   */
+  commit: 0.2,
   /** A hold released less than this many seconds before touchdown is not back on the bars yet: you crash. */
   recover: 0.3,
   /** Different tricks in one jump multiply the trick points by 1 + variety * (distinct - 1). */
@@ -60,6 +65,11 @@ export class TrickTracker {
   #hold: { id: (typeof HOLD_TRICKS)[number]; t: number } | null = null;
   #sinceRelease = Infinity;
   #done = new Map<TrickId, number>();
+  /**
+   * Hold tricks whose keys were already down when the wheels left the ground: a pump held over the lip is not a superman. Each starts
+   * nothing until its key is let go (and pressed again in the air). Null when none.
+   */
+  #carried: (typeof HOLD_TRICKS)[number][] | null = null;
 
   reset(): void {
     this.#prev = NO_TRICKS;
@@ -67,30 +77,38 @@ export class TrickTracker {
     this.#hold = null;
     this.#sinceRelease = Infinity;
     this.#done.clear();
+    this.#carried = null;
   }
 
   /** This tracker's state into `d` (see `Bike.digest`). */
   digest(d: Digest): Digest {
     d.json(this.#prev).str(this.#tap?.id).num(this.#tap?.t ?? NaN).str(this.#hold?.id).num(this.#hold?.t ?? NaN).num(this.#sinceRelease);
     for (const [id, n] of this.#done) d.str(id).num(n);
+    // Only when set, so a run that never carries a hold key over a lip hashes as it did before this existed.
+    if (this.#carried) d.str('carried').json(this.#carried);
     return d;
   }
 
   /** What to draw right now: the trick and its progress 0..1, or null. A tap trick shows over a hold. */
   get pose(): { id: TrickId; p: number } | null {
     if (this.#tap) return { id: this.#tap.id, p: Math.min(1, this.#tap.t / TRICK[TAP_TIME[this.#tap.id]]) };
-    if (this.#hold) return { id: this.#hold.id, p: Math.min(1, this.#hold.t / 0.2) };
+    if (this.#hold) return { id: this.#hold.id, p: Math.min(1, this.#hold.t / TRICK.commit) };
     return null;
   }
 
   /** True when touching down now would botch the landing. */
   get risky(): boolean {
-    return this.#tap !== null || this.#hold !== null || this.#sinceRelease < TRICK.recover;
+    // As `finish` judges it: a hold dabbed for less than `commit` costs nothing yet.
+    return this.#tap !== null || (this.#hold !== null && this.#hold.t >= TRICK.commit) || this.#sinceRelease < TRICK.recover;
   }
 
   update(dt: number, input: Tricks, airTime: number): void {
     const prev = this.#prev;
     this.#prev = input;
+    // The first tick in the air (`airTime` counts from the tick the wheels left): note the hold keys already down; drop each once let go.
+    if (airTime <= dt) this.#carried = HOLD_TRICKS.filter((id) => input[id]);
+    if (this.#carried) this.#carried = this.#carried.filter((id) => input[id]);
+    if (this.#carried?.length === 0) this.#carried = null;
     if (airTime < TRICK.minAir) return;
     this.#sinceRelease += dt;
     if (this.#tap) {
@@ -107,11 +125,11 @@ export class TrickTracker {
         }
       }
     }
-    const want = HOLD_TRICKS.find((id) => input[id]) ?? null;
+    const want = HOLD_TRICKS.find((id) => input[id] && !this.#carried?.includes(id)) ?? null;
     if (this.#hold && want !== this.#hold.id) {
       if (this.#hold.t >= TRICK.minHold) this.#done.set(this.#hold.id, (this.#done.get(this.#hold.id) ?? 0) + this.#hold.t);
+      if (this.#hold.t >= TRICK.commit) this.#sinceRelease = 0;
       this.#hold = null;
-      this.#sinceRelease = 0;
     }
     if (this.#hold) this.#hold.t += dt;
     else if (want) this.#hold = { id: want, t: 0 };
@@ -119,7 +137,7 @@ export class TrickTracker {
 
   /** Touchdown: what was done, what it is worth, and whether the landing is botched. Resets the tracker. */
   finish(): TrickResult {
-    const botched = this.#hold ? 'hold' : this.#sinceRelease < TRICK.recover ? 'hold' : this.#tap ? 'tap' : null;
+    const botched = this.#hold && this.#hold.t >= TRICK.commit ? 'hold' : this.#sinceRelease < TRICK.recover ? 'hold' : this.#tap ? 'tap' : null;
     let base = 0;
     for (const [id, v] of this.#done) {
       base += id === 'whip' || id === 'barspin' || id === 'kick' ? v * TRICK[TAP_POINTS[id]] : v * TRICK[HOLD_RATE[id]];

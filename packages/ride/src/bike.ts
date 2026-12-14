@@ -209,6 +209,8 @@ export class Bike {
   #rearSurf = 0;
   /** Where a wheel first met the ground since the bike was last in the air, this step: what casing is judged on. */
   #touch: number[] = [];
+  /** Where the wheels met the ground on the last touchdown from the air: what a landing crash is judged on (`landingCrash`). Derived, so not hashed. */
+  touchdown: number[] = [];
   /** Which wheels (rear, front) have met the ground since the bike was last in the air. */
   #down: [boolean, boolean] = [false, false];
 
@@ -308,6 +310,7 @@ export class Bike {
     b.#inManual = this.#inManual;
     b.#rearSurf = this.#rearSurf;
     b.#touch = [...this.#touch];
+    b.touchdown = [...this.touchdown];
     b.#down = [...this.#down];
     return b;
   }
@@ -547,6 +550,7 @@ export class Bike {
       this.impact = this.#approach;
       this.impactSeq++;
       this.#approach = 0;
+      this.touchdown = [...this.#touch];
       const trick = this.jumpTricks.finish();
       if (this.impact >= t.bailImpact && !this.crashed) {
         this.crashed = true;

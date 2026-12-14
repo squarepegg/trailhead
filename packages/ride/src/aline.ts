@@ -31,6 +31,11 @@ export const LINE = {
    */
   short: 1,
   long: 2.5,
+  /**
+   * A rider who pumps the kick-up leaves the lip up to about this much faster (m/s) than one who rolls it: the landing's clean window
+   * runs at least this far over the reference (as `long`), so pumping a lip you came into at the right speed lands on the slope.
+   */
+  pump: 1.2,
   /** The landing is never steeper than this (rise over run; 0.9 is 42 degrees). */
   maxLand: 0.9,
   /** A table's deck sits this far under the lip (m). The knuckle at its end is rounded over this many metres each side. */
@@ -83,6 +88,7 @@ export const LIMITS: { [K in keyof Line]: [number, number] } = {
   clear: [0.1, 1.5],
   short: [0, 4],
   long: [0, 6],
+  pump: [0, 4],
   maxLand: [0.3, 1.5],
   deck: [0, 1.5],
   knuckle: [0, 3],
@@ -341,7 +347,8 @@ export class LineBuilder {
     const { flight, bike } = probe(p, this.#ref, Infinity, 0, this.#ride);
     if (!flight) throw new Error(`reference rider did not leave the lip at x=${lipX.toFixed(1)}: from ${this.#ref.x.toFixed(1)} at ${this.#ref.speed.toFixed(1)}, ended at ${bike.x.toFixed(1)} going ${bike.speed.toFixed(1)}${bike.crashed ? `, crashed (${bike.crashCause})` : ''}, bottom ${vb.toFixed(1)}, rise ${rise.toFixed(1)}`);
     const slow = (L.short > 0 && probe(p, this.#ref, Infinity, -Math.min(L.short, flight.speed - 2), this.#ride).flight) || flight;
-    const fast = (L.long > 0 && probe(p, this.#ref, Infinity, L.long, this.#ride).flight) || flight;
+    const over = Math.max(L.long, L.pump);
+    const fast = (over > 0 && probe(p, this.#ref, Infinity, over, this.#ride).flight) || flight;
     this.flights.push(flight);
     if (kind === 'skinny') {
       // Back to the ditch under the deck's end.

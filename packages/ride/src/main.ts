@@ -10,7 +10,7 @@ import { FEEL } from './feel.ts';
 import { Fx } from './fx.ts';
 import { draw, drawOverlay, type View } from './render.ts';
 import type { Scene3D } from './render3d.ts';
-import { Run } from './run.ts';
+import { Run, type CrashCause } from './run.ts';
 import { TRICK_LABEL } from './tricks.ts';
 import { MOVE_LABEL, MOVES } from './moves.ts';
 import { mountTune } from './tune.ts';
@@ -24,8 +24,8 @@ import { changed, TUNABLES } from './tunables.ts';
 const params = new URLSearchParams(location.search);
 const BEST_KEY = 'trailhead.ride2.best';
 const MUTE_KEY = 'trailhead.ride2.mute';
-const CRASH_TEXT = { head: 'WIPEOUT', landing: 'CASED IT', trick: 'BOTCHED A TRICK',
-  loopout: 'LOOPED OUT', fell: 'SHORT: INTO THE GAP', stalled: 'STALLED' } as const;
+const CRASH_TEXT: Record<CrashCause, string> = { head: 'WIPEOUT', landing: 'HARD LANDING', cased: 'CASED IT', overshot: 'TOO FAST: OVERSHOT THE LANDING',
+  trick: 'BOTCHED A TRICK', loopout: 'LOOPED OUT', fell: 'SHORT: INTO THE GAP', stalled: 'STALLED' };
 /** A finished run's card ignores key presses for this long so a mashed key does not skip it. */
 const CARD_LOCK_MS = 350;
 const canvas = document.querySelector<HTMLCanvasElement>('#c')!;
@@ -395,7 +395,7 @@ function frame(now: number): void {
         seenLandings = b.landings;
         const l = b.last;
         if (l.clean) sound.chime(b.combo);
-        toasts.push(l.clean ? { text: `${l.tricks.map((t) => TRICK_LABEL[t]).join(' + ')}${l.tricks.length ? ' · ' : ''}${l.flips ? `${l.flips} FLIP${l.flips > 1 ? 'S' : ''} · ` : ''}CLEAN +${l.points}`, age: 0, color: '#2a7a3b' } : { text: 'SKETCHY', age: 0, color: '#b36b00' });
+        toasts.push(l.clean ? { text: `${l.tricks.map((t) => TRICK_LABEL[t]).join(' + ')}${l.tricks.length ? ' · ' : ''}${l.flips ? `${l.flips} FLIP${l.flips > 1 ? 'S' : ''} · ` : ''}CLEAN +${l.points}`, age: 0, color: '#2a7a3b' } : { text: l.cased ? 'CASED IT' : 'SKETCHY', age: 0, color: '#b36b00' });
       }
       if (run.moves.seq !== seenMoves && run.moves.last) {
         seenMoves = run.moves.seq;
@@ -457,6 +457,8 @@ Object.assign(window, {
       return r ? r.recorder.recording(r.run) : null;
     },
     play: (rec: unknown, name = 'recording') => play(rec, name),
+    /** What the game is saying on screen right now (crashes, landings, saves), newest last. */
+    get toasts() { return toasts.map((t) => t.text); },
     /** Ticks recorded in the run in play. */
     get ticks() { return recording?.recorder.ticks ?? 0; },
     /** Ride a recording's course from its start point, on the keyboard: the playtest presses the recording's keys. */
@@ -466,7 +468,9 @@ Object.assign(window, {
       if ('reason' in plan) throw new Error(`cannot ride this recording from the keyboard: ${plan.reason}`);
       stopPlayback();
       pending = null;
-      built = { ...make(rec.course.views, rec.course.now, rec.source), at: rec.run.at };
+      // A park trail's recording names its trail (`check` has made sure it is one); anything else rides the repos it was built from.
+      const t = trailById(rec.course.trail);
+      built = { ...(t ? makeTrail(t) : make(rec.course.views, rec.course.now, rec.source)), at: rec.run.at };
       rebuild = null;
       status = built.why;
       run = newRun(built);

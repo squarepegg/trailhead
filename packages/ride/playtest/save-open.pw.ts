@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { expect, test } from '@playwright/test';
+import { expect, type FileChooser, test } from '@playwright/test';
 import { check, differences, replay } from '../src/replay.ts';
 import { installClock, runTicks, sync } from './clock.ts';
 import { ride } from './rider.ts';
@@ -16,6 +16,12 @@ const RIDE = 8 * 120;
 test('P saves the run and O plays it back bit for bit', async ({ page }, info) => {
   const errors: string[] = [];
   page.on('pageerror', (e) => errors.push(e.message));
+  // What the page said: a file chooser the browser refuses to open says why only on the console.
+  const said: string[] = [];
+  page.on('console', (m) => said.push(`${m.type()}: ${m.text()}`));
+  // Listen for the file chooser from the start. Playwright only catches a chooser once its listener has switched the browser over, and a
+  // listener added as O is pressed can lose that race when the machine is busy: the chooser then opens unseen and the test waits forever.
+  const chooserOpened = new Promise<FileChooser>((resolve) => page.once('filechooser', resolve));
   await installClock(page);
   await page.goto('/?demo');
   await page.waitForFunction(() => window.__ride?.run !== null, undefined, { polling: 100 });
@@ -33,7 +39,14 @@ test('P saves the run and O plays it back bit for bit', async ({ page }, info) =
   const prefix = rec.inputs.flatMap(([m, n]) => Array<number>(n).fill(m)).slice(0, RIDE);
   expect(saved.inputs.flatMap(([m, n]) => Array<number>(n).fill(m))).toEqual(prefix);
 
-  const [chooser] = await Promise.all([page.waitForEvent('filechooser'), page.keyboard.press('KeyO')]);
+  await page.keyboard.press('KeyO');
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const chooser = await Promise.race([
+    chooserOpened,
+    new Promise<never>((_, reject) => {
+      timer = setTimeout(() => reject(new Error(`O opened no file chooser in 15 s. The page said:\n${said.join('\n') || '(nothing)'}`)), 15_000);
+    }),
+  ]).finally(() => clearTimeout(timer));
   await chooser.setFiles(path);
   await page.waitForFunction(() => window.__ride.playback !== null, undefined, { polling: 100 });
   await sync(page);

@@ -456,7 +456,7 @@ export const TRAILS: readonly Trail[] = [
     grade: 'double-black',
     about: 'A steep drop-in, then step-downs, drops and gaps over deep pits. Short and you are in the pit; too fast and you land on flat.',
     real: { length: 497, drop: 54, avg: 0.102, max: 0.322, features: 'drop-in, step-downs, 3 to 5 ft drops, gaps, big hip', source: 'https://www.trailforks.com/trails/dirt-merchant/' },
-    line: { lipSpeed: 13.5, maxRise: 2.5, short: 1, long: 1, landLen: 2.5, compress: 5, pit: 7, rollIn: 0.65, rollInLen: 14, stepDrop: 2.5, bermLen: 22, bermGrade: 0.03 },
+    line: { lipSpeed: 13.5, maxRise: 2.5, short: 1, long: 1, landLen: 2, compress: 5, pit: 7, rollIn: 0.65, rollInLen: 14, stepDrop: 2.5, bermLen: 22, bermGrade: 0.03 },
     brake: true,
     hue: 30,
     build: (t) => {
