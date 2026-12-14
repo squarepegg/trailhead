@@ -1,3 +1,4 @@
+/// <reference types="vitest/config" />
 import { execSync } from 'node:child_process';
 import { defineConfig } from 'vite';
 
@@ -17,4 +18,5 @@ export default defineConfig({
   base: './',
   define: { __BUILD__: JSON.stringify(build()) },
   build: { target: 'es2022', rollupOptions: { input: { main: 'index.html', sandbox: 'sandbox.html' } } },
+  test: { setupFiles: ['src/test-setup.ts'] },
 });
