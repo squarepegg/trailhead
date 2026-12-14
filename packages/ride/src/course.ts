@@ -4,6 +4,7 @@ import * as C from './chunks.ts';
 import { Ground, PathBuilder, type Feature } from './ground.ts';
 import { Plan } from './plan.ts';
 import { exp, log2 } from './fmath.ts';
+import type { Trail } from './park.ts';
 
 /** How repo fields become course. Every number here is a named mapping, not decoration. */
 export const MAP = {
@@ -54,8 +55,8 @@ export interface Stretch {
   dormant: boolean;
   kickers: number;
   rolls: number;
-  /** Trail rating on the sign: green dormant, blue normal, black fresh. */
-  rating: 'green' | 'blue' | 'black';
+  /** Trail rating on the sign: green dormant, blue normal, black fresh. A park trail (`park.ts`) carries its own grade. */
+  rating: 'green' | 'blue' | 'black' | 'double-black' | 'pro';
   /** Slope of the opening drop-in, from heat (positive, downhill). */
   pitch: number;
   /** Baseline grade of the run (positive, downhill), from its style; each section sits on this plus its SECTION_GRADE offset. */
@@ -67,6 +68,8 @@ export interface Stretch {
   extras: Extra[];
   /** The run as named sections, top to bottom: a drop-in, then the style's mix, then a finish line. */
   sections: Section[];
+  /** A park trail's stretch: the trail it is (`park.ts`). */
+  trail?: Trail;
 }
 
 /** A named part of a run with its own grade. */
@@ -78,6 +81,8 @@ export interface Section {
   x1: number;
   /** Baseline grade of this section (positive, downhill): the run's grade plus the section's offset. */
   grade: number;
+  /** A park trail's name for the section ("Rock garden"). */
+  label?: string;
 }
 
 /**
@@ -155,6 +160,10 @@ export interface Course {
   plan: Plan;
   /** Respawn points: the start of each stretch. */
   checkpoints: number[];
+  /** Speed to respawn at each checkpoint (m/s); without, `RUN.respawnSpeed` everywhere. */
+  respawn?: number[];
+  /** Set when the course is one park trail (`park.ts`), not a lap of repos. */
+  trail?: Trail;
 }
 
 export function kickersFor(v: ProjectView): number {
@@ -351,7 +360,14 @@ function heightAt(p: PathBuilder, x: number): number {
 }
 
 /** The trail sign: style, how it drops in, its sections in order, jumps, and fresh or dormant. */
+/** A trail rating as a sign says it. */
+export const RATING_NAME: Record<Stretch['rating'], string> = { green: 'green', blue: 'blue', black: 'black diamond', 'double-black': 'double black diamond', pro: 'pro line' };
+
 export function signText(s: Stretch): string {
+  if (s.trail) {
+    const r = s.trail.real;
+    return `${RATING_NAME[s.rating]} · ${s.sections.length - 1} sections · ${s.kickers} jumps · on the mountain ${r.length} m, ${r.drop} m down, ${Math.round(r.avg * 100)}% avg`;
+  }
   const middle = s.sections.filter((k) => k.kind !== 'drop-in' && k.kind !== 'finish').map((k) => k.kind);
   return `${s.style} · ${s.dropIn === 'slab' ? 'slab' : 'drop-in'} → ${[...middle, 'finish'].join(' → ')} · ${s.kickers} jumps${s.fresh ? ' · fresh gap' : ''}${s.dormant ? ' · dormant' : ''}`;
 }

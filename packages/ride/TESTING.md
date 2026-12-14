@@ -30,8 +30,10 @@ run them yourself before merging.
 pnpm --filter @viz/ride dev        # http://localhost:5200
 ```
 
-- `/?demo` rides simulated repos, so the course is always the same. Without `?demo` it uses the public repos of `?user=` (default
-  squarepegg).
+- `/` is the bike park: nine trails modelled on Whistler Bike Park lines (`src/park.ts`). `?trail=<id>` picks one (A-Line if none);
+  on the start and end cards, keys 1 to 9 pick a trail and the address follows. Ids: `crank-it-up`, `b-line` (blues), `a-line`,
+  `freight-train`, `duffman` (blacks), `dirt-merchant`, `joyride`, `schleyer` (double blacks), `crabapple` (pro line).
+- `/?demo` rides simulated repos, so the course is always the same. `?user=<name>` rides that GitHub user's public repos.
 - `/?demo&view=3d` or **V** switches to the 2.5D view.
 - `/sandbox.html` is the flat pump-track sandbox.
 - `?tune` adds the tuning sliders.
@@ -98,3 +100,10 @@ land in `packages/ride/playwright-report/` and `test-results/` when `CI` is set.
 Open `/?demo&view=3d&look=ink`, or press **K** in the game to toggle it (it switches to the 2.5D view). Check the browser console for
 shader errors first: it had not been checked in a browser when it merged. The numbers to tune are `INK` in `src/ink.ts` (hatch density, line
 width, drawing rate).
+
+## Bike park numbers
+
+`node src/park-report.ts [id...]` (from `packages/ride`, through your TypeScript loader) prints each trail's length, descent,
+average and steepest 10 m pitch beside the real trail's (Trailforks, read 2026-12-13), and how each bot rides it: crashes and where,
+time, top speed, airtime. `park.test.ts` holds the trails to their grades: blues clean for a coasting rider, double blacks and the pro
+line crash one, every trail clean for a rider who brakes to each lip's speed.
