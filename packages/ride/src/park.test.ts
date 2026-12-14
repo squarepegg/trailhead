@@ -127,6 +127,12 @@ describe('riding the park', () => {
     expect(landingCrash(c, (f.zone!.x0 + f.zone!.x1) / 2)).toBe('landing');
     expect(landingCrash(c, f.zone!.x1 + 1)).toBe('overshot');
     expect(ride(course(t), 'coast').causes).toContain('overshot');
+    // On a table, a wheel on the deck cases it even with the bike's middle past the knuckle, as the landing itself is judged.
+    const a = buildTrail(trailById('a-line')!);
+    const table = a.features.find((g) => g.kind === 'table' && g.speed !== undefined && g.zone)!;
+    const k = table.zone!.x0;
+    expect(landingCrash(a, k + 0.5, [k + 1.2, k + 0.5])).toBe('landing');
+    expect(landingCrash(a, k + 0.5, [k + 1.2, k - 0.5])).toBe('cased');
   });
 
   it('flies the pro line and the big black jump lines for well over a second and a half', () => {

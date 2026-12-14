@@ -86,7 +86,7 @@ export class Run {
     this.#stall = b.speed < RUN.stallSpeed ? this.#stall + dt : 0;
     const fell = b.y < g.height(b.x) - RUN.fallDepth || (b.y < g.line(b.x) - RUN.pitDepth && g.pits.some((p) => b.x > p.x0 && b.x < p.x1));
     if (b.crashed || fell || this.#stall >= RUN.stallTime) {
-      this.lastCrash = b.crashed ? (b.crashCause === 'landing' ? landingCrash(this.course, b.x) : (b.crashCause ?? 'head')) : fell ? 'fell' : 'stalled';
+      this.lastCrash = b.crashed ? (b.crashCause === 'landing' ? landingCrash(this.course, b.x, b.touchdown) : (b.crashCause ?? 'head')) : fell ? 'fell' : 'stalled';
       this.#stall = 0;
       this.crashes++;
       this.crashSeq++;
@@ -105,12 +105,13 @@ export class Run {
 export type CrashCause = 'head' | 'landing' | 'cased' | 'overshot' | 'trick' | 'loopout' | 'fell' | 'stalled';
 
 /**
- * A crash on landing at `x`, by where it came down on the jump it flew off (the last one whose lip is behind `x`): on a table's deck
+ * A crash on landing at `x` (the bike's middle; `wheels`, where its wheels touched), by where it came down on the jump it flew off (the last one whose lip is behind `x`): on a table's deck
  * or short of a landing's knuckle is `cased`; past the end of the landing is `overshot`; anywhere
  * else, or off a jump with no measured landing, it was just too hard (`landing`).
  */
-export function landingCrash(c: Course, x: number): 'landing' | 'cased' | 'overshot' {
-  if (c.ground.casedAt(x)) return 'cased';
+export function landingCrash(c: Course, x: number, wheels: readonly number[] = []): 'landing' | 'cased' | 'overshot' {
+  // Any wheel that came down on a deck cased it, as the bike judges a landing, even with the bike's middle past the knuckle.
+  if (c.ground.casedAt(x) || wheels.some((w) => c.ground.casedAt(w))) return 'cased';
   let f: Feature | undefined;
   for (const g of c.features) if (g.lip !== undefined && g.lip < x && (!f || g.lip > f.lip!)) f = g;
   // Only a park jump's zone is its landing, measured from the flight off it (it has a `speed`); elsewhere a zone is a move's sweet spot.

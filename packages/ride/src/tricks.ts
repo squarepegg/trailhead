@@ -98,7 +98,8 @@ export class TrickTracker {
 
   /** True when touching down now would botch the landing. */
   get risky(): boolean {
-    return this.#tap !== null || this.#hold !== null || this.#sinceRelease < TRICK.recover;
+    // As `finish` judges it: a hold dabbed for less than `commit` costs nothing yet.
+    return this.#tap !== null || (this.#hold !== null && this.#hold.t >= TRICK.commit) || this.#sinceRelease < TRICK.recover;
   }
 
   update(dt: number, input: Tricks, airTime: number): void {

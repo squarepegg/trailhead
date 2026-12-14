@@ -108,6 +108,7 @@ describe('trick tracker', () => {
   it('a hold dabbed for less than commit is not a pose, so touching down just after costs nothing', () => {
     const t = new TrickTracker();
     const air = feed(t, only('table'), TRICK.commit / 2);
+    expect(t.risky, 'no LET GO warning for a dab').toBe(false);
     feed(t, NO_TRICKS, 0.05, air);
     expect(t.finish().botched).toBeNull();
   });
