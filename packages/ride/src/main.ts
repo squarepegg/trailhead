@@ -10,7 +10,7 @@ import { FEEL } from './feel.ts';
 import { Fx } from './fx.ts';
 import { draw, drawOverlay, type View } from './render.ts';
 import type { Scene3D } from './render3d.ts';
-import { Run, type CrashCause } from './run.ts';
+import { CRASH_TEXT, Run } from './run.ts';
 import { TRICK_LABEL } from './tricks.ts';
 import { MOVE_LABEL, MOVES } from './moves.ts';
 import { mountTune } from './tune.ts';
@@ -24,8 +24,6 @@ import { changed, TUNABLES } from './tunables.ts';
 const params = new URLSearchParams(location.search);
 const BEST_KEY = 'trailhead.ride2.best';
 const MUTE_KEY = 'trailhead.ride2.mute';
-const CRASH_TEXT: Record<CrashCause, string> = { head: 'WIPEOUT', landing: 'HARD LANDING', cased: 'CASED IT', overshot: 'TOO FAST: OVERSHOT THE LANDING',
-  trick: 'BOTCHED A TRICK', loopout: 'LOOPED OUT', fell: 'SHORT: INTO THE GAP', stalled: 'STALLED' };
 /** A finished run's card ignores key presses for this long so a mashed key does not skip it. */
 const CARD_LOCK_MS = 350;
 const canvas = document.querySelector<HTMLCanvasElement>('#c')!;

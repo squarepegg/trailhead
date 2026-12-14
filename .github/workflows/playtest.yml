@@ -1,6 +1,7 @@
 name: Ride playtest
 
-# Rides the keyboard recordings in src/replays/ and every bike park trail, and clicks through P and O, in a real browser
+# Rides the keyboard recordings in src/replays/, every bike park trail, the repo course, sloppy riders and the pump-track sandbox,
+# and clicks through P and O, in a real browser
 # (packages/ride/playtest).
 on:
   pull_request:

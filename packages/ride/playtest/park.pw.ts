@@ -1,9 +1,7 @@
-import { expect, test, type Page, type TestInfo } from '@playwright/test';
+import { expect, test } from '@playwright/test';
 import { TRAILS, trailById } from '../src/park.ts';
-import { recordBot } from '../src/replay-cli.ts';
-import { differences, replay, type Recording } from '../src/replay.ts';
-import { landingCrash } from '../src/run.ts';
-import { installClock } from './clock.ts';
+import { differences, replay } from '../src/replay.ts';
+import { badLandings, onKeys, open, screenshot } from './checks.ts';
 import { ride, shotTicks } from './rider.ts';
 
 /**
@@ -12,43 +10,6 @@ import { ride, shotTicks } from './rider.ts';
  * finish with no crash, no cased landing and no sketchy one, and the browser's recording of it must match the one made in Node tick
  * for tick, so the browser rides the same physics the tests do. Screenshots along the way are attached to the report.
  */
-
-/** A recording of `bot` on the keyboard (keys every 2 ticks, about as quick as a person) down park trail `id`. */
-function onKeys(bot: string, id: string, seconds = 400): Recording {
-  return recordBot(bot, seconds, 2, 'playtest', 2, id);
-}
-
-async function open(page: Page, id: string): Promise<string[]> {
-  const errors: string[] = [];
-  page.on('pageerror', (e) => errors.push(e.message));
-  await installClock(page);
-  await page.goto(`/?trail=${id}`);
-  await page.waitForFunction(() => window.__ride?.run !== null, undefined, { polling: 100 });
-  return errors;
-}
-
-const screenshot = (page: Page, info: TestInfo, id: string) => async (t: number) => {
-  const name = `${id}-${String(t).padStart(6, '0')}.png`;
-  await info.attach(`tick ${t} (${(t / 120).toFixed(1)} s)`, { body: await page.screenshot({ path: info.outputPath(name) }), contentType: 'image/png' });
-};
-
-/** Each landing that cased the jump (short of its knuckle) or was sketchy, and each crash, as the run replays. */
-function badLandings(rec: Recording): string[] {
-  const bad: string[] = [];
-  let seq = 0;
-  let landings = 0;
-  replay(rec, (_, __, run) => {
-    if (run.crashSeq !== seq) bad.push(`crash (${run.lastCrash}) at ${run.bike.x.toFixed(0)} m`);
-    seq = run.crashSeq;
-    const b = run.bike;
-    if (b.landings === landings) return;
-    landings = b.landings;
-    const l = b.last!;
-    const cased = l.cased || landingCrash(run.course, l.x) === 'cased';
-    if (cased || !l.clean) bad.push(`${cased ? 'cased' : 'sketchy'} landing at ${l.x.toFixed(0)} m`);
-  });
-  return bad;
-}
 
 for (const t of TRAILS) {
   test(`rides ${t.name} on the keyboard, pumping into every jump, clean`, async ({ page }, info) => {
