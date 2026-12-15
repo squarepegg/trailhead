@@ -1,0 +1,46 @@
+import { describe, expect, it } from 'vitest';
+import { fuzzParams } from './personas.ts';
+import { jobs, type Row } from './run.ts';
+import { diff, summarize } from './stats.ts';
+
+const row = (o: Partial<Row>): Row => ({ key: 'k', kind: 'persona', trail: 't', bot: 'player', seed: 0, finished: true, crashes: 0, causes: [], where: [], seconds: 100, top: 20, air: 10, longestAir: 1, clean: 5, landings: 5, ...o });
+
+describe('sweep jobs', () => {
+  it('give the same players for the same seeds, within the ranges', () => {
+    expect(fuzzParams(3)).toEqual(fuzzParams(3));
+    for (let s = 0; s < 200; s++) {
+      const p = fuzzParams(s);
+      expect(p.pumpTo).toBeLessThanOrEqual(p.pumpFrom);
+      expect(p.brakeRange).toBeGreaterThanOrEqual(0);
+    }
+    expect(new Set(jobs(['a', 'b'], 5).map((j) => j.key)).size).toBe(jobs(['a', 'b'], 5).length);
+  });
+});
+
+describe('sweep diff', () => {
+  const rows = [row({}), row({ key: 'f1', kind: 'fuzz', bot: 'fuzz', seed: 1, seconds: 90 }), row({ key: 'f2', kind: 'fuzz', bot: 'fuzz', seed: 2, seconds: 110, crashes: 1, causes: ['cased'] })];
+  const base = summarize(rows);
+
+  it('is silent when nothing moved, and tolerates sub-percent drift', () => {
+    expect(diff(base, summarize(rows))).toEqual([]);
+    expect(diff(base, summarize([row({ seconds: 100.5 }), ...rows.slice(1)]))).toEqual([]);
+  });
+
+  it('counts only clean finishes, and says who beat the player persona', () => {
+    expect(base.fuzz.t).toMatchObject({ n: 2, finished: 2, clean: 1, bestSeconds: 90, fasterThanPlayer: 1 });
+  });
+
+  it('names a crash, a lost finish and a slower time', () => {
+    const now = summarize([row({ crashes: 1, causes: ['cased'], finished: false, seconds: 130 }), ...rows.slice(1)]);
+    const [line] = diff(base, now);
+    expect(line).toContain('t:player');
+    expect(line).toContain('bottom -> DEAD');
+    expect(line).toContain('crashes 0 [] -> 1 [cased]');
+    expect(line).toContain('seconds 100 -> 130');
+  });
+
+  it('notices fuzzed players going from clean to crashing', () => {
+    const now = summarize([rows[0]!, row({ key: 'f1', kind: 'fuzz', bot: 'fuzz', seed: 1, seconds: 90, crashes: 2, causes: ['cased', 'cased'] }), rows[2]!]);
+    expect(diff(base, now).join()).toContain('fuzz t: clean 1/2 -> 0/2');
+  });
+});

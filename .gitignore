@@ -4,3 +4,4 @@ dist
 .DS_Store
 packages/ride/playwright-report/
 packages/ride/test-results/
+packages/ride/sweep/out/

@@ -118,6 +118,21 @@ the engine check, which is all CI runs on Firefox and WebKit for a pull request:
 all of it WebKit drawing the 3D view. Run the playtest workflow by hand with `full` ticked to run all of it. Screenshots and the HTML
 report land in `packages/ride/playwright-report/` and `test-results/` when `CI` is set.
 
+## The bot ladder sweep
+
+```sh
+pnpm --filter @viz/ride sweep           # about 20 s; prints one line if nothing changed from the baseline
+pnpm --filter @viz/ride sweep:update    # after a deliberate physics or course change: store the new baseline
+```
+
+`sweep/run.ts` rides every bot in `BOTS` down every park trail, plus 60 seeded random `playerBot` players per trail (how early they
+brake, how much over-speed they accept, when they hold and release pump), and writes one JSON line per ride to `sweep/out/sweep.jsonl`
+(git-ignored). `sweep/report.ts` summarises it and compares it with `sweep/baseline.json`, printing only what changed: a bot that now
+crashes or no longer finishes, a time, top speed or airtime moved more than 2 %, fuzzed players that crash more, or more of them
+beating the `player` bot's time. Exit 1 on any difference. The full tables are in `sweep/out/report.md`, with the fastest clean fuzzed
+player's settings per trail. `--n`, `--trail` and `--shard i/n` (then pass every shard's file to `report.ts`) are in the header of
+`run.ts`. It runs the headless sim only, so it needs no browser and is not part of `pnpm test`.
+
 ## 6. The ink look
 
 Open `/?demo&view=3d&look=ink`, or press **K** in the game to toggle it (it switches to the 2.5D view). Check the browser console for

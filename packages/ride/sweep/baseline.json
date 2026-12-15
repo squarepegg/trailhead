@@ -1,0 +1,1176 @@
+{
+ "personas": {
+  "a-line:coast": {
+   "finished": true,
+   "crashes": 0,
+   "causes": [],
+   "seconds": 97.49,
+   "top": 21.3,
+   "air": 25.8,
+   "clean": 15,
+   "landings": 15
+  },
+  "a-line:early-pump": {
+   "finished": true,
+   "crashes": 0,
+   "causes": [],
+   "seconds": 98.2,
+   "top": 20.9,
+   "air": 31.1,
+   "clean": 18,
+   "landings": 18
+  },
+  "a-line:expert": {
+   "finished": true,
+   "crashes": 0,
+   "causes": [],
+   "seconds": 99.1,
+   "top": 20.9,
+   "air": 28.4,
+   "clean": 18,
+   "landings": 18
+  },
+  "a-line:keyboard-trickster": {
+   "finished": true,
+   "crashes": 0,
+   "causes": [],
+   "seconds": 99.1,
+   "top": 20.9,
+   "air": 28.4,
+   "clean": 18,
+   "landings": 18
+  },
+  "a-line:late-pump": {
+   "finished": true,
+   "crashes": 0,
+   "causes": [],
+   "seconds": 97.9,
+   "top": 20.9,
+   "air": 27.9,
+   "clean": 18,
+   "landings": 18
+  },
+  "a-line:no-brake": {
+   "finished": true,
+   "crashes": 0,
+   "causes": [],
+   "seconds": 100.85,
+   "top": 20.9,
+   "air": 35,
+   "clean": 18,
+   "landings": 18
+  },
+  "a-line:pedal": {
+   "finished": true,
+   "crashes": 0,
+   "causes": [],
+   "seconds": 97.16,
+   "top": 21.3,
+   "air": 26.2,
+   "clean": 15,
+   "landings": 15
+  },
+  "a-line:player": {
+   "finished": true,
+   "crashes": 0,
+   "causes": [],
+   "seconds": 100.88,
+   "top": 20.9,
+   "air": 34.7,
+   "clean": 18,
+   "landings": 18
+  },
+  "a-line:pump": {
+   "finished": true,
+   "crashes": 0,
+   "causes": [],
+   "seconds": 97.93,
+   "top": 20.9,
+   "air": 26,
+   "clean": 15,
+   "landings": 15
+  },
+  "a-line:steady": {
+   "finished": true,
+   "crashes": 0,
+   "causes": [],
+   "seconds": 97.93,
+   "top": 20.9,
+   "air": 26,
+   "clean": 15,
+   "landings": 15
+  },
+  "a-line:trickster": {
+   "finished": true,
+   "crashes": 0,
+   "causes": [],
+   "seconds": 99.1,
+   "top": 20.9,
+   "air": 28.4,
+   "clean": 18,
+   "landings": 18
+  },
+  "b-line:coast": {
+   "finished": true,
+   "crashes": 0,
+   "causes": [],
+   "seconds": 103.28,
+   "top": 15.8,
+   "air": 18,
+   "clean": 12,
+   "landings": 12
+  },
+  "b-line:early-pump": {
+   "finished": true,
+   "crashes": 0,
+   "causes": [],
+   "seconds": 103.4,
+   "top": 15.9,
+   "air": 23.9,
+   "clean": 12,
+   "landings": 12
+  },
+  "b-line:expert": {
+   "finished": true,
+   "crashes": 0,
+   "causes": [],
+   "seconds": 104.95,
+   "top": 15.7,
+   "air": 22.8,
+   "clean": 16,
+   "landings": 16
+  },
+  "b-line:keyboard-trickster": {
+   "finished": true,
+   "crashes": 0,
+   "causes": [],
+   "seconds": 104.95,
+   "top": 15.7,
+   "air": 22.8,
+   "clean": 16,
+   "landings": 16
+  },
+  "b-line:late-pump": {
+   "finished": true,
+   "crashes": 0,
+   "causes": [],
+   "seconds": 103.14,
+   "top": 15.8,
+   "air": 22,
+   "clean": 16,
+   "landings": 16
+  },
+  "b-line:no-brake": {
+   "finished": true,
+   "crashes": 0,
+   "causes": [],
+   "seconds": 101.88,
+   "top": 15.9,
+   "air": 26.6,
+   "clean": 16,
+   "landings": 16
+  },
+  "b-line:pedal": {
+   "finished": true,
+   "crashes": 0,
+   "causes": [],
+   "seconds": 101.98,
+   "top": 15.8,
+   "air": 19,
+   "clean": 12,
+   "landings": 12
+  },
+  "b-line:player": {
+   "finished": true,
+   "crashes": 0,
+   "causes": [],
+   "seconds": 102.37,
+   "top": 15.9,
+   "air": 25.4,
+   "clean": 16,
+   "landings": 16
+  },
+  "b-line:pump": {
+   "finished": true,
+   "crashes": 0,
+   "causes": [],
+   "seconds": 102.02,
+   "top": 15.8,
+   "air": 19.1,
+   "clean": 12,
+   "landings": 12
+  },
+  "b-line:steady": {
+   "finished": true,
+   "crashes": 0,
+   "causes": [],
+   "seconds": 101.98,
+   "top": 15.8,
+   "air": 19,
+   "clean": 12,
+   "landings": 12
+  },
+  "b-line:trickster": {
+   "finished": true,
+   "crashes": 0,
+   "causes": [],
+   "seconds": 104.95,
+   "top": 15.7,
+   "air": 22.8,
+   "clean": 16,
+   "landings": 16
+  },
+  "crabapple:coast": {
+   "finished": false,
+   "crashes": 3,
+   "causes": [
+    "overshot",
+    "overshot",
+    "overshot"
+   ],
+   "seconds": 31.57,
+   "top": 21.7,
+   "air": 16.9,
+   "clean": 3,
+   "landings": 3
+  },
+  "crabapple:early-pump": {
+   "finished": true,
+   "crashes": 0,
+   "causes": [],
+   "seconds": 41.89,
+   "top": 20.3,
+   "air": 15.8,
+   "clean": 6,
+   "landings": 6
+  },
+  "crabapple:expert": {
+   "finished": true,
+   "crashes": 0,
+   "causes": [],
+   "seconds": 42.04,
+   "top": 20.2,
+   "air": 12.8,
+   "clean": 6,
+   "landings": 6
+  },
+  "crabapple:keyboard-trickster": {
+   "finished": true,
+   "crashes": 0,
+   "causes": [],
+   "seconds": 42.04,
+   "top": 20.2,
+   "air": 12.8,
+   "clean": 6,
+   "landings": 6
+  },
+  "crabapple:late-pump": {
+   "finished": true,
+   "crashes": 0,
+   "causes": [],
+   "seconds": 42,
+   "top": 20.3,
+   "air": 13.5,
+   "clean": 6,
+   "landings": 6
+  },
+  "crabapple:no-brake": {
+   "finished": false,
+   "crashes": 3,
+   "causes": [
+    "overshot",
+    "overshot",
+    "overshot"
+   ],
+   "seconds": 32.94,
+   "top": 22,
+   "air": 17.8,
+   "clean": 3,
+   "landings": 3
+  },
+  "crabapple:pedal": {
+   "finished": false,
+   "crashes": 3,
+   "causes": [
+    "overshot",
+    "overshot",
+    "overshot"
+   ],
+   "seconds": 31.54,
+   "top": 21.7,
+   "air": 16.9,
+   "clean": 3,
+   "landings": 3
+  },
+  "crabapple:player": {
+   "finished": true,
+   "crashes": 0,
+   "causes": [],
+   "seconds": 42.23,
+   "top": 20.3,
+   "air": 14.5,
+   "clean": 6,
+   "landings": 6
+  },
+  "crabapple:pump": {
+   "finished": true,
+   "crashes": 0,
+   "causes": [],
+   "seconds": 42.03,
+   "top": 20.3,
+   "air": 14.1,
+   "clean": 6,
+   "landings": 6
+  },
+  "crabapple:steady": {
+   "finished": true,
+   "crashes": 0,
+   "causes": [],
+   "seconds": 42.03,
+   "top": 20.3,
+   "air": 14.1,
+   "clean": 6,
+   "landings": 6
+  },
+  "crabapple:trickster": {
+   "finished": true,
+   "crashes": 0,
+   "causes": [],
+   "seconds": 42.04,
+   "top": 20.2,
+   "air": 12.8,
+   "clean": 6,
+   "landings": 6
+  },
+  "crank-it-up:coast": {
+   "finished": true,
+   "crashes": 0,
+   "causes": [],
+   "seconds": 110.08,
+   "top": 13.3,
+   "air": 16.4,
+   "clean": 14,
+   "landings": 14
+  },
+  "crank-it-up:early-pump": {
+   "finished": true,
+   "crashes": 0,
+   "causes": [],
+   "seconds": 107.85,
+   "top": 13.5,
+   "air": 23.5,
+   "clean": 13,
+   "landings": 13
+  },
+  "crank-it-up:expert": {
+   "finished": true,
+   "crashes": 0,
+   "causes": [],
+   "seconds": 110.44,
+   "top": 13.4,
+   "air": 23.2,
+   "clean": 19,
+   "landings": 19
+  },
+  "crank-it-up:keyboard-trickster": {
+   "finished": true,
+   "crashes": 0,
+   "causes": [],
+   "seconds": 110.44,
+   "top": 13.4,
+   "air": 23.2,
+   "clean": 19,
+   "landings": 19
+  },
+  "crank-it-up:late-pump": {
+   "finished": true,
+   "crashes": 0,
+   "causes": [],
+   "seconds": 108.44,
+   "top": 13.4,
+   "air": 22.3,
+   "clean": 19,
+   "landings": 19
+  },
+  "crank-it-up:no-brake": {
+   "finished": true,
+   "crashes": 0,
+   "causes": [],
+   "seconds": 105.27,
+   "top": 13.6,
+   "air": 26,
+   "clean": 18,
+   "landings": 18
+  },
+  "crank-it-up:pedal": {
+   "finished": true,
+   "crashes": 0,
+   "causes": [],
+   "seconds": 106.03,
+   "top": 13.5,
+   "air": 17.7,
+   "clean": 13,
+   "landings": 13
+  },
+  "crank-it-up:player": {
+   "finished": true,
+   "crashes": 0,
+   "causes": [],
+   "seconds": 105.98,
+   "top": 13.6,
+   "air": 24.8,
+   "clean": 18,
+   "landings": 18
+  },
+  "crank-it-up:pump": {
+   "finished": true,
+   "crashes": 0,
+   "causes": [],
+   "seconds": 106.03,
+   "top": 13.5,
+   "air": 17.7,
+   "clean": 13,
+   "landings": 13
+  },
+  "crank-it-up:steady": {
+   "finished": true,
+   "crashes": 0,
+   "causes": [],
+   "seconds": 106.03,
+   "top": 13.5,
+   "air": 17.7,
+   "clean": 13,
+   "landings": 13
+  },
+  "crank-it-up:trickster": {
+   "finished": true,
+   "crashes": 0,
+   "causes": [],
+   "seconds": 110.44,
+   "top": 13.4,
+   "air": 23.2,
+   "clean": 19,
+   "landings": 19
+  },
+  "dirt-merchant:coast": {
+   "finished": true,
+   "crashes": 1,
+   "causes": [
+    "overshot"
+   ],
+   "seconds": 47.83,
+   "top": 21,
+   "air": 25.5,
+   "clean": 10,
+   "landings": 10
+  },
+  "dirt-merchant:early-pump": {
+   "finished": true,
+   "crashes": 0,
+   "causes": [],
+   "seconds": 49.31,
+   "top": 18.8,
+   "air": 23.3,
+   "clean": 13,
+   "landings": 13
+  },
+  "dirt-merchant:expert": {
+   "finished": true,
+   "crashes": 0,
+   "causes": [],
+   "seconds": 49.88,
+   "top": 18.6,
+   "air": 21.9,
+   "clean": 13,
+   "landings": 13
+  },
+  "dirt-merchant:keyboard-trickster": {
+   "finished": true,
+   "crashes": 0,
+   "causes": [],
+   "seconds": 49.83,
+   "top": 18.6,
+   "air": 22.2,
+   "clean": 13,
+   "landings": 13
+  },
+  "dirt-merchant:late-pump": {
+   "finished": true,
+   "crashes": 0,
+   "causes": [],
+   "seconds": 49.55,
+   "top": 18.7,
+   "air": 22,
+   "clean": 13,
+   "landings": 13
+  },
+  "dirt-merchant:no-brake": {
+   "finished": true,
+   "crashes": 0,
+   "causes": [],
+   "seconds": 51.91,
+   "top": 19.4,
+   "air": 27.4,
+   "clean": 13,
+   "landings": 13
+  },
+  "dirt-merchant:pedal": {
+   "finished": true,
+   "crashes": 1,
+   "causes": [
+    "overshot"
+   ],
+   "seconds": 47.79,
+   "top": 21,
+   "air": 25.4,
+   "clean": 10,
+   "landings": 10
+  },
+  "dirt-merchant:player": {
+   "finished": true,
+   "crashes": 0,
+   "causes": [],
+   "seconds": 51.9,
+   "top": 18.6,
+   "air": 26.4,
+   "clean": 13,
+   "landings": 13
+  },
+  "dirt-merchant:pump": {
+   "finished": true,
+   "crashes": 0,
+   "causes": [],
+   "seconds": 49.58,
+   "top": 18.7,
+   "air": 19.3,
+   "clean": 11,
+   "landings": 11
+  },
+  "dirt-merchant:steady": {
+   "finished": true,
+   "crashes": 0,
+   "causes": [],
+   "seconds": 49.58,
+   "top": 18.7,
+   "air": 19.3,
+   "clean": 11,
+   "landings": 11
+  },
+  "dirt-merchant:trickster": {
+   "finished": true,
+   "crashes": 0,
+   "causes": [],
+   "seconds": 49.88,
+   "top": 18.6,
+   "air": 21.9,
+   "clean": 13,
+   "landings": 13
+  },
+  "duffman:coast": {
+   "finished": true,
+   "crashes": 1,
+   "causes": [
+    "head"
+   ],
+   "seconds": 64.58,
+   "top": 15.2,
+   "air": 9.1,
+   "clean": 5,
+   "landings": 5
+  },
+  "duffman:early-pump": {
+   "finished": true,
+   "crashes": 1,
+   "causes": [
+    "head"
+   ],
+   "seconds": 58.03,
+   "top": 14.5,
+   "air": 12.1,
+   "clean": 1,
+   "landings": 1
+  },
+  "duffman:expert": {
+   "finished": true,
+   "crashes": 0,
+   "causes": [],
+   "seconds": 55.64,
+   "top": 14,
+   "air": 11,
+   "clean": 1,
+   "landings": 1
+  },
+  "duffman:keyboard-trickster": {
+   "finished": true,
+   "crashes": 1,
+   "causes": [
+    "head"
+   ],
+   "seconds": 58.11,
+   "top": 14,
+   "air": 11.9,
+   "clean": 1,
+   "landings": 1
+  },
+  "duffman:late-pump": {
+   "finished": true,
+   "crashes": 1,
+   "causes": [
+    "head"
+   ],
+   "seconds": 58.46,
+   "top": 13.9,
+   "air": 12.1,
+   "clean": 2,
+   "landings": 2
+  },
+  "duffman:no-brake": {
+   "finished": true,
+   "crashes": 0,
+   "causes": [],
+   "seconds": 53.92,
+   "top": 15.1,
+   "air": 11.4,
+   "clean": 1,
+   "landings": 1
+  },
+  "duffman:pedal": {
+   "finished": true,
+   "crashes": 1,
+   "causes": [
+    "head"
+   ],
+   "seconds": 53.51,
+   "top": 15.3,
+   "air": 12,
+   "clean": 4,
+   "landings": 4
+  },
+  "duffman:player": {
+   "finished": true,
+   "crashes": 0,
+   "causes": [],
+   "seconds": 53.92,
+   "top": 15.1,
+   "air": 11.4,
+   "clean": 1,
+   "landings": 1
+  },
+  "duffman:pump": {
+   "finished": true,
+   "crashes": 0,
+   "causes": [],
+   "seconds": 55.72,
+   "top": 13.8,
+   "air": 11.2,
+   "clean": 1,
+   "landings": 1
+  },
+  "duffman:steady": {
+   "finished": true,
+   "crashes": 0,
+   "causes": [],
+   "seconds": 55.72,
+   "top": 13.8,
+   "air": 11.2,
+   "clean": 1,
+   "landings": 1
+  },
+  "duffman:trickster": {
+   "finished": true,
+   "crashes": 0,
+   "causes": [],
+   "seconds": 55.64,
+   "top": 14,
+   "air": 11,
+   "clean": 1,
+   "landings": 1
+  },
+  "freight-train:coast": {
+   "finished": false,
+   "crashes": 3,
+   "causes": [
+    "overshot",
+    "overshot",
+    "overshot"
+   ],
+   "seconds": 60.84,
+   "top": 21.7,
+   "air": 26.6,
+   "clean": 9,
+   "landings": 9
+  },
+  "freight-train:early-pump": {
+   "finished": true,
+   "crashes": 0,
+   "causes": [],
+   "seconds": 63.49,
+   "top": 19.2,
+   "air": 26.2,
+   "clean": 13,
+   "landings": 13
+  },
+  "freight-train:expert": {
+   "finished": true,
+   "crashes": 0,
+   "causes": [],
+   "seconds": 64.38,
+   "top": 19.1,
+   "air": 21.6,
+   "clean": 13,
+   "landings": 13
+  },
+  "freight-train:keyboard-trickster": {
+   "finished": true,
+   "crashes": 0,
+   "causes": [],
+   "seconds": 64.38,
+   "top": 19.1,
+   "air": 21.6,
+   "clean": 13,
+   "landings": 13
+  },
+  "freight-train:late-pump": {
+   "finished": true,
+   "crashes": 0,
+   "causes": [],
+   "seconds": 63.98,
+   "top": 19.2,
+   "air": 21.6,
+   "clean": 13,
+   "landings": 13
+  },
+  "freight-train:no-brake": {
+   "finished": false,
+   "crashes": 3,
+   "causes": [
+    "overshot",
+    "overshot",
+    "overshot"
+   ],
+   "seconds": 70.98,
+   "top": 22,
+   "air": 32.6,
+   "clean": 11,
+   "landings": 11
+  },
+  "freight-train:pedal": {
+   "finished": false,
+   "crashes": 3,
+   "causes": [
+    "overshot",
+    "overshot",
+    "overshot"
+   ],
+   "seconds": 60.78,
+   "top": 21.7,
+   "air": 26.6,
+   "clean": 9,
+   "landings": 9
+  },
+  "freight-train:player": {
+   "finished": true,
+   "crashes": 0,
+   "causes": [],
+   "seconds": 66.04,
+   "top": 19.1,
+   "air": 26.2,
+   "clean": 13,
+   "landings": 13
+  },
+  "freight-train:pump": {
+   "finished": true,
+   "crashes": 0,
+   "causes": [],
+   "seconds": 64.08,
+   "top": 19.2,
+   "air": 20.4,
+   "clean": 11,
+   "landings": 11
+  },
+  "freight-train:steady": {
+   "finished": true,
+   "crashes": 0,
+   "causes": [],
+   "seconds": 64.08,
+   "top": 19.2,
+   "air": 20.4,
+   "clean": 11,
+   "landings": 11
+  },
+  "freight-train:trickster": {
+   "finished": true,
+   "crashes": 0,
+   "causes": [],
+   "seconds": 64.38,
+   "top": 19.1,
+   "air": 21.6,
+   "clean": 13,
+   "landings": 13
+  },
+  "joyride:coast": {
+   "finished": false,
+   "crashes": 3,
+   "causes": [
+    "overshot",
+    "overshot",
+    "overshot"
+   ],
+   "seconds": 45.16,
+   "top": 20.6,
+   "air": 23.9,
+   "clean": 9,
+   "landings": 9
+  },
+  "joyride:early-pump": {
+   "finished": true,
+   "crashes": 0,
+   "causes": [],
+   "seconds": 46.66,
+   "top": 19.8,
+   "air": 13.4,
+   "clean": 9,
+   "landings": 9
+  },
+  "joyride:expert": {
+   "finished": true,
+   "crashes": 0,
+   "causes": [],
+   "seconds": 47.85,
+   "top": 19.7,
+   "air": 12.6,
+   "clean": 7,
+   "landings": 7
+  },
+  "joyride:keyboard-trickster": {
+   "finished": true,
+   "crashes": 0,
+   "causes": [],
+   "seconds": 46.89,
+   "top": 19.8,
+   "air": 13,
+   "clean": 9,
+   "landings": 9
+  },
+  "joyride:late-pump": {
+   "finished": true,
+   "crashes": 0,
+   "causes": [],
+   "seconds": 46.8,
+   "top": 19.8,
+   "air": 12.8,
+   "clean": 8,
+   "landings": 8
+  },
+  "joyride:no-brake": {
+   "finished": true,
+   "crashes": 0,
+   "causes": [],
+   "seconds": 47.02,
+   "top": 19.8,
+   "air": 15,
+   "clean": 9,
+   "landings": 9
+  },
+  "joyride:pedal": {
+   "finished": false,
+   "crashes": 3,
+   "causes": [
+    "overshot",
+    "overshot",
+    "overshot"
+   ],
+   "seconds": 44.98,
+   "top": 20.6,
+   "air": 23.9,
+   "clean": 9,
+   "landings": 9
+  },
+  "joyride:player": {
+   "finished": true,
+   "crashes": 0,
+   "causes": [],
+   "seconds": 47.33,
+   "top": 19.8,
+   "air": 13.7,
+   "clean": 9,
+   "landings": 9
+  },
+  "joyride:pump": {
+   "finished": true,
+   "crashes": 0,
+   "causes": [],
+   "seconds": 47.73,
+   "top": 19.8,
+   "air": 12.4,
+   "clean": 7,
+   "landings": 7
+  },
+  "joyride:steady": {
+   "finished": true,
+   "crashes": 0,
+   "causes": [],
+   "seconds": 47.73,
+   "top": 19.8,
+   "air": 12.4,
+   "clean": 7,
+   "landings": 7
+  },
+  "joyride:trickster": {
+   "finished": true,
+   "crashes": 0,
+   "causes": [],
+   "seconds": 47.85,
+   "top": 19.7,
+   "air": 12.6,
+   "clean": 7,
+   "landings": 7
+  },
+  "schleyer:coast": {
+   "finished": false,
+   "crashes": 3,
+   "causes": [
+    "head",
+    "head",
+    "head"
+   ],
+   "seconds": 28.12,
+   "top": 12.5,
+   "air": 4.5,
+   "clean": 3,
+   "landings": 3
+  },
+  "schleyer:early-pump": {
+   "finished": true,
+   "crashes": 0,
+   "causes": [],
+   "seconds": 82.16,
+   "top": 17.5,
+   "air": 20.6,
+   "clean": 8,
+   "landings": 8
+  },
+  "schleyer:expert": {
+   "finished": true,
+   "crashes": 0,
+   "causes": [],
+   "seconds": 82.93,
+   "top": 17.3,
+   "air": 20.7,
+   "clean": 10,
+   "landings": 10
+  },
+  "schleyer:keyboard-trickster": {
+   "finished": true,
+   "crashes": 0,
+   "causes": [],
+   "seconds": 82.94,
+   "top": 17.3,
+   "air": 20.7,
+   "clean": 10,
+   "landings": 10
+  },
+  "schleyer:late-pump": {
+   "finished": true,
+   "crashes": 0,
+   "causes": [],
+   "seconds": 82.49,
+   "top": 17.5,
+   "air": 20.3,
+   "clean": 9,
+   "landings": 9
+  },
+  "schleyer:no-brake": {
+   "finished": true,
+   "crashes": 0,
+   "causes": [],
+   "seconds": 83.19,
+   "top": 17.3,
+   "air": 21,
+   "clean": 9,
+   "landings": 9
+  },
+  "schleyer:pedal": {
+   "finished": false,
+   "crashes": 3,
+   "causes": [
+    "head",
+    "head",
+    "head"
+   ],
+   "seconds": 25.64,
+   "top": 12.6,
+   "air": 6,
+   "clean": 3,
+   "landings": 3
+  },
+  "schleyer:player": {
+   "finished": true,
+   "crashes": 0,
+   "causes": [],
+   "seconds": 83.19,
+   "top": 17.3,
+   "air": 21,
+   "clean": 9,
+   "landings": 9
+  },
+  "schleyer:pump": {
+   "finished": true,
+   "crashes": 0,
+   "causes": [],
+   "seconds": 82.18,
+   "top": 17.6,
+   "air": 20.2,
+   "clean": 8,
+   "landings": 9
+  },
+  "schleyer:steady": {
+   "finished": true,
+   "crashes": 0,
+   "causes": [],
+   "seconds": 82.18,
+   "top": 17.6,
+   "air": 20.2,
+   "clean": 8,
+   "landings": 9
+  },
+  "schleyer:trickster": {
+   "finished": true,
+   "crashes": 0,
+   "causes": [],
+   "seconds": 82.93,
+   "top": 17.3,
+   "air": 20.7,
+   "clean": 10,
+   "landings": 10
+  }
+ },
+ "fuzz": {
+  "a-line": {
+   "n": 60,
+   "finished": 60,
+   "clean": 60,
+   "medianSeconds": 98.34,
+   "bestSeconds": 93.19,
+   "fasterThanPlayer": 50,
+   "best": {
+    "brakeRange": 2.1,
+    "over": -0.7,
+    "pumpFrom": 11.2,
+    "pumpTo": 5.7
+   }
+  },
+  "b-line": {
+   "n": 60,
+   "finished": 60,
+   "clean": 60,
+   "medianSeconds": 102.61,
+   "bestSeconds": 96.63,
+   "fasterThanPlayer": 27,
+   "best": {
+    "brakeRange": 15.1,
+    "over": 2.8,
+    "pumpFrom": 13.9,
+    "pumpTo": 4.3
+   }
+  },
+  "crabapple": {
+   "n": 60,
+   "finished": 44,
+   "clean": 42,
+   "medianSeconds": 42.04,
+   "bestSeconds": 39.96,
+   "fasterThanPlayer": 24,
+   "best": {
+    "brakeRange": 2.1,
+    "over": -0.7,
+    "pumpFrom": 11.2,
+    "pumpTo": 5.7
+   }
+  },
+  "crank-it-up": {
+   "n": 60,
+   "finished": 60,
+   "clean": 60,
+   "medianSeconds": 106.65,
+   "bestSeconds": 99.21,
+   "fasterThanPlayer": 11,
+   "best": {
+    "brakeRange": 15.1,
+    "over": 2.8,
+    "pumpFrom": 13.9,
+    "pumpTo": 4.3
+   }
+  },
+  "dirt-merchant": {
+   "n": 60,
+   "finished": 51,
+   "clean": 49,
+   "medianSeconds": 50.01,
+   "bestSeconds": 47.44,
+   "fasterThanPlayer": 41,
+   "best": {
+    "brakeRange": 5,
+    "over": 3.6,
+    "pumpFrom": 12,
+    "pumpTo": 5.1
+   }
+  },
+  "duffman": {
+   "n": 60,
+   "finished": 60,
+   "clean": 41,
+   "medianSeconds": 55.19,
+   "bestSeconds": 53.33,
+   "fasterThanPlayer": 6,
+   "best": {
+    "brakeRange": 3.1,
+    "over": 1.6,
+    "pumpFrom": 16.4,
+    "pumpTo": 2
+   }
+  },
+  "freight-train": {
+   "n": 60,
+   "finished": 55,
+   "clean": 53,
+   "medianSeconds": 64.27,
+   "bestSeconds": 60.57,
+   "fasterThanPlayer": 41,
+   "best": {
+    "brakeRange": 2.1,
+    "over": -0.7,
+    "pumpFrom": 11.2,
+    "pumpTo": 5.7
+   }
+  },
+  "joyride": {
+   "n": 60,
+   "finished": 57,
+   "clean": 55,
+   "medianSeconds": 46.78,
+   "bestSeconds": 45.53,
+   "fasterThanPlayer": 45,
+   "best": {
+    "brakeRange": 2.1,
+    "over": -0.7,
+    "pumpFrom": 11.2,
+    "pumpTo": 5.7
+   }
+  },
+  "schleyer": {
+   "n": 60,
+   "finished": 60,
+   "clean": 57,
+   "medianSeconds": 82.76,
+   "bestSeconds": 81.98,
+   "fasterThanPlayer": 49,
+   "best": {
+    "brakeRange": 4.7,
+    "over": 3.3,
+    "pumpFrom": 15.6,
+    "pumpTo": 6.7
+   }
+  }
+ }
+}
