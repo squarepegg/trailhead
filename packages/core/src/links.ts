@@ -32,12 +32,15 @@ export function rideQuery(view: Pick<ProjectView, 'name' | 'url'>, demo: boolean
   return `?${q}`;
 }
 
-/** The query that keeps the same repos when moving between the two apps: `?user=` or `?demo` from `params`, else nothing. */
+/**
+ * The query that keeps the same repos when moving between the two apps: `?demo` or `?user=` from `params`, else nothing. `?demo` wins
+ * over `?user=`, as it does in both apps' loaders.
+ */
 export function sameRepos(params: URLSearchParams): string {
   const q = new URLSearchParams();
   const user = params.get('user');
-  if (user) q.set('user', user);
-  else if (params.has('demo')) q.set('demo', '');
+  if (params.has('demo')) q.set('demo', '');
+  else if (user) q.set('user', user);
   const s = q.toString();
   return s ? `?${s}` : '';
 }

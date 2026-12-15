@@ -337,7 +337,8 @@ function start(force = false): void {
 
 const GAME_KEYS = new Set(['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space', 'KeyW', 'KeyA', 'KeyS', 'KeyD', 'KeyR', 'KeyM', 'KeyV', 'Enter', 'KeyZ', 'KeyX', 'KeyC', 'KeyK']);
 addEventListener('keydown', (e) => {
-  if ((e.target as Element).closest?.('#tune')) return;
+  // Keys on the slider panel and the link back to the dashboard (Tab, then Enter follows it) are theirs, not the game's.
+  if ((e.target as Element).closest?.('#tune, #home')) return;
   // P saves a recording of the run, O opens one to watch, Esc stops watching.
   if (e.code === 'KeyP' && !e.repeat && !playback) return save();
   if (e.code === 'KeyO' && !e.repeat) return openFile();

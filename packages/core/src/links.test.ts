@@ -26,5 +26,6 @@ describe('links between the dashboard and the game', () => {
     expect(sameRepos(new URLSearchParams('user=someone&repo=x'))).toBe('?user=someone');
     expect(sameRepos(new URLSearchParams('demo&repo=x'))).toBe('?demo=');
     expect(sameRepos(new URLSearchParams('trail=a-line'))).toBe('');
+    expect(sameRepos(new URLSearchParams('demo&user=someone'))).toBe('?demo=');
   });
 });
