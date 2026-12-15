@@ -3,7 +3,7 @@ import { fuzzParams } from './personas.ts';
 import { jobs, type Row } from './run.ts';
 import { diff, summarize } from './stats.ts';
 
-const row = (o: Partial<Row>): Row => ({ key: 'k', kind: 'persona', trail: 't', bot: 'player', seed: 0, finished: true, crashes: 0, causes: [], where: [], seconds: 100, top: 20, air: 10, longestAir: 1, clean: 5, landings: 5, ...o });
+const row = (o: Partial<Row>): Row => ({ key: 'k', kind: 'persona', trail: 't', bot: 'player', seed: 0, finished: true, crashes: 0, causes: [], where: [], seconds: 100, top: 20, air: 10, longestAir: 1, clean: 5, landings: 5, points: 400, flips: 0, sketchy: 0, maxCombo: 5, trickLandings: 0, tricks: {}, score: 5000, ...o });
 
 describe('sweep jobs', () => {
   it('give the same players for the same seeds, within the ranges', () => {
@@ -41,6 +41,17 @@ describe('sweep diff', () => {
   it('counts a fuzz ride one tick faster than the player even though the stored player time is rounded', () => {
     const s = summarize([row({ seconds: 12106 / 120 }), row({ key: 'f1', kind: 'fuzz', bot: 'fuzz', seed: 1, seconds: 12105 / 120 })]);
     expect(s.fuzz.t!.fasterThanPlayer).toBe(1);
+  });
+
+  it('reports score, combo and trick changes, and fuzz players out-scoring the player', () => {
+    const rs = (score: number, tricks: Record<string, number>, trickLandings: number, maxCombo: number) => [row({ score, tricks, trickLandings, maxCombo }), row({ key: 'f1', kind: 'fuzz', bot: 'fuzz', seed: 1, seconds: 90, score: 5200 })];
+    const b = summarize(rs(5000, { whip: 2 }, 2, 5));
+    expect(b.fuzz.t).toMatchObject({ higherScoreThanPlayer: 1, bestScore: 5200, medianScore: 5200 });
+    const d = diff(b, summarize(rs(6000, { whip: 1 }, 1, 3))).join();
+    expect(d).toContain('score 5000 -> 6000');
+    expect(d).toContain('best combo 5 -> 3');
+    expect(d).toContain('trick landings 2 {"whip":2} -> 1 {"whip":1}');
+    expect(d).toContain('out-scoring the player persona 1 -> 0');
   });
 
   it('names a crash, a lost finish and a slower time', () => {
