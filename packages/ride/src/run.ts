@@ -46,6 +46,9 @@ export class Run {
   constructor(course: Course, tuning: Tuning = TUNING, startX = 2, startSpeed = 12) {
     this.course = course;
     this.bike = new Bike(course.ground, tuning, startX, startSpeed);
+    const rough = course.features.filter((f) => f.kind === 'roots' || f.kind === 'garden');
+    this.bike.pays = (x) => !rough.some((f) => x >= f.x0 && x < f.x1);
+    this.moves.reset(this.bike);
     this.rivals = makeRivals(course);
     for (const r of this.rivals) r.x += startX - 2;
   }
@@ -91,6 +94,7 @@ export class Run {
       this.crashes++;
       this.crashSeq++;
       this.lives--;
+      this.moves.crash(this.course.features, b.x);
       if (this.lives <= 0) this.over = true;
       else b.respawn(cps[this.#checkpoint]!, this.course.respawn?.[this.#checkpoint] ?? RUN.respawnSpeed);
       this.moves.reset(b);

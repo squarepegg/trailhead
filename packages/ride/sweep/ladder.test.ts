@@ -14,9 +14,9 @@ describe('skill ladder', () => {
     expect(ladder(sum('a-line', { coast: 2, expert: 2, player: 3, trickster: 1 })).broken).toEqual(['a-line:expert>coast: expert scored 2, coast 2', 'a-line:trickster>player: trickster scored 1, player 3']);
   });
 
-  it('lets a known break through, and calls it stale once it holds', () => {
-    expect(ladder(sum('duffman', { coast: 5, expert: 1, player: 2, trickster: 1 }))).toMatchObject({ broken: [], stale: [], known: expect.any(Array) });
-    expect(ladder(sum('duffman', { coast: 1, expert: 5, player: 2, trickster: 1 }))).toMatchObject({ broken: [], stale: ['duffman:expert>coast'] });
+  it('skips an exempt rung, but still checks the others on that trail', () => {
+    expect(ladder(sum('duffman', { coast: 1, expert: 5, player: 3, trickster: 3 }))).toEqual({ broken: [], stale: [], known: [] });
+    expect(ladder(sum('duffman', { coast: 5, expert: 1, player: 3, trickster: 3 })).broken).toEqual(['duffman:expert>coast: expert scored 1, coast 5']);
   });
 
   it('skips a rung whose personas did not run', () => {

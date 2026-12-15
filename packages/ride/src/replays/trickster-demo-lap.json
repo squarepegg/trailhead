@@ -180,7 +180,7 @@
    },
    {
     "stage": "pub",
-    "heat": 3.562544447766523e-06,
+    "heat": 0.000003562544447766523,
     "progress": 1,
     "path": "/demo/cli-tools",
     "name": "cli-tools",
@@ -284,7 +284,7 @@
    },
    {
     "stage": "pub",
-    "heat": 8.491737820326012e-07,
+    "heat": 8.491737820326012e-7,
     "progress": 1,
     "path": "/demo/budget",
     "name": "budget",
@@ -297,7 +297,7 @@
    },
    {
     "stage": "pub",
-    "heat": 2.4097408127510398e-05,
+    "heat": 0.000024097408127510398,
     "progress": 1,
     "path": "/demo/flashcards",
     "name": "flashcards",
@@ -323,7 +323,7 @@
    },
    {
     "stage": "pub",
-    "heat": 4.762110015436486e-06,
+    "heat": 0.000004762110015436486,
     "progress": 1,
     "path": "/demo/rust-kata",
     "name": "rust-kata",
@@ -2373,7 +2373,7 @@
   ]
  ],
  "expect": {
-  "hash": "9e477770a2a57679",
+  "hash": "91d1dbb2134f78bc",
   "ticks": 49244,
   "time": 410.3666666664578,
   "score": 231866,

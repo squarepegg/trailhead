@@ -12,12 +12,17 @@ export const RUNGS: readonly { better: string; worse: string }[] = [
 
 /**
  * Known breaks, `trail:better>worse`: findings the game has today, so the gate can go green and still catch every new one. An entry
- * that no longer breaks is reported as stale, so fixing the game forces the list to shrink.
- *
- * duffman: roots, a chute and a rock face have almost nothing to land, so a skilled rider takes one landing (about 50 points) while a
- * coasting rider that crashes its head bounces over the rocks for five (505): the score does not reward skill there.
+ * that no longer breaks is reported as stale, so fixing the game forces the list to shrink. Empty today.
  */
-export const KNOWN_BREAKS: ReadonlySet<string> = new Set(['duffman:expert>coast', 'duffman:trickster>player']);
+export const KNOWN_BREAKS: ReadonlySet<string> = new Set();
+
+/**
+ * Rungs that do not apply on a trail, `trail:better>worse`, and why. Unlike a known break these are permanent.
+ *
+ * duffman:trickster>player: Duffman is roots, chutes and a rock face with one bridge drop, too short in the air for a trick, so the
+ * trickster has nothing to add to the player and scores the same, give or take the player's pump into that drop.
+ */
+export const EXEMPT: ReadonlySet<string> = new Set(['duffman:trickster>player']);
 
 export interface LadderResult {
   /** Rungs broken that are not in `KNOWN_BREAKS`. */
@@ -39,6 +44,7 @@ export function ladder(s: Summary): LadderResult {
       const w = s.personas[`${t}:${worse}`];
       if (!b || !w) continue;
       const id = `${t}:${better}>${worse}`;
+      if (EXEMPT.has(id)) continue;
       seen.add(id);
       if (b.score > w.score) continue;
       const line = `${id}: ${better} scored ${b.score}, ${worse} ${w.score}`;
