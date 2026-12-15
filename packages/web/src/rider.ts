@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { CSS2DObject } from 'three/addons/renderers/CSS2DRenderer.js';
 import { clone as cloneSkinned } from 'three/addons/utils/SkeletonUtils.js';
-import { hash32, SEGMENTS, type ProjectView } from '@viz/core';
+import { hash32, rideQuery, SEGMENTS, type ProjectView } from '@viz/core';
 import type { Assets, BikeKind } from './assets.ts';
 import { JUMP, LANDING_HEIGHT, LIFT_COLORS, type Leg, type Route, type RouteName } from './course.ts';
 import { CABIN_SPEED, createCabin, RACK } from './lift.ts';
@@ -185,6 +185,8 @@ export class Rider {
   slot = -1;
   /** Distance to the rider ahead on the same route, along it; they slow to keep clear of it. */
   gapAhead = Infinity;
+  /** Whether the riders are simulated, so a click rides the game's simulated lap (see `demoMode` in main.ts). */
+  static demo = false;
 
   readonly #air = new THREE.Group();
   readonly #model = new THREE.Group();
@@ -378,9 +380,6 @@ export class Rider {
     this.element.className = 'rider';
     this.element.style.setProperty('--hue', String(view.hue));
     this.element.append(document.createElement('b'), document.createElement('small'));
-    this.element.addEventListener('click', () => {
-      if (this.view.url) window.open(this.view.url, '_blank', 'noopener');
-    });
     this.#applyText();
 
     this.#startAt(world, startProgress);
@@ -1070,7 +1069,10 @@ export class Rider {
     const [name, small] = this.element.children as unknown as [HTMLElement, HTMLElement];
     name.textContent = `${BADGE[v.stage]} ${v.name}`;
     small.textContent = v.stage === 'summit' ? `${v.heat.toFixed(0)}` : ago(Date.now() - v.lastTouched);
-    this.element.className = `rider stage-${v.stage}${v.url ? ' has-url' : ''}`;
-    this.element.title = `${v.url || v.path}\nheat ${v.heat.toFixed(1)} · ${v.events} events · last touched ${ago(Date.now() - v.lastTouched)} ago`;
+    // What clicking does (see `openRun` in main.ts).
+    const rides = rideQuery(v, Rider.demo) !== null;
+    const click = rides ? `\nclick: ride its run${v.url ? ' · shift-click: open on GitHub' : ''}` : v.url ? '\nclick: open its repo' : '';
+    this.element.className = `rider stage-${v.stage}`;
+    this.element.title = `${v.url || v.path}\nheat ${v.heat.toFixed(1)} · ${v.events} events · last touched ${ago(Date.now() - v.lastTouched)} ago${click}`;
   }
 }
