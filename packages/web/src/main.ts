@@ -317,6 +317,7 @@ addEventListener('keydown', (e) => {
 /** Simulated projects across every stage. */
 function startDemo(): void {
   demoMode = true;
+  Rider.demo = true;
   const demo = new Demo();
   status = 'simulated projects';
   apply(demo.snapshot());
