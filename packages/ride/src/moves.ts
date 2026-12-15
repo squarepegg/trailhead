@@ -107,6 +107,11 @@ export class MoveTracker {
     return d;
   }
 
+  /** A crash at `x`, before the respawn: the tech feature it happened in is blown, whether or not the rider was already counted as in it. */
+  crash(features: readonly Feature[], x: number): void {
+    for (const f of features) if (f.limit !== undefined && x >= f.x0 && x < f.x1) this.#blown.add(f);
+  }
+
   /** After a crash: drop every attempt in progress and pick up from where the bike is now (its respawn point). */
   reset(b?: Pick<Bike, 'landings' | 'x'>): void {
     if (b) {
@@ -118,7 +123,6 @@ export class MoveTracker {
     this.#pad = null;
     this.#deck = null;
     this.#high = null;
-    if (this.#line) this.#blown.add(this.#line.f);
     this.#line = null;
     this.#popped.clear();
     this.#paid.clear();

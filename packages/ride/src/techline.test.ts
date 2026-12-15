@@ -57,17 +57,21 @@ describe('clean line', () => {
     expect(late.moves.count.techline, 'features behind the start line are not ridden').toBe(0);
   });
 
-  it('pays nothing for a feature the rider crashed in, even on the retry', () => {
+  it('pays nothing for a feature the rider crashed in, even on the tick it crossed the start, or on the retry', () => {
     const c = duffman();
     const hit = c.features.find((f) => f.limit !== undefined)!;
-    const run = new Run(c, TUNING, hit.x0, 6);
-    run.step(NO_INPUT);
-    run.moves.reset(run.bike); // a crash in the feature: its line is blown
-    run.bike.x = hit.x0 - 0.01;
-    run.moves.reset(run.bike);
-    const bot = BOTS.expert!();
-    while (!run.over && run.bike.x < hit.x1 + 1 && run.bike.time < 60) run.step(bot(run));
-    expect(run.moves.count.techline).toBe(0);
+    for (const into of [0.01, 3]) {
+      const run = new Run(c, TUNING, hit.x0 - 0.05, 6);
+      while (run.bike.x < hit.x0 + into) run.step(NO_INPUT);
+      run.bike.crashed = true;
+      run.step(NO_INPUT); // a crash: Run skips the move judging on this tick
+      expect(run.crashes, `crashed ${into} m into the feature`).toBe(1);
+      run.bike.x = hit.x0 - 0.01;
+      run.moves.reset(run.bike);
+      const bot = BOTS.expert!();
+      while (!run.over && run.bike.x < hit.x1 + 1 && run.bike.time < 60) run.step(bot(run));
+      expect(run.moves.count.techline, `retry after a crash ${into} m into the feature`).toBe(0);
+    }
   });
 
   it('puts the skilled rider ahead of the coaster', () => {
