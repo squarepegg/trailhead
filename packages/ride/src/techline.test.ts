@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { TUNING } from './bike.ts';
+import { NO_INPUT, TUNING } from './bike.ts';
 import { MOVES } from './moves.ts';
 import { buildTrail, trailById } from './park.ts';
 import { BOTS } from './replay-cli.ts';
@@ -42,6 +42,32 @@ describe('clean line', () => {
       expect(run.bike.combo).toBe(before.combo);
     });
     expect(bounces, 'coasting bounces over the roots').toBeGreaterThan(0);
+  });
+
+  it('pays a feature entered on a forward restart from exactly its start, and none for a start beyond it', () => {
+    const c = duffman();
+    const first = c.features.find((f) => f.limit !== undefined)!;
+    const run = new Run(c, TUNING, first.x0, 6);
+    const bot = BOTS.expert!();
+    while (!run.over && run.bike.x < first.x1 + 1 && run.bike.time < 60) run.step(bot(run));
+    expect(run.moves.count.techline, 'a rider who starts on the first feature and rolls it slowly').toBe(1);
+
+    const late = new Run(c, TUNING, first.x1 + 10, 6);
+    late.step(bot(late));
+    expect(late.moves.count.techline, 'features behind the start line are not ridden').toBe(0);
+  });
+
+  it('pays nothing for a feature the rider crashed in, even on the retry', () => {
+    const c = duffman();
+    const hit = c.features.find((f) => f.limit !== undefined)!;
+    const run = new Run(c, TUNING, hit.x0, 6);
+    run.step(NO_INPUT);
+    run.moves.reset(run.bike); // a crash in the feature: its line is blown
+    run.bike.x = hit.x0 - 0.01;
+    run.moves.reset(run.bike);
+    const bot = BOTS.expert!();
+    while (!run.over && run.bike.x < hit.x1 + 1 && run.bike.time < 60) run.step(bot(run));
+    expect(run.moves.count.techline).toBe(0);
   });
 
   it('puts the skilled rider ahead of the coaster', () => {

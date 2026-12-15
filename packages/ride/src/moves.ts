@@ -55,7 +55,8 @@ const HIGH_LONG = 10;
  * - wallride: the whole wall (`zone`) without sliding off, wheels on it nearly all the way.
  * - manual: a pad's top (`zone`) on the back wheel, front up at least `MANUAL_ON` of the way.
  * - clean line: a park tech feature (chute, roots, garden, ledge, bridge: anything with a `limit`) entered at no more than its limit and ridden through
- *   to its end without a crash. Paid once per feature, and not again after a crash sends the rider back past it. This is what skill pays on a
+ *   to its end without a crash. A feature the rider crashed in never pays,
+ *   not even on the retry after the respawn. Paid once per feature, and not again after a crash sends the rider back past it. This is what skill pays on a
  *   trail with nothing to jump (Duffman): the limit is what a rider who has scrubbed to the line enters at, so a coaster that survives it
  *   at speed is not paid.
  * - high line: a fork's deck (`zone`) ridden to its end, then a clean landing off its drop before the fork ends.
@@ -77,6 +78,8 @@ export class MoveTracker {
   /** The tech feature being ridden and whether it was entered within its limit; the ones already paid (kept across a crash). */
   #line: { f: Feature; ok: boolean } | null = null;
   readonly #lined = new Set<Feature>();
+  /** Tech features the rider crashed in: not a clean line, so a retry after the respawn pays nothing either. */
+  readonly #blown = new Set<Feature>();
   #rock: { f: Feature; braked: boolean; on: number; ticks: number } | null = null;
   #wall: { f: Feature; on: number; ticks: number; lost: boolean } | null = null;
   #pad: { f: Feature; on: number; ticks: number } | null = null;
@@ -96,8 +99,11 @@ export class MoveTracker {
       else d.num(z.f.x0).num(z.on).num(z.ticks).json({ ...z, f: undefined });
     }
     d.num(this.#high?.x0 ?? NaN);
-    d.num(this.#line?.f.x0 ?? NaN).bool(this.#line?.ok ?? false).num(this.#lined.size);
-    for (const f of this.#lined) d.num(f.x0);
+    d.num(this.#line?.f.x0 ?? NaN).bool(this.#line?.ok ?? false);
+    for (const set of [this.#lined, this.#blown]) {
+      d.num(set.size);
+      for (const f of set) d.num(f.x0);
+    }
     return d;
   }
 
@@ -112,6 +118,7 @@ export class MoveTracker {
     this.#pad = null;
     this.#deck = null;
     this.#high = null;
+    if (this.#line) this.#blown.add(this.#line.f);
     this.#line = null;
     this.#popped.clear();
     this.#paid.clear();
@@ -152,7 +159,7 @@ export class MoveTracker {
     }
     for (const f of features) {
       if (f.limit === undefined) continue;
-      if (prev < f.x0 && b.x >= f.x0 && !this.#lined.has(f)) this.#line = { f, ok: b.speed <= f.limit + LINE_SLACK };
+      if (prev <= f.x0 && b.x > f.x0 && this.#line?.f !== f && !this.#lined.has(f) && !this.#blown.has(f)) this.#line = { f, ok: b.speed <= f.limit + LINE_SLACK };
       if (this.#line?.f === f && prev < f.x1 && b.x >= f.x1) {
         if (this.#line.ok) {
           this.#lined.add(f);

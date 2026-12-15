@@ -48,6 +48,7 @@ export class Run {
     this.bike = new Bike(course.ground, tuning, startX, startSpeed);
     const rough = course.features.filter((f) => f.kind === 'roots' || f.kind === 'garden');
     this.bike.pays = (x) => !rough.some((f) => x >= f.x0 && x < f.x1);
+    this.moves.reset(this.bike);
     this.rivals = makeRivals(course);
     for (const r of this.rivals) r.x += startX - 2;
   }
