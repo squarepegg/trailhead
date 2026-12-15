@@ -200,7 +200,8 @@ async function load(): Promise<void> {
       apply(rebuild());
     } catch {
       demo();
-      if (!pending) status = 'github unavailable, showing simulated repos';
+      const repo = params.get('repo');
+      if (!pending) status = `github unavailable, showing simulated repos${repo ? ` · ${repo} not loaded` : ''}`;
     }
   }
   const url = params.get('replay');

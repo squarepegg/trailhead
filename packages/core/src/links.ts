@@ -17,12 +17,17 @@ export function githubOwner(url: string): string | null {
   return /^https:\/\/github\.com\/([^/]+)\/[^/]+\/?$/.exec(url)?.[1] ?? null;
 }
 
-/** The game's query for a repo's run: its GitHub owner's repos with `repo` set, or the simulated lap for a repo with no GitHub address. */
-export function rideQuery(view: Pick<ProjectView, 'name' | 'url'>): string {
+/**
+ * The game's query for a repo's run: its GitHub owner's repos with `repo` set. When the dashboard itself shows simulated repos (`demo`),
+ * the game's simulated lap with `repo` set. Otherwise null: the game cannot build a repo with no GitHub address (a local-only or
+ * non-GitHub remote), and sending it to the simulated lap would ride the wrong course.
+ */
+export function rideQuery(view: Pick<ProjectView, 'name' | 'url'>, demo: boolean): string | null {
   const q = new URLSearchParams();
   const owner = githubOwner(view.url);
-  if (owner) q.set('user', owner);
-  else q.set('demo', '');
+  if (demo) q.set('demo', '');
+  else if (owner) q.set('user', owner);
+  else return null;
   q.set('repo', view.name);
   return `?${q}`;
 }

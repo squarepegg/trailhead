@@ -131,6 +131,8 @@ function spreadStart(added: ReadonlySet<Rider>): void {
 }
 
 let status = 'connecting…';
+/** Whether the riders are simulated: their runs are the game's simulated lap, which has no GitHub owner to name. */
+let demoMode = false;
 const STAGES = [['summit', 'at the summit'], ['climb', 'climbing'], ['descent', 'descending'], ['pub', 'at the pub']] as const;
 function renderHud(): void {
   const counts: Record<StageName, number> = { climb: 0, summit: 0, descent: 0, pub: 0 };
@@ -156,13 +158,56 @@ hud.addEventListener('click', (e) => {
 
 /** Clicking a rider rides its repo's run in the game (Cmd or Ctrl in a new tab); Shift opens the repo on GitHub. */
 function openRun(v: ProjectView, e: MouseEvent): void {
+  const query = rideQuery(v, demoMode);
+  const run = query === null ? null : RIDE + query;
+  const github = v.url || null;
   if (e.shiftKey) {
-    if (v.url) window.open(v.url, '_blank', 'noopener');
+    if (github) window.open(github, '_blank', 'noopener');
     return;
   }
-  const href = RIDE + rideQuery(v);
-  if (e.metaKey || e.ctrlKey) window.open(href, '_blank', 'noopener');
-  else location.assign(href);
+  // A repo the game cannot build opens its remote, as clicking a rider always did; with no remote, a click does nothing.
+  if (run === null) {
+    if (github) window.open(github, '_blank', 'noopener');
+    return;
+  }
+  // A touch has no Shift and no hover: offer both destinations as links.
+  if (github && isTouch(e)) {
+    showPick(v, run, github);
+    return;
+  }
+  if (e.metaKey || e.ctrlKey) window.open(run, '_blank', 'noopener');
+  else location.assign(run);
+}
+
+function isTouch(e: MouseEvent): boolean {
+  const type = (e as PointerEvent).pointerType;
+  return type ? type === 'touch' || type === 'pen' : matchMedia('(pointer: coarse)').matches;
+}
+
+// The touch picker: what tapping a rider shows, since a tap cannot Shift-click.
+const pick = document.createElement('div');
+pick.id = 'pick';
+pick.hidden = true;
+document.body.append(pick);
+function showPick(v: ProjectView, run: string, github: string): void {
+  const name = document.createElement('b');
+  name.textContent = v.name;
+  const ride = document.createElement('a');
+  ride.href = run;
+  ride.className = 'ride';
+  ride.textContent = 'ride its run';
+  const repo = document.createElement('a');
+  repo.href = github;
+  repo.target = '_blank';
+  repo.rel = 'noopener';
+  repo.textContent = 'GitHub';
+  const close = document.createElement('button');
+  close.type = 'button';
+  close.textContent = '×';
+  close.title = 'Close';
+  close.addEventListener('click', () => (pick.hidden = true));
+  pick.replaceChildren(name, ride, repo, close);
+  pick.hidden = false;
 }
 
 // --- ride cam -----------------------------------------------------------
@@ -182,6 +227,7 @@ rideHint.textContent = '← → rider · V shot · Esc exit';
 recButton.textContent = '● rec';
 recButton.hidden = typeof MediaRecorder === 'undefined';
 rideRun.textContent = 'ride this run';
+rideRun.hidden = true;
 rideRun.title = "Play this repo's run in the game";
 rideBar.append(rideName, rideShot, rideHint, rideRun, recButton);
 document.body.append(rideBar);
@@ -201,7 +247,9 @@ function startRide(r: Rider): void {
   rideCam.cut();
   document.body.classList.add('riding');
   rideName.textContent = `RIDING ${r.view.name}`;
-  rideRun.href = RIDE + rideQuery(r.view);
+  const query = rideQuery(r.view, demoMode);
+  rideRun.hidden = query === null;
+  if (query !== null) rideRun.href = RIDE + query;
   rideBar.hidden = false;
   shownShot = '';
 }
@@ -268,6 +316,7 @@ addEventListener('keydown', (e) => {
 // --- data ---------------------------------------------------------------
 /** Simulated projects across every stage. */
 function startDemo(): void {
+  demoMode = true;
   const demo = new Demo();
   status = 'simulated projects';
   apply(demo.snapshot());

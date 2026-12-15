@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { CSS2DObject } from 'three/addons/renderers/CSS2DRenderer.js';
 import { clone as cloneSkinned } from 'three/addons/utils/SkeletonUtils.js';
-import { hash32, SEGMENTS, type ProjectView } from '@viz/core';
+import { githubOwner, hash32, SEGMENTS, type ProjectView } from '@viz/core';
 import type { Assets, BikeKind } from './assets.ts';
 import { JUMP, LANDING_HEIGHT, LIFT_COLORS, type Leg, type Route, type RouteName } from './course.ts';
 import { CABIN_SPEED, createCabin, RACK } from './lift.ts';
@@ -1067,7 +1067,9 @@ export class Rider {
     const [name, small] = this.element.children as unknown as [HTMLElement, HTMLElement];
     name.textContent = `${BADGE[v.stage]} ${v.name}`;
     small.textContent = v.stage === 'summit' ? `${v.heat.toFixed(0)}` : ago(Date.now() - v.lastTouched);
+    // What clicking does (see `openRun` in main.ts).
+    const click = githubOwner(v.url) ? '\nclick: ride its run · shift-click: open on GitHub' : v.url ? '\nclick: open its repo' : '';
     this.element.className = `rider stage-${v.stage}`;
-    this.element.title = `${v.url || v.path}\nheat ${v.heat.toFixed(1)} · ${v.events} events · last touched ${ago(Date.now() - v.lastTouched)} ago\nclick: ride its run · shift-click: ${v.url ? 'open on GitHub' : 'no GitHub page'}`;
+    this.element.title = `${v.url || v.path}\nheat ${v.heat.toFixed(1)} · ${v.events} events · last touched ${ago(Date.now() - v.lastTouched)} ago${click}`;
   }
 }
