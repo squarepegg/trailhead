@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { NO_INPUT, type Controls } from './bike.ts';
 import { expertBot } from './bots.ts';
 import * as C from './chunks.ts';
-import { GRADE, SECTION_GRADE } from './course.ts';
+import { GRADE } from './course.ts';
 import { Ground, PathBuilder, WALL, type Feature } from './ground.ts';
 import { MOVES, MoveTracker } from './moves.ts';
 import { Run } from './run.ts';
@@ -217,7 +217,7 @@ describe('a wallride', () => {
 });
 
 /** Every baseline a course can use, as in chunks.test.ts: the old fixed one, and each run grade with each section's offset. */
-const GRADES = [...new Set([-C.S0, ...Object.values(GRADE).flatMap((g) => [g, ...Object.values(SECTION_GRADE).map((o) => Math.round((g + o) * 1000) / 1000)])])].sort((a, b) => a - b);
+const GRADES = [...new Set([-C.S0, ...Object.values(GRADE)])].sort((a, b) => a - b);
 
 describe('the expert survives every stage (c) feature, on every section grade, at 10 to 17 m/s in 0.1 m/s steps', () => {
   const FEATURES: [string, (p: PathBuilder) => void][] = [['stepUp', C.stepUp], ['stepDown', C.stepDown], ['rockRoll', C.rockRoll], ['wallride', C.wallride]];

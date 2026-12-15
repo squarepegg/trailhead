@@ -270,7 +270,7 @@ function drawFeatures(v: View, left: number, right: number): void {
     if (f.x1 < left || f.x0 > right) continue;
     if (f.kind === 'bridge') stroke(v, f.x0, f.x1, '#b98b52', 0.5, true);
     else if (f.kind === 'logs') stroke(v, f.x0, f.x1, '#4a321c', 0.28);
-    else if (f.kind === 'berm') stroke(v, f.x0, f.lip!, '#c9a77a', 0.6);
+    else if (f.kind === 'berm') stroke(v, f.x0, f.lip ?? f.x1, '#c9a77a', 0.6);
     else if (f.kind === 'whoops') stroke(v, f.x0, f.x1, '#a98a5c', 0.45);
     else if (f.kind === 'kicker' || f.kind === 'gap' || f.kind === 'double' || f.kind === 'table' || f.kind === 'stepup' || f.kind === 'stepdown') stroke(v, f.x0, f.lip!, '#a98a5c', 0.6);
     else if (f.kind === 'slab') stroke(v, f.x0, f.x1, '#8d8a85', 0.7);
