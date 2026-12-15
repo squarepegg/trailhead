@@ -10,7 +10,7 @@ The dashboard and the game are one site. `pnpm build` builds `packages/web` and 
 
 Three layers, all token-free (scripts that exit 0 or 1 and write files; read output only on failure). Commands and details: `packages/ride/TESTING.md`.
 
-1. **Headless sweep** (`packages/ride/sweep/`, PR #19, about 15 s, no browser): every bot in `BOTS` plus 60 seeded fuzzed `playerBot` players on all 9 park trails, to JSONL; `report.ts` prints only what changed from `sweep/baseline.json` (exit 1 on any difference). `pnpm --filter @viz/ride sweep`, `sweep:update` after a deliberate physics or course change. Not part of `pnpm test`; the Ride sweep workflow (`.github/workflows/sweep.yml`) runs it on PRs touching `packages/ride` or `packages/core` and gates on the baseline diff.
+1. **Headless sweep** (`packages/ride/sweep/`, PR #19, about 15 s, no browser): every bot in `BOTS` plus 60 seeded fuzzed `playerBot` players on all 9 park trails, to JSONL; `report.ts` prints only what changed from `sweep/baseline.json` (exit 1 on any difference). `pnpm --filter @viz/ride sweep`, `sweep:update` after a deliberate physics or course change. Not part of `pnpm test`; the Ride sweep workflow (`.github/workflows/sweep.yml`) runs it on every PR and gates on the baseline diff.
 2. **Browser replay** (`playtest/*.pw.ts`, `pnpm --filter @viz/ride playtest`): real key presses on a virtual clock, bit-exact against Node.
 3. **Real-time perf soak**: not built.
 
