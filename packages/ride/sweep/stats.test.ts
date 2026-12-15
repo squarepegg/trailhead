@@ -54,6 +54,13 @@ describe('sweep diff', () => {
     expect(d).toContain('out-scoring the player persona 1 -> 0');
   });
 
+  it('ignores the order tricks were first landed in, and sees changed landing points or flips', () => {
+    const a = summarize([row({ tricks: { whip: 1, barspin: 1 }, trickLandings: 2 })]);
+    const b = summarize([row({ tricks: { barspin: 1, whip: 1 }, trickLandings: 2 })]);
+    expect(diff(a, b)).toEqual([]);
+    expect(diff(a, summarize([row({ tricks: { whip: 1, barspin: 1 }, trickLandings: 2, points: 390, flips: 1 })])).join()).toContain('landing points 400 -> 390; flips 0 -> 1');
+  });
+
   it('names a crash, a lost finish and a slower time', () => {
     const now = summarize([row({ crashes: 1, causes: ['cased'], finished: false, seconds: 130 }), ...rows.slice(1)]);
     const [line] = diff(base, now);

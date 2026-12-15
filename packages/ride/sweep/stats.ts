@@ -12,6 +12,9 @@ export interface PersonaStat {
   clean: number;
   landings: number;
   score: number;
+  /** Landing points alone, and flips in clean landings. */
+  points: number;
+  flips: number;
   sketchy: number;
   maxCombo: number;
   trickLandings: number;
@@ -55,7 +58,7 @@ export function summarize(rows: Row[]): Summary {
   for (const r of rows) {
     if (r.kind === 'persona') {
       if (r.bot === 'player') rawPlayer.set(r.trail, r);
-      personas[`${r.trail}:${r.bot}`] = { finished: r.finished, crashes: r.crashes, causes: r.causes, seconds: round(r.seconds), top: round(r.top, 1), air: round(r.air, 1), clean: r.clean, landings: r.landings, score: r.score, sketchy: r.sketchy, maxCombo: r.maxCombo, trickLandings: r.trickLandings, tricks: r.tricks };
+      personas[`${r.trail}:${r.bot}`] = { finished: r.finished, crashes: r.crashes, causes: r.causes, seconds: round(r.seconds), top: round(r.top, 1), air: round(r.air, 1), clean: r.clean, landings: r.landings, score: r.score, points: r.points, flips: r.flips, sketchy: r.sketchy, maxCombo: r.maxCombo, trickLandings: r.trickLandings, tricks: Object.fromEntries(Object.entries(r.tricks).sort(([a], [b]) => (a < b ? -1 : 1))) };
     } else byTrail.set(r.trail, [...(byTrail.get(r.trail) ?? []), r]);
   }
   const fuzz: Summary['fuzz'] = {};
@@ -102,6 +105,7 @@ export function diff(base: Summary, now: Summary): string[] {
     if (b.finished !== n.finished) d.push(`${b.finished ? 'bottom' : 'DEAD'} -> ${n.finished ? 'bottom' : 'DEAD'}`);
     if (b.crashes !== n.crashes || b.causes.join() !== n.causes.join()) d.push(`crashes ${b.crashes} [${b.causes}] -> ${n.crashes} [${n.causes}]`);
     if (b.clean !== n.clean || b.landings !== n.landings) d.push(`clean ${b.clean}/${b.landings} -> ${n.clean}/${n.landings}`);
+    if (b.points !== n.points || b.flips !== n.flips) d.push(`landing points ${b.points} -> ${n.points}; flips ${b.flips} -> ${n.flips}`);
     if (b.sketchy !== n.sketchy) d.push(`sketchy ${b.sketchy} -> ${n.sketchy}`);
     if (b.maxCombo !== n.maxCombo) d.push(`best combo ${b.maxCombo} -> ${n.maxCombo}`);
     if (b.trickLandings !== n.trickLandings || JSON.stringify(b.tricks) !== JSON.stringify(n.tricks)) d.push(`trick landings ${b.trickLandings} ${JSON.stringify(b.tricks)} -> ${n.trickLandings} ${JSON.stringify(n.tricks)}`);
