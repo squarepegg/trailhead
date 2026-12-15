@@ -38,6 +38,11 @@ describe('sweep diff', () => {
     expect(diff(one, two).join()).toContain('crashes 1 -> 2');
   });
 
+  it('counts a fuzz ride one tick faster than the player even though the stored player time is rounded', () => {
+    const s = summarize([row({ seconds: 12106 / 120 }), row({ key: 'f1', kind: 'fuzz', bot: 'fuzz', seed: 1, seconds: 12105 / 120 })]);
+    expect(s.fuzz.t!.fasterThanPlayer).toBe(1);
+  });
+
   it('names a crash, a lost finish and a slower time', () => {
     const now = summarize([row({ crashes: 1, causes: ['cased'], finished: false, seconds: 130 }), ...rows.slice(1)]);
     const [line] = diff(base, now);

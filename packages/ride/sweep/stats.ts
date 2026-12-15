@@ -39,16 +39,19 @@ const round = (x: number, d = 2) => Math.round(x * 10 ** d) / 10 ** d;
 
 export function summarize(rows: Row[]): Summary {
   const personas: Summary['personas'] = {};
+  const rawPlayer = new Map<string, Row>();
   const byTrail = new Map<string, Row[]>();
   for (const r of rows) {
     if (r.kind === 'persona') {
+      if (r.bot === 'player') rawPlayer.set(r.trail, r);
       personas[`${r.trail}:${r.bot}`] = { finished: r.finished, crashes: r.crashes, causes: r.causes, seconds: round(r.seconds), top: round(r.top, 1), air: round(r.air, 1), clean: r.clean, landings: r.landings };
     } else byTrail.set(r.trail, [...(byTrail.get(r.trail) ?? []), r]);
   }
   const fuzz: Summary['fuzz'] = {};
   for (const [trail, rs] of byTrail) {
     const clean = rs.filter((r) => r.finished && r.crashes === 0).sort((a, b) => a.seconds - b.seconds || a.seed - b.seed);
-    const player = personas[`${trail}:player`];
+    // Compare against the unrounded player time: the stored one is rounded to 0.01 s, a fuzz ride is a whole number of 1/120 s ticks.
+    const player = rawPlayer.get(trail);
     const times = clean.map((r) => r.seconds);
     const mid = Math.floor(times.length / 2);
     fuzz[trail] = {
@@ -58,7 +61,7 @@ export function summarize(rows: Row[]): Summary {
       clean: clean.length,
       medianSeconds: times.length ? round(times.length % 2 ? times[mid]! : (times[mid - 1]! + times[mid]!) / 2) : null,
       bestSeconds: clean.length ? round(clean[0]!.seconds) : null,
-      fasterThanPlayer: player?.finished && player.crashes === 0 ? clean.filter((r) => r.seconds < player.seconds - 0.005).length : 0,
+      fasterThanPlayer: player?.finished && player.crashes === 0 ? clean.filter((r) => r.seconds < player.seconds).length : 0,
       best: clean[0]?.params ?? null,
     };
   }
