@@ -57,20 +57,25 @@ describe('clean line', () => {
     expect(late.moves.count.techline, 'features behind the start line are not ridden').toBe(0);
   });
 
-  it('pays nothing for a feature the rider crashed in, even on the tick it crossed the start, or on the retry', () => {
+  it('pays nothing for a feature the rider crashed in: on the tick that crosses its start, inside it, or on the tick that crosses its end; nor on the retry', () => {
     const c = duffman();
     const hit = c.features.find((f) => f.limit !== undefined)!;
-    for (const into of [0.01, 3]) {
+    for (const [where, at] of [['crossing the start', hit.x0], ['inside', (hit.x0 + hit.x1) / 2], ['crossing the end', hit.x1]] as const) {
       const run = new Run(c, TUNING, hit.x0 - 0.05, 6);
-      while (run.bike.x < hit.x0 + into) run.step(NO_INPUT);
-      run.bike.crashed = true;
-      run.step(NO_INPUT); // a crash: Run skips the move judging on this tick
-      expect(run.crashes, `crashed ${into} m into the feature`).toBe(1);
+      // The crash happens inside the bike's step on the first tick that reaches `at`, before Run judges that tick, as a real one does.
+      const step = run.bike.step.bind(run.bike);
+      run.bike.step = (ctl) => {
+        step(ctl);
+        if (run.bike.x >= at) run.bike.crashed = true;
+      };
+      while (!run.crashes && run.bike.time < 60) run.step(NO_INPUT);
+      expect(run.crashes, `crashed ${where}`).toBe(1);
+      run.bike.step = step;
       run.bike.x = hit.x0 - 0.01;
       run.moves.reset(run.bike);
       const bot = BOTS.expert!();
       while (!run.over && run.bike.x < hit.x1 + 1 && run.bike.time < 60) run.step(bot(run));
-      expect(run.moves.count.techline, `retry after a crash ${into} m into the feature`).toBe(0);
+      expect(run.moves.count.techline, `retry after a crash ${where}`).toBe(0);
     }
   });
 

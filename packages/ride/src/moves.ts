@@ -107,8 +107,13 @@ export class MoveTracker {
     return d;
   }
 
-  /** A crash at `x`, before the respawn: the tech feature it happened in is blown, whether or not the rider was already counted as in it. */
+  /**
+   * A crash at `x`, before the respawn: the tech feature it happened in is blown, whether or not the rider was already counted as in it
+   * (the crash tick is not judged, so one that crosses a feature's start is not), and so is the one being ridden (one that crosses its
+   * end has `x` already outside it).
+   */
   crash(features: readonly Feature[], x: number): void {
+    if (this.#line) this.#blown.add(this.#line.f);
     for (const f of features) if (f.limit !== undefined && x >= f.x0 && x < f.x1) this.#blown.add(f);
   }
 
