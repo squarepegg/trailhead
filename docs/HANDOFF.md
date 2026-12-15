@@ -19,7 +19,7 @@ First sweep findings, not acted on: on A-Line `coast` and `pedal` finish clean a
 Missing, in order of value:
 - Make the Ride sweep check required in branch protection (a workflow cannot do that itself).
 - Fuzz `expertBot` skills and the trickster, not only `playerBot`; sweep the repo-driven demo course (`now` offsets) as well as park trails.
-- Assert the skill ladder (the sweep rows now carry score, best combo and clean trick landings per trick id, and the baseline diff flags changes; no check yet says expert must out-score coast, or that a trickster must out-score the player).
+- Fix the Duffman scoring break listed in `sweep/ladder.ts` `KNOWN_BREAKS` (a coasting rider that crashes out-scores expert and trickster: too few landings to score), then empty the list; extend `RUNGS` (player vs expert does not hold on Schleyer, steady vs expert on Crabapple: decide if those are bugs).
 - Layer 3 (frame time, long tasks, heap on a production build, occlusion check; the Forge repo's `scripts/playtest/ui-bot.mjs` has a hook to port) and screenshot contact sheets for the few cases that need a look.
 - Feel, sound and boredom need a human; a bot cannot judge them.
 - The sweep was built in a worktree (`../viz-sweep`); remove it with `git worktree remove ../viz-sweep` when finished.

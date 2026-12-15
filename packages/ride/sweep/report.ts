@@ -5,12 +5,14 @@
  *   node sweep/report.ts --update           store this sweep as the new baseline (after a deliberate physics or course change)
  *   node sweep/report.ts --full             also print every table
  *
- * Exit 1 if anything changed from the baseline or there is none; the full tables always go to sweep/out/report.md.
+ * Also asserts the skill ladder (sweep/ladder.ts: expert out-scores coast, trickster out-scores player, on every trail), with or without
+ * a baseline; `--update` refuses to store a sweep that breaks it. Exit 1 if anything changed from the baseline or there is none, or a rung breaks; the full tables always go to sweep/out/report.md.
  */
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { DEFAULT_OUT, type Row } from './run.ts';
+import { ladder } from './ladder.ts';
 import { diff, markdown, summarize, type Summary } from './stats.ts';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -30,21 +32,28 @@ export function main(argv: string[]): number {
   mkdirSync(dirname(REPORT), { recursive: true });
   writeFileSync(REPORT, markdown(now));
   if (argv.includes('--full')) console.log(markdown(now));
+  const rungs = ladder(now);
+  const ladderLines = [...rungs.broken.map((l) => `LADDER BROKEN ${l}`), ...rungs.stale.map((id) => `LADDER known break ${id} no longer breaks: remove it from KNOWN_BREAKS in sweep/ladder.ts`)];
   if (argv.includes('--update')) {
+    if (ladderLines.length) {
+      console.log(`not updating the baseline:\n${ladderLines.map((l) => `  ${l}`).join('\n')}`);
+      return 1;
+    }
     writeFileSync(BASELINE, `${JSON.stringify(now, null, 1)}\n`);
     console.log(`baseline updated: ${Object.keys(now.personas).length} persona rides, ${Object.keys(now.fuzz).length} fuzzed trails`);
     return 0;
   }
   if (!existsSync(BASELINE)) {
-    console.log('no sweep/baseline.json: run with --update to create it');
+    console.log(['no sweep/baseline.json: run with --update to create it', ...ladderLines].join('\n  '));
     return 1;
   }
   const lines = diff(JSON.parse(readFileSync(BASELINE, 'utf8')) as Summary, now);
-  if (!lines.length) {
-    console.log(`sweep matches the baseline (${rows.length} rides)`);
+  if (!lines.length && !ladderLines.length) {
+    console.log(`sweep matches the baseline (${rows.length} rides); skill ladder holds (${rungs.known.length} known breaks)`);
     return 0;
   }
-  console.log(`sweep differs from the baseline in ${lines.length} places (full tables: sweep/out/report.md):\n${lines.map((l) => `  ${l}`).join('\n')}`);
+  const all = [...lines, ...ladderLines];
+  console.log(`sweep has ${all.length} problems (full tables: sweep/out/report.md):\n${all.map((l) => `  ${l}`).join('\n')}`);
   return 1;
 }
 

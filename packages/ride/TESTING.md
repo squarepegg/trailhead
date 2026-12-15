@@ -131,7 +131,11 @@ brake, how much over-speed they accept, when they hold and release pump), and wr
 crashes or no longer finishes, a time, top speed, airtime or score moved more than 2 %, a different best combo, sketchy count or set of clean trick landings, fuzzed players that crash more, or more of them
 beating the `player` bot's time. Exit 1 on any difference. The full tables are in `sweep/out/report.md`, with the fastest clean fuzzed
 player's settings per trail. `--n`, `--trail` and `--shard i/n` (then pass every shard's file to `report.ts`) are in the header of
-`run.ts`. It runs the headless sim only, so it needs no browser and is not part of `pnpm test`. The Ride sweep workflow runs it on every
+`run.ts`. It runs the headless sim only, so it needs no browser and is not part of `pnpm test`. `sweep/ladder.ts` also asserts the skill ladder on every trail: `expert` must out-score `coast` and `trickster` out-score `player`, whatever the
+baseline says. Breaks the game has today are listed in `KNOWN_BREAKS` (Duffman: its few landings mean a crashing coaster outscores skilled
+riders); a new break fails, and a listed break that no longer breaks fails until it is removed from the list.
+
+The Ride sweep workflow runs it on every
 pull request and fails on any difference from the baseline; its artifact has the full tables.
 
 ## 6. The ink look
