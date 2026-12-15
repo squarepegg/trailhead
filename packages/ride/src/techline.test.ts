@@ -22,7 +22,8 @@ function ride(bot: string, on?: (run: Run, landed: boolean, before: { points: nu
   return run;
 }
 
-describe('clean line', () => {
+// Each test rides Duffman (about 1.5 s here, several times that on a loaded runner), as aline.test.ts's slow tests do.
+describe('clean line', { timeout: 120_000 }, () => {
   it('pays once for each tech feature a rider who scrubs to its limit rolls through, and nothing else on Duffman', () => {
     const run = ride('expert');
     const tech = duffman().features.filter((f) => f.limit !== undefined).length;
