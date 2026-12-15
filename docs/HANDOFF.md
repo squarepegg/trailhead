@@ -10,14 +10,14 @@ The dashboard and the game are one site. `pnpm build` builds `packages/web` and 
 
 Three layers, all token-free (scripts that exit 0 or 1 and write files; read output only on failure). Commands and details: `packages/ride/TESTING.md`.
 
-1. **Headless sweep** (`packages/ride/sweep/`, PR #19, about 15 s, no browser): every bot in `BOTS` plus 60 seeded fuzzed `playerBot` players on all 9 park trails, to JSONL; `report.ts` prints only what changed from `sweep/baseline.json` (exit 1 on any difference). `pnpm --filter @viz/ride sweep`, `sweep:update` after a deliberate physics or course change. Not part of `pnpm test` or CI.
+1. **Headless sweep** (`packages/ride/sweep/`, PR #19, about 15 s, no browser): every bot in `BOTS` plus 60 seeded fuzzed `playerBot` players on all 9 park trails, to JSONL; `report.ts` prints only what changed from `sweep/baseline.json` (exit 1 on any difference). `pnpm --filter @viz/ride sweep`, `sweep:update` after a deliberate physics or course change. Not part of `pnpm test`; the Ride sweep workflow (`.github/workflows/sweep.yml`) runs it on every PR and gates on the baseline diff.
 2. **Browser replay** (`playtest/*.pw.ts`, `pnpm --filter @viz/ride playtest`): real key presses on a virtual clock, bit-exact against Node.
 3. **Real-time perf soak**: not built.
 
 First sweep findings, not acted on: on A-Line `coast` and `pedal` finish clean about 3 s faster than the `player` bot and 50 of 60 fuzzed players beat it, so the scripted pump line is not the fast one (a skill-ceiling question for S1); on Duffman 19 of 60 fuzzed players finish but crash.
 
 Missing, in order of value:
-- Run the sweep in CI (a workflow on PRs touching `packages/ride` or `packages/core`, next to the playtest workflow) so the baseline diff gates changes.
+- Make the Ride sweep check required in branch protection (a workflow cannot do that itself).
 - Fuzz `expertBot` skills and the trickster, not only `playerBot`; sweep the repo-driven demo course (`now` offsets) as well as park trails.
 - Score and trick metrics in the rows (score, trick count, combo) so S1's skill ladder can be asserted, not only finish and crash.
 - Layer 3 (frame time, long tasks, heap on a production build, occlusion check; the Forge repo's `scripts/playtest/ui-bot.mjs` has a hook to port) and screenshot contact sheets for the few cases that need a look.
