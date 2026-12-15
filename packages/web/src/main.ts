@@ -314,6 +314,9 @@ addEventListener('keydown', (e) => {
 });
 
 // --- data ---------------------------------------------------------------
+/** The demo's refresh timers, so live data that arrives later can stop it. */
+let demoTimers: number[] = [];
+
 /** Simulated projects across every stage. */
 function startDemo(): void {
   demoMode = true;
@@ -321,8 +324,16 @@ function startDemo(): void {
   const demo = new Demo();
   status = 'simulated projects';
   apply(demo.snapshot());
-  setInterval(() => apply(demo.snapshot()), 5_000);
-  setInterval(() => demo.poke(), 12_000);
+  demoTimers = [window.setInterval(() => apply(demo.snapshot()), 5_000), window.setInterval(() => demo.poke(), 12_000)];
+}
+
+/** Real data arrived after the demo started (the database came up): stop simulating, so clicks ride the real repos. */
+function stopDemo(): void {
+  if (!demoMode) return;
+  demoTimers.forEach(clearInterval);
+  demoTimers = [];
+  demoMode = false;
+  Rider.demo = false;
 }
 
 /** A GitHub user's real public repos, refreshed every few minutes; falls back to simulated data if the API refuses us. */
@@ -354,11 +365,15 @@ function startGithub(user: string): void {
   setInterval(render, 5_000);
 }
 
+// An explicit ?user= shows that user's GitHub repos under `vite` too, so the game's "back to the mountain" link keeps them.
 if (params.has('demo')) startDemo();
-else if (HOSTED) startGithub(params.get('user') ?? 'squarepegg');
+else if (HOSTED || params.has('user')) startGithub(params.get('user') || 'squarepegg');
 else {
   connectLive({
-    onViews: apply,
+    onViews: (views) => {
+      stopDemo();
+      apply(views);
+    },
     onStatus: (text) => {
       status = text;
       renderHud();
