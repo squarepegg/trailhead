@@ -9,6 +9,7 @@
 import { pathToFileURL } from 'node:url';
 import { Run } from './run.ts';
 import { TUNING } from './bike.ts';
+import type { Bot } from './bots.ts';
 import { BOTS } from './replay-cli.ts';
 import { buildTrail, maxPitch, TRAILS, type Trail } from './park.ts';
 import type { Course } from './course.ts';
@@ -44,10 +45,10 @@ export function numbers(c: Course): TrailNumbers {
   return { length: s.x1 - s.x0, drop, avg: drop / (s.x1 - s.x0), max: maxPitch(g, c.features, s.x0, s.x1), jumps: c.features.filter((f) => f.lip !== undefined).length };
 }
 
-/** One bot from the gate to the bottom (or out of lives), at most `seconds`. */
-export function ride(c: Course, bot: string, seconds = 400): BotResult {
+/** One bot from the gate to the bottom (or out of lives), at most `seconds`. `make` builds the bot; by default the one called `bot`. */
+export function ride(c: Course, bot: string, seconds = 400, make: () => Bot = BOTS[bot]!): BotResult {
   const run = new Run(c, TUNING);
-  const b = BOTS[bot]!();
+  const b = make();
   const causes: string[] = [];
   const where: string[] = [];
   let top = 0;

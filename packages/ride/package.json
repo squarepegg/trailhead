@@ -8,7 +8,9 @@
     "typecheck": "tsc -p .",
     "test": "vitest run",
     "replay": "node src/replay-cli.ts",
-    "playtest": "playwright test"
+    "playtest": "playwright test",
+    "sweep": "node sweep/run.ts && node sweep/report.ts",
+    "sweep:update": "node sweep/run.ts && node sweep/report.ts --update"
   },
   "dependencies": {
     "@viz/core": "workspace:*",
