@@ -5,6 +5,7 @@ import * as C from './chunks.ts';
 import { Ground, PathBuilder, type Feature } from './ground.ts';
 import { Plan } from './plan.ts';
 import { exp, log2 } from './fmath.ts';
+import type { Trail } from './park.ts';
 
 /** How repo fields become course. Every number here is a named mapping, not decoration. */
 export const MAP = {
@@ -54,8 +55,8 @@ export interface Stretch {
   dormant: boolean;
   kickers: number;
   rolls: number;
-  /** Trail rating on the sign: green dormant, blue normal, black fresh. */
-  rating: 'green' | 'blue' | 'black';
+  /** Trail rating on the sign: green dormant, blue normal, black fresh. A park trail (`park.ts`) carries its own grade. */
+  rating: 'green' | 'blue' | 'black' | 'double-black' | 'pro';
   /** Slope of the opening roll-in, from heat (positive, downhill). */
   pitch: number;
   /** Fall line of the run (positive, downhill), from its style (`GRADE`). */
@@ -67,6 +68,8 @@ export interface Stretch {
   extras: Extra[];
   /** The run as named sections, top to bottom: a drop-in, a pump section, one section per set of features, then a finish line. */
   sections: Section[];
+  /** A park trail's stretch: the trail it is (`park.ts`). */
+  trail?: Trail;
 }
 
 /** A named part of a run with its own grade. */
@@ -78,6 +81,8 @@ export interface Section {
   x1: number;
   /** Grade the section actually drops (positive, downhill): from the ground at its ends. */
   grade: number;
+  /** A park trail's name for the section ("Rock garden"). */
+  label?: string;
 }
 
 /** What a set of features in a run is called, by style: its sections and its sign. */
@@ -150,6 +155,10 @@ export interface Course {
   plan: Plan;
   /** Respawn points: the start of each stretch. */
   checkpoints: number[];
+  /** Speed to respawn at each checkpoint (m/s); without, `RUN.respawnSpeed` everywhere. */
+  respawn?: number[];
+  /** Set when the course is one park trail (`park.ts`), not a lap of repos. */
+  trail?: Trail;
 }
 
 export function kickersFor(v: ProjectView): number {
@@ -265,13 +274,39 @@ function heightAt(p: PathBuilder, x: number): number {
 }
 
 /** The trail sign: style, how it drops in, its sections in order, jumps, and fresh or dormant. */
+/** A trail rating as a sign says it. */
+export const RATING_NAME: Record<Stretch['rating'], string> = { green: 'green', blue: 'blue', black: 'black diamond', 'double-black': 'double black diamond', pro: 'pro line' };
+
 export function signText(s: Stretch): string {
+  if (s.trail) {
+    const r = s.trail.real;
+    return `${RATING_NAME[s.rating]} · ${s.sections.length - 1} sections · ${s.kickers} jumps · on the mountain ${r.length} m, ${r.drop} m down, ${Math.round(r.avg * 100)}% avg`;
+  }
   const middle = s.sections.filter((k) => k.kind !== 'drop-in' && k.kind !== 'finish').map((k) => k.kind);
   return `${s.style} · ${s.dropIn === 'slab' ? 'slab' : 'drop-in'} → ${[...middle, 'finish'].join(' → ')} · ${s.kickers} jumps${s.fresh ? ' · fresh gap' : ''}${s.dormant ? ' · dormant' : ''}`;
 }
 
 export function stretchAt(c: Course, x: number): Stretch | null {
   return c.stretches.find((s) => x >= s.x0 && x < s.x1) ?? null;
+}
+
+/**
+ * The repos for a lap that includes `name` (matched case-insensitively), so a link from the dashboard can ride any repo, not only the
+ * most recently touched ones: that repo plus the most recently touched others, up to `MAP.maxStretches`. All of `views` when `name`
+ * matches none.
+ */
+export function lapWith(views: readonly ProjectView[], name: string): ProjectView[] {
+  const want = name.toLowerCase();
+  const target = views.find((v) => v.name.toLowerCase() === want);
+  if (!target) return [...views];
+  const others = views.filter((v) => v !== target).sort((a, b) => b.lastTouched - a.lastTouched || a.name.localeCompare(b.name));
+  return [target, ...others.slice(0, MAP.maxStretches - 1)];
+}
+
+/** The stretch for repo `name` (case-insensitive), if the course has one. */
+export function stretchOf(c: Course, name: string): Stretch | null {
+  const want = name.toLowerCase();
+  return c.stretches.find((s) => s.view.name.toLowerCase() === want) ?? null;
 }
 
 /** The clock the simulated repos are built at: one fixed instant, so the demo course is the same on every load (and in every test). */

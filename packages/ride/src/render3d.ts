@@ -4,7 +4,7 @@ import { FEEL } from './feel.ts';
 import { focusY } from './camera.ts';
 import { groundStrokes, Ink, INK, type InkGroup } from './ink.ts';
 import type { Pose } from './plan.ts';
-import { LABEL, type View } from './render.ts';
+import { LABEL, ratingMark, type View } from './render.ts';
 import type { TrickId } from './tricks.ts';
 
 /**
@@ -798,26 +798,14 @@ class Group3D {
       const board = textPlane(11, 3.8, (ctx, w, h) => {
         ctx.fillStyle = 'rgba(255,255,255,0.93)';
         ctx.fillRect(0, 0, w, h);
-        const color = s.rating === 'green' ? '#2a9a4b' : s.rating === 'blue' ? '#2a6ad0' : '#111';
-        ctx.fillStyle = color;
-        const r = h * 0.2;
-        const cx = h * 0.4;
-        const cy = h * 0.42;
-        ctx.beginPath();
-        if (s.rating === 'green') ctx.arc(cx, cy, r, 0, Math.PI * 2);
-        else if (s.rating === 'blue') ctx.rect(cx - r, cy - r, 2 * r, 2 * r);
-        else {
-          ctx.moveTo(cx, cy - r * 1.3);
-          ctx.lineTo(cx + r * 1.3, cy);
-          ctx.lineTo(cx, cy + r * 1.3);
-          ctx.lineTo(cx - r * 1.3, cy);
-        }
-        ctx.fill();
+        const wide = s.rating === 'double-black' || s.rating === 'pro';
+        ratingMark(ctx, s.rating, h * 0.4, h * 0.42, h * (wide ? 0.15 : 0.2));
+        const nameX = wide ? h * 1.05 : h * 0.8;
         ctx.fillStyle = `hsl(${s.view.hue} 50% 25%)`;
         ctx.font = `700 ${Math.round(h * 0.34)}px system-ui, sans-serif`;
         ctx.textBaseline = 'middle';
         ctx.textAlign = 'left';
-        ctx.fillText(s.view.name, h * 0.8, h * 0.36, w - h);
+        ctx.fillText(s.view.name, nameX, h * 0.36, w - nameX - h * 0.2);
         ctx.fillStyle = '#333';
         ctx.font = `${Math.round(h * 0.17)}px system-ui, sans-serif`;
         ctx.fillText(signText(s), h * 0.8, h * 0.75, w - h);

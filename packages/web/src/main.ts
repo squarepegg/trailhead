@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { buildViews, Demo, fetchGithubProjects, type ProjectInput, type ProjectView, type Stage as StageName } from '@viz/core';
+import { appBase, buildViews, Demo, fetchGithubProjects, rideQuery, type ProjectInput, type ProjectView, type Stage as StageName } from '@viz/core';
 import { connectLive } from './live.ts';
 import { loadAssets } from './assets.ts';
 import { Rider } from './rider.ts';
@@ -17,6 +17,8 @@ const followName = params.get('follow');
 const rideParam = params.get('ride');
 const app = document.getElementById('app')!;
 const hud = document.getElementById('hud')!;
+/** The game, served under the dashboard at `ride/` (its own dev server under `vite`). */
+const RIDE = appBase('ride', import.meta.env.DEV, location);
 
 const world = new World();
 const stage = createStage(app, world, params);
@@ -90,6 +92,7 @@ function apply(views: ProjectView[]): void {
       const start = params.get('start');
       const r = new Rider(v, assets, world, start !== null && (v.name === followName || v.name === rideParam) ? Number(start) : v.progress);
       riders.set(v.path, r);
+      r.element.addEventListener('click', (e) => openRun(r.view, e));
       added.add(r);
       world.scene.add(r.root);
     }
@@ -128,12 +131,15 @@ function spreadStart(added: ReadonlySet<Rider>): void {
 }
 
 let status = 'connecting…';
+/** Whether the riders are simulated: their runs are the game's simulated lap, which has no GitHub owner to name. */
+let demoMode = false;
 const STAGES = [['summit', 'at the summit'], ['climb', 'climbing'], ['descent', 'descending'], ['pub', 'at the pub']] as const;
 function renderHud(): void {
   const counts: Record<StageName, number> = { climb: 0, summit: 0, descent: 0, pub: 0 };
   for (const r of riders.values()) counts[r.view.stage]++;
   hud.innerHTML = `<header><h1>TRAILHEAD</h1><span class="status">${status}</span></header>
     <ul>${STAGES.map(([key, label]) => `<li class="s-${key}"><i></i>${label}<b>${counts[key]}</b></li>`).join('')}</ul>
+    <a class="ride" href="${RIDE}" title="Play the bike park; click a rider to ride its repo's run">🚵 ride the park</a>
     <button type="button" title="Sound on or off (M)">${ambience.on ? '🔊 sound on' : '🔇 sound off'}</button>`;
 }
 
@@ -150,6 +156,60 @@ hud.addEventListener('click', (e) => {
   renderHud();
 });
 
+/** Clicking a rider rides its repo's run in the game (Cmd or Ctrl in a new tab); Shift opens the repo on GitHub. */
+function openRun(v: ProjectView, e: MouseEvent): void {
+  const query = rideQuery(v, demoMode);
+  const run = query === null ? null : RIDE + query;
+  const github = v.url || null;
+  if (e.shiftKey) {
+    if (github) window.open(github, '_blank', 'noopener');
+    return;
+  }
+  // A repo the game cannot build opens its remote, as clicking a rider always did; with no remote, a click does nothing.
+  if (run === null) {
+    if (github) window.open(github, '_blank', 'noopener');
+    return;
+  }
+  // A touch has no Shift and no hover: offer both destinations as links.
+  if (github && isTouch(e)) {
+    showPick(v, run, github);
+    return;
+  }
+  if (e.metaKey || e.ctrlKey) window.open(run, '_blank', 'noopener');
+  else location.assign(run);
+}
+
+function isTouch(e: MouseEvent): boolean {
+  const type = (e as PointerEvent).pointerType;
+  return type ? type === 'touch' || type === 'pen' : matchMedia('(pointer: coarse)').matches;
+}
+
+// The touch picker: what tapping a rider shows, since a tap cannot Shift-click.
+const pick = document.createElement('div');
+pick.id = 'pick';
+pick.hidden = true;
+document.body.append(pick);
+function showPick(v: ProjectView, run: string, github: string): void {
+  const name = document.createElement('b');
+  name.textContent = v.name;
+  const ride = document.createElement('a');
+  ride.href = run;
+  ride.className = 'ride';
+  ride.textContent = 'ride its run';
+  const repo = document.createElement('a');
+  repo.href = github;
+  repo.target = '_blank';
+  repo.rel = 'noopener';
+  repo.textContent = 'GitHub';
+  const close = document.createElement('button');
+  close.type = 'button';
+  close.textContent = '×';
+  close.title = 'Close';
+  close.addEventListener('click', () => (pick.hidden = true));
+  pick.replaceChildren(name, ride, repo, close);
+  pick.hidden = false;
+}
+
 // --- ride cam -----------------------------------------------------------
 // ?ride[=repo] (or R) puts the camera on a rider: helmet cam down the descent, chase cam elsewhere,
 // a wide shot from beside the kicker for tricks. ←/→ switch rider, V locks the shot, Esc exits.
@@ -160,12 +220,16 @@ const rideName = document.createElement('b');
 const rideShot = document.createElement('span');
 const rideHint = document.createElement('small');
 const recButton = document.createElement('button');
+const rideRun = document.createElement('a');
 rideBar.id = 'ride';
 rideBar.hidden = true;
 rideHint.textContent = '← → rider · V shot · Esc exit';
 recButton.textContent = '● rec';
 recButton.hidden = typeof MediaRecorder === 'undefined';
-rideBar.append(rideName, rideShot, rideHint, recButton);
+rideRun.textContent = 'ride this run';
+rideRun.hidden = true;
+rideRun.title = "Play this repo's run in the game";
+rideBar.append(rideName, rideShot, rideHint, rideRun, recButton);
 document.body.append(rideBar);
 
 let riding: Rider | null = null;
@@ -183,6 +247,9 @@ function startRide(r: Rider): void {
   rideCam.cut();
   document.body.classList.add('riding');
   rideName.textContent = `RIDING ${r.view.name}`;
+  const query = rideQuery(r.view, demoMode);
+  rideRun.hidden = query === null;
+  if (query !== null) rideRun.href = RIDE + query;
   rideBar.hidden = false;
   shownShot = '';
 }
@@ -247,13 +314,26 @@ addEventListener('keydown', (e) => {
 });
 
 // --- data ---------------------------------------------------------------
+/** The demo's refresh timers, so live data that arrives later can stop it. */
+let demoTimers: number[] = [];
+
 /** Simulated projects across every stage. */
 function startDemo(): void {
+  demoMode = true;
+  Rider.demo = true;
   const demo = new Demo();
   status = 'simulated projects';
   apply(demo.snapshot());
-  setInterval(() => apply(demo.snapshot()), 5_000);
-  setInterval(() => demo.poke(), 12_000);
+  demoTimers = [window.setInterval(() => apply(demo.snapshot()), 5_000), window.setInterval(() => demo.poke(), 12_000)];
+}
+
+/** Real data arrived after the demo started (the database came up): stop simulating, so clicks ride the real repos. */
+function stopDemo(): void {
+  if (!demoMode) return;
+  demoTimers.forEach(clearInterval);
+  demoTimers = [];
+  demoMode = false;
+  Rider.demo = false;
 }
 
 /** A GitHub user's real public repos, refreshed every few minutes; falls back to simulated data if the API refuses us. */
@@ -285,11 +365,15 @@ function startGithub(user: string): void {
   setInterval(render, 5_000);
 }
 
+// An explicit ?user= shows that user's GitHub repos under `vite` too, so the game's "back to the mountain" link keeps them.
 if (params.has('demo')) startDemo();
-else if (HOSTED) startGithub(params.get('user') ?? 'squarepegg');
+else if (HOSTED || params.has('user')) startGithub(params.get('user') || 'squarepegg');
 else {
   connectLive({
-    onViews: apply,
+    onViews: (views) => {
+      stopDemo();
+      apply(views);
+    },
     onStatus: (text) => {
       status = text;
       renderHud();

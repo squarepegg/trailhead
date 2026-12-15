@@ -1,6 +1,7 @@
 import type { ProjectView } from '@viz/core';
 import { NO_INPUT, TUNING, type Controls } from './bike.ts';
 import { buildCourse, type Course } from './course.ts';
+import { buildTrail, trailById } from './park.ts';
 import { Digest } from './digest.ts';
 import { Run } from './run.ts';
 import { NO_TRICKS, type TrickId } from './tricks.ts';
@@ -66,6 +67,8 @@ export interface Recording {
     views: ProjectView[];
     /** Tunables that differed from the shipped defaults when the course was built (LINE, SHAPE, ...). */
     tune: Overrides;
+    /** A bike park trail's id (`views` is then empty): the course is that trail, not one built from repos. */
+    trail?: string;
   };
   run: {
     /** Start point (m), the `?at=` of the page. */
@@ -121,12 +124,20 @@ export function outcomeOf(run: Run, hash: string, ticks: number): Outcome {
   };
 }
 
+/** The course a recording's course fields describe, built with whatever tunables are set now. */
+function build(c: Recording['course']): Course {
+  if (c.trail === undefined) return buildCourse(c.views, c.now);
+  const t = trailById(c.trail);
+  if (!t) throw new Error(`recording rides the trail ${c.trail}, which this build does not have`);
+  return buildTrail(t);
+}
+
 /** The course a recording rides, built as it was: its tunables set for the build, then put back. */
 export function courseOf(rec: Recording): Course {
   const before = snapshot();
   try {
     set(rec.course.tune);
-    return buildCourse(rec.course.views, rec.course.now);
+    return build(rec.course);
   } finally {
     set({}, before);
   }
@@ -215,6 +226,7 @@ export function check(x: unknown): Recording {
   const n = r.inputs.reduce((s, [, k]) => s + k, 0);
   if (n !== r.ticks) throw new Error(`recording has ${n} ticks of input for ${r.ticks} ticks`);
   if (!isOverrides(r.course.tune)) throw new Error('recording has bad course tunables');
+  if (r.course.trail !== undefined && !trailById(r.course.trail)) throw new Error(`recording rides the trail ${String(r.course.trail)}, which this build does not have`);
   if (!r.run || typeof r.run !== 'object' || !Number.isFinite(r.run.at) || !isOverrides(r.run.tune)) throw new Error('recording is missing its run');
   // Playback walks strokes and tune events in tick order.
   let last = -1;
@@ -263,7 +275,7 @@ export class Playback {
     this.rec = check(rec);
     try {
       this.unknown.push(...set(rec.course.tune));
-      this.course = buildCourse(rec.course.views, rec.course.now);
+      this.course = build(rec.course);
       this.unknown.push(...set(rec.run.tune));
       this.run = new Run(this.course, TUNING, rec.run.at);
     } catch (e) {

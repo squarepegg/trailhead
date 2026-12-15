@@ -2,9 +2,27 @@
 
 Repo: `~/projects/me/viz` (github.com/squarepegg/trailhead, public). Live demo: https://squarepegg.github.io/trailhead/. Ride work is committed through `f352fb6`. `packages/web` has uncommitted 3D play-mode work (frozen, not part of the ride game).
 
+## One site (2026-12-15)
+
+The dashboard and the game are one site. `pnpm build` builds `packages/web` and then the game into `packages/web/dist/ride/`, so Pages serves the game at `/ride/`. Links (`core/src/links.ts`): the dashboard panel has "ride the park"; clicking a rider opens `ride/?user=<owner>&repo=<name>` (simulated repos `?demo&repo=`), Shift-click opens GitHub (a tap on a touch screen shows a "ride its run / GitHub" picker); a repo with no GitHub address has no ride link (outside `?demo`) and opens its remote instead; the ride cam bar has "ride this run". The game's `?repo=` builds a lap with that repo in it (`lapWith`, `stretchOf` in `course.ts`) and starts at the top of its stretch; "back to the mountain" (bottom right) returns with the same `?user=`/`?demo` (the dashboard honours an explicit `?user=` under `vite` too; live database data, if it arrives after the demo fallback, stops the demo). Under `vite` each app links to the other's dev server (5173, 5200, both `strictPort`); `pnpm dev` starts both, but `pnpm --filter @viz/web dev` alone leaves "ride the park" pointing at nothing.
+
 ## Ride (packages/ride), state at 2026-12-10
 
 A 2D bike-park game over your repos. `pnpm --filter @viz/ride dev` (port 5200): the game at `/` (`?demo` = simulated repos, `?at=<x>` starts mid-course, `?tune` sliders), the pump-track sandbox at `/sandbox.html`. Checks: `pnpm typecheck && pnpm test && pnpm --filter @viz/ride build` (270 ride tests at last run). Commits so far: `0e7a4fa` S0 juice, `f048076` pump/consequences/doubles, `72b7261` sandbox, `866483c` lives + auto-pedal + flat sandbox, `f352fb6` air tricks. Feel is unjudged by any agent; headless runs prove mechanics, not fun.
+
+### Bike park (2026-12-13)
+
+`/` is now a bike park (`park.ts`): nine trails modelled on Whistler lines, each its own course, picked with `?trail=<id>` or keys 1 to 9
+on the start and end cards. Blues (Crank It Up, B-Line) climb into small tables and never need the brakes. Blacks: A-Line (tables and
+step-downs, down, up and over the top), Freight Train (bigger, faster, a bridge and drops; come in hot and you case), Duffman (roots,
+chute, rock face). Double blacks: Dirt Merchant (step-downs, drops, gaps over pits), Joyride (slab, ledge, skinny, rock face into a
+garden), Schleyer (roots, rock gardens, ledges, near-60% rock face). Pro: Crabapple Hits (six gaps, flights over 20 m). Jumps come from
+`aline.ts` (new kinds `gap` and `drop`, `climb` to shed speed on a rise into the kick-up, `brake` lines that need a speed check). Tech
+features (roots, gardens, ledges, bridges, skinnies) are measured for the window of speeds they can be ridden at (`Feature.window`,
+`limit`); bots brake to `limit`. Respawn speeds per checkpoint (`Course.respawn`). Recordings carry `course.trail`.
+Known gaps: game trails fall 1.3 to 3 times the real average (air drag is about twice a rider's); the steepest 10 m on jump lines is the
+landing slope (90%), which GPS numbers never show; 2D cannot model a skinny's balance or a hip; tech crashes are mostly "too slow, went
+over the bars". `park-report.ts` prints all of it.
 
 ### How it plays now
 

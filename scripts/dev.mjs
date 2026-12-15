@@ -1,4 +1,4 @@
-// One command for everything: local SpacetimeDB, the module, the collector and the web app.
+// One command for everything: local SpacetimeDB, the module, the collector, the web app and the game.
 import { spawn, spawnSync } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { createConnection } from 'node:net';
@@ -61,6 +61,6 @@ if (publish.status !== 0) {
 }
 console.log(`[dev] module published as "${DATABASE}"`);
 
-const apps = spawn('pnpm', ['--filter', '@viz/collector', '--filter', '@viz/web', '--parallel', 'dev'], { stdio: 'inherit' });
+const apps = spawn('pnpm', ['--filter', '@viz/collector', '--filter', '@viz/web', '--filter', '@viz/ride', '--parallel', 'dev'], { stdio: 'inherit' });
 children.push(apps);
 apps.once('exit', (code) => shutdown(code ?? 0));

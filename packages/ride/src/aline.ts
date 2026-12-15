@@ -145,7 +145,7 @@ export type LineJump = 'table' | 'stepdown' | 'rockroll' | 'skinny' | 'gap' | 'd
 export const LINE_JUMPS: readonly LineJump[] = ['table', 'stepdown', 'rockroll', 'skinny', 'gap', 'drop'];
 
 /** The reference rider: auto-pedal, as the game rides, and no other input. */
-const REF = { ...NO_INPUT, pedal: true };
+export const REF = { ...NO_INPUT, pedal: true };
 const STEP = 1 / 120;
 
 /** Recorded flight of the reference rider off one lip: take-off speed, and the path the ground under its wheels would trace. */
@@ -164,7 +164,7 @@ export interface Flight {
  * where it stopped, and a copy of the bike taken as it passed `mark`. With `dv`, the rider leaves the lip that much faster (or slower,
  * negative): the flight of a rider who came in faster or slower, for the speed window a landing is drawn for.
  */
-export function probe(p: PathBuilder, from: Bike, mark = Infinity, dv = 0): { flight: Flight | null; bike: Bike; atMark: Bike | null; lip: Bike | null } {
+export function probe(p: PathBuilder, from: Bike, mark = Infinity, dv = 0, ride: (b: Bike) => typeof REF = () => REF): { flight: Flight | null; bike: Bike; atMark: Bike | null; lip: Bike | null } {
   const lipX = p.x;
   const lipY = p.y;
   const g = new Ground([...p.xs, lipX + 0.5, lipX + 80], [...p.ys, lipY - 1, lipY - 300], p.pits, p.decks, p.rocks);
@@ -172,7 +172,7 @@ export function probe(p: PathBuilder, from: Bike, mark = Infinity, dv = 0): { fl
   let ticks = 0;
   let atMark: Bike | null = null;
   while (ticks++ < 120 * 30 && !b.crashed) {
-    b.step(REF);
+    b.step(ride(b));
     if (!atMark && b.x >= mark && b.grounded) atMark = b.fork(g);
     if (!b.grounded && b.x >= lipX - 0.6) break;
   }
@@ -203,7 +203,7 @@ export function fly(b: Bike, lipX: number, lipY: number, dv = 0): Flight {
 }
 
 /** Height of the recorded flight at x (linear between ticks), and its slope there. */
-function along(f: Flight, x: number): { y: number; m: number } {
+export function along(f: Flight, x: number): { y: number; m: number } {
   const xs = f.xs;
   let i = 0;
   while (i < xs.length - 2 && xs[i + 1]! < x) i++;
@@ -212,7 +212,7 @@ function along(f: Flight, x: number): { y: number; m: number } {
 }
 
 /** First x on the flight, past its top, where the wheels have fallen `drop` metres below where they left the lip. */
-function fallen(f: Flight, drop: number): number {
+export function fallen(f: Flight, drop: number): number {
   for (let i = 1; i < f.xs.length; i++) if (f.ys[i]! < f.ys[i - 1]! && f.ys[i]! <= f.ys[0]! - drop) return f.xs[i]!;
   return f.xs[f.xs.length - 1]!;
 }
@@ -505,7 +505,7 @@ export class LineBuilder {
 }
 
 /** The ground of the trail built so far. */
-const groundOf = (p: PathBuilder): Ground => new Ground(p.xs, p.ys, p.pits, p.decks, p.rocks, p.cases);
+export const groundOf = (p: PathBuilder): Ground => new Ground(p.xs, p.ys, p.pits, p.decks, p.rocks, p.cases);
 
 /**
  * The speed a rider who only auto-pedals carries at the end of the trail so far: ridden from `back` metres before it (where it has

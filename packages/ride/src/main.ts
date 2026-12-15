@@ -1,30 +1,31 @@
-import { Demo, fetchGithubProjects, buildViews, type ProjectView } from '@viz/core';
+import { appBase, Demo, fetchGithubProjects, buildViews, sameRepos, type ProjectView } from '@viz/core';
 import { Sound } from './audio.ts';
 import { TUNING, type Controls } from './bike.ts';
 import { Camera } from './camera.ts';
 import { LINE } from './aline.ts';
 import { ROLL, SHAPE } from './chunks.ts';
 import { WALL } from './ground.ts';
-import { buildCourse, DEMO_NOW, GRADE, gradeAt, type Course } from './course.ts';
+import { buildCourse, DEMO_NOW, GRADE, gradeAt, lapWith, stretchOf, type Course } from './course.ts';
 import { FEEL } from './feel.ts';
 import { Fx } from './fx.ts';
 import { draw, drawOverlay, type View } from './render.ts';
 import type { Scene3D } from './render3d.ts';
-import { Run } from './run.ts';
+import { CRASH_TEXT, Run } from './run.ts';
 import { TRICK_LABEL } from './tricks.ts';
 import { MOVE_LABEL, MOVES } from './moves.ts';
 import { mountTune } from './tune.ts';
 import { FixedStep, Keys } from './input.ts';
 import { check, differences, Playback, Recorder, type Recording } from './replay.ts';
+import { buildTrail, trailById, TRAILS, type Trail } from './park.ts';
 import { keyPlan } from './keyplan.ts';
 import { changed, TUNABLES } from './tunables.ts';
 
 
 const params = new URLSearchParams(location.search);
+// The link back to the dashboard, showing the same repos (the game is served under it at `ride/`).
+(document.getElementById('home') as HTMLAnchorElement).href = appBase('web', import.meta.env.DEV, location) + sameRepos(params);
 const BEST_KEY = 'trailhead.ride2.best';
 const MUTE_KEY = 'trailhead.ride2.mute';
-const CRASH_TEXT = { head: 'WIPEOUT', landing: 'CASED IT', trick: 'BOTCHED A TRICK',
-  loopout: 'LOOPED OUT', fell: 'SHORT: INTO THE GAP', stalled: 'STALLED' } as const;
 /** A finished run's card ignores key presses for this long so a mashed key does not skip it. */
 const CARD_LOCK_MS = 350;
 const canvas = document.querySelector<HTMLCanvasElement>('#c')!;
@@ -37,8 +38,10 @@ interface Built {
   now: number;
   tune: Recording['course']['tune'];
   why: string;
-  /** Start point (m): the page's `?at=` unless the course came from a recording. */
+  /** Start point (m): the page's `?at=` unless the course came from a recording or `?repo=` names the stretch to start on. */
   at?: number;
+  /** The bike park trail it is, if it is one. */
+  trail?: string;
 }
 
 let pending: Built | null = null;
@@ -109,7 +112,9 @@ function newRun(b: Built): Run {
   const at = b.at ?? Number(params.get('at') ?? 2);
   const r = new Run(b.course, TUNING, at);
   if (recording && recording.recorder.ticks > 0) recorded = recording;
-  recording = { run: r, recorder: new Recorder({ build: __BUILD__, rider: navigator.userAgent, source: b.why, course: { now: b.now, views: b.views, tune: b.tune }, at }) };
+  const course: Recording['course'] = { now: b.now, views: b.views, tune: b.tune };
+  if (b.trail) course.trail = b.trail;
+  recording = { run: r, recorder: new Recorder({ build: __BUILD__, rider: navigator.userAgent, source: b.why, course, at }) };
   clock.reset();
   keys.forget();
   watch(r);
@@ -141,11 +146,47 @@ function make(views: ProjectView[], now: number, why: string): Built {
   return { course: buildCourse(views, now), views, now, tune: changed(), why };
 }
 
+/**
+ * A lap for the page's `?repo=` (the dashboard links each rider here): that repo plus the most recently touched others, starting at the
+ * top of its stretch unless `?at=` says otherwise. Without `?repo=`, the usual lap of the most recently touched repos.
+ */
+function makeLap(views: ProjectView[], now: number, why: string): Built {
+  const repo = params.get('repo');
+  if (!repo) return make(views, now, why);
+  const b = make(lapWith(views, repo), now, why);
+  const s = stretchOf(b.course, repo);
+  if (!s) return { ...b, why: `${why} · no repo called ${repo}` };
+  return { ...b, why: `${why} · ${s.view.name}`, ...(params.has('at') ? {} : { at: s.x0 + 2 }) };
+}
+
+/** A bike park trail, built from its recipe (and the tunables changed now). */
+function makeTrail(t: Trail): Built {
+  return { course: buildTrail(t), views: [], now: DEMO_NOW, tune: changed(), why: `bike park · ${t.name} · ?trail=${t.id}`, trail: t.id };
+}
+
+/** Ride a park trail: what the number keys do on the start and end cards. Keeps the page's address in step so a reload rides it again. */
+function pickTrail(t: Trail): void {
+  rebuild = () => makeTrail(t);
+  view.park = { trails: TRAILS, current: t.id };
+  const url = new URL(location.href);
+  url.searchParams.set('trail', t.id);
+  history.replaceState(null, '', url);
+  if (phase === 'over') phase = 'ready';
+  apply(rebuild());
+}
+
 async function load(): Promise<void> {
+  // The bike park, unless the page asks for repos (`?demo`, `?user=`, `?repo=`): `?trail=<id>` picks the trail, A-Line if none.
+  if (!params.has('demo') && !params.has('user') && !params.has('repo')) {
+    pickTrail(trailById(params.get('trail')) ?? trailById('a-line')!);
+    const url = params.get('replay');
+    if (url) await loadReplay(url);
+    return;
+  }
   const demo = () => {
     // The simulated repos on a fixed clock: the same demo course on every load.
     const views = new Demo(DEMO_NOW).snapshot(DEMO_NOW);
-    rebuild = () => make(views, DEMO_NOW, 'simulated repos');
+    rebuild = () => makeLap(views, DEMO_NOW, 'simulated repos');
     apply(rebuild());
   };
   if (params.has('demo')) demo();
@@ -155,22 +196,25 @@ async function load(): Promise<void> {
       // One clock reading for the views and the course (and every rebuild), so the course is a function of what a recording stores.
       const now = Date.now();
       const views: ProjectView[] = buildViews(await fetchGithubProjects(user), now);
-      rebuild = () => make(views, now, `live · github.com/${user}`);
+      rebuild = () => makeLap(views, now, `live · github.com/${user}`);
       apply(rebuild());
     } catch {
       demo();
-      if (!pending) status = 'github unavailable, showing simulated repos';
+      const repo = params.get('repo');
+      if (!pending) status = `github unavailable, showing simulated repos${repo ? ` · ${repo} not loaded` : ''}`;
     }
   }
   const url = params.get('replay');
-  if (url) {
-    try {
-      const res = await fetch(url);
-      if (!res.ok) throw new Error(`HTTP ${res.status}`);
-      play(await res.json(), url.split('/').pop() ?? url);
-    } catch (e) {
-      status = `could not load the replay ${url}: ${e instanceof Error ? e.message : String(e)}`;
-    }
+  if (url) await loadReplay(url);
+}
+
+async function loadReplay(url: string): Promise<void> {
+  try {
+    const res = await fetch(url);
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    play(await res.json(), url.split('/').pop() ?? url);
+  } catch (e) {
+    status = `could not load the replay ${url}: ${e instanceof Error ? e.message : String(e)}`;
   }
 }
 
@@ -293,11 +337,22 @@ function start(force = false): void {
 
 const GAME_KEYS = new Set(['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space', 'KeyW', 'KeyA', 'KeyS', 'KeyD', 'KeyR', 'KeyM', 'KeyV', 'Enter', 'KeyZ', 'KeyX', 'KeyC', 'KeyK']);
 addEventListener('keydown', (e) => {
-  if ((e.target as Element).closest?.('#tune')) return;
+  // Keys on the slider panel and the link back to the dashboard (Tab, then Enter follows it) are theirs, not the game's.
+  if ((e.target as Element).closest?.('#tune, #home')) return;
   // P saves a recording of the run, O opens one to watch, Esc stops watching.
   if (e.code === 'KeyP' && !e.repeat && !playback) return save();
   if (e.code === 'KeyO' && !e.repeat) return openFile();
   if (e.code === 'Escape') return stopPlayback();
+  // In the park, a number picks a trail on the start or end card.
+  const n = /^Digit([1-9])$/.exec(e.code);
+  if (n && view.park && !playback && phase !== 'run') {
+    const t = view.park.trails[Number(n[1]) - 1];
+    if (t) {
+      e.preventDefault();
+      pickTrail(t);
+    }
+    return;
+  }
   if (!GAME_KEYS.has(e.code)) return;
   e.preventDefault();
   if (!playback) keys.down(e.code);
@@ -355,7 +410,7 @@ function frame(now: number): void {
         seenLandings = b.landings;
         const l = b.last;
         if (l.clean) sound.chime(b.combo);
-        toasts.push(l.clean ? { text: `${l.tricks.map((t) => TRICK_LABEL[t]).join(' + ')}${l.tricks.length ? ' · ' : ''}${l.flips ? `${l.flips} FLIP${l.flips > 1 ? 'S' : ''} · ` : ''}CLEAN +${l.points}`, age: 0, color: '#2a7a3b' } : { text: 'SKETCHY', age: 0, color: '#b36b00' });
+        toasts.push(l.clean ? { text: `${l.tricks.map((t) => TRICK_LABEL[t]).join(' + ')}${l.tricks.length ? ' · ' : ''}${l.flips ? `${l.flips} FLIP${l.flips > 1 ? 'S' : ''} · ` : ''}CLEAN +${l.points}`, age: 0, color: '#2a7a3b' } : { text: l.cased ? 'CASED IT' : 'SKETCHY', age: 0, color: '#b36b00' });
       }
       if (run.moves.seq !== seenMoves && run.moves.last) {
         seenMoves = run.moves.seq;
@@ -417,6 +472,8 @@ Object.assign(window, {
       return r ? r.recorder.recording(r.run) : null;
     },
     play: (rec: unknown, name = 'recording') => play(rec, name),
+    /** What the game is saying on screen right now (crashes, landings, saves), newest last. */
+    get toasts() { return toasts.map((t) => t.text); },
     /** Ticks recorded in the run in play. */
     get ticks() { return recording?.recorder.ticks ?? 0; },
     /** Ride a recording's course from its start point, on the keyboard: the playtest presses the recording's keys. */
@@ -426,7 +483,9 @@ Object.assign(window, {
       if ('reason' in plan) throw new Error(`cannot ride this recording from the keyboard: ${plan.reason}`);
       stopPlayback();
       pending = null;
-      built = { ...make(rec.course.views, rec.course.now, rec.source), at: rec.run.at };
+      // A park trail's recording names its trail (`check` has made sure it is one); anything else rides the repos it was built from.
+      const t = trailById(rec.course.trail);
+      built = { ...(t ? makeTrail(t) : make(rec.course.views, rec.course.now, rec.source)), at: rec.run.at };
       rebuild = null;
       status = built.why;
       run = newRun(built);

@@ -91,6 +91,28 @@ describe('trick tracker', () => {
     expect(t.risky).toBe(false);
   });
 
+  it('a hold key already down at takeoff starts nothing until it is let go and pressed again', () => {
+    // Pump (Space) is also superman and brake (Down) also tabletop: holding one off the lip is riding, not a trick.
+    const t = new TrickTracker();
+    t.update(STEP, only('superman'), STEP);
+    feed(t, only('superman'), 0.6, STEP * 2);
+    expect(t.pose).toBeNull();
+    expect(t.finish().botched).toBeNull();
+    const u = new TrickTracker();
+    u.update(STEP, only('superman'), STEP);
+    const air = feed(u, NO_TRICKS, 0.1, STEP * 2);
+    feed(u, only('superman'), TRICK.commit + 0.1, air);
+    expect(u.pose?.id).toBe('superman');
+  });
+
+  it('a hold dabbed for less than commit is not a pose, so touching down just after costs nothing', () => {
+    const t = new TrickTracker();
+    const air = feed(t, only('table'), TRICK.commit / 2);
+    expect(t.risky, 'no LET GO warning for a dab').toBe(false);
+    feed(t, NO_TRICKS, 0.05, air);
+    expect(t.finish().botched).toBeNull();
+  });
+
   it('one hold pose at a time, by priority', () => {
     const t = new TrickTracker();
     t.update(STEP, only('hands', 'superman'), 1);

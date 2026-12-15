@@ -1,7 +1,7 @@
 import { DAY_MS, hash32, type ProjectView } from '@viz/core';
 import { describe, expect, it } from 'vitest';
 import { LINE, LINE_JUMPS } from './aline.ts';
-import { buildCourse, GRADE, gradeAt, kickersFor, MAP, pitchFor, rollsFor, sectionAt, SET_KIND, setsFor, STYLES, TECH, type Course, type Stretch } from './course.ts';
+import { buildCourse, GRADE, gradeAt, kickersFor, lapWith, MAP, pitchFor, rollsFor, sectionAt, SET_KIND, setsFor, STYLES, stretchOf, TECH, type Course, type Stretch } from './course.ts';
 import { paceFor } from './rivals.ts';
 import { Run } from './run.ts';
 import { NO_INPUT } from './bike.ts';
@@ -48,6 +48,24 @@ describe('repos to course', () => {
   it('a hotter repo makes a faster rival', () => {
     const paces = [0, 2, 8, 30].map(paceFor);
     expect(paces).toEqual([...paces].sort((a, b) => a - b));
+  });
+});
+
+describe('a lap with one repo in it', () => {
+  const many = Array.from({ length: 9 }, (_, i) => view(`r${i}`, 100 + i, i, 1));
+
+  it('keeps an old repo that the most recent ones would push out, plus the newest others', () => {
+    const lap = lapWith(many, 'R8');
+    expect(lap).toHaveLength(MAP.maxStretches);
+    expect(lap[0]!.name).toBe('r8');
+    expect(lap.slice(1).map((v) => v.name)).toEqual(['r0', 'r1', 'r2', 'r3', 'r4']);
+    const c = buildCourse(lap, now);
+    expect(stretchOf(c, 'r8')?.view.name).toBe('r8');
+  });
+
+  it('leaves the views alone when the name matches none', () => {
+    expect(lapWith(many, 'nope').map((v) => v.name)).toEqual(many.map((v) => v.name));
+    expect(stretchOf(buildCourse(many, now), 'nope')).toBeNull();
   });
 });
 

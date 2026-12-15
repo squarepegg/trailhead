@@ -1,0 +1,137 @@
+# Testing the ride game
+
+Everything here runs from the repo root. Use Node 24 (what CI uses). The headless replay command needs at least Node 22.18, since it
+runs the TypeScript directly.
+
+## 1. Install
+
+```sh
+pnpm install
+```
+
+## 2. The automated checks
+
+```sh
+pnpm typecheck
+pnpm test                          # every package; the ride tests take a minute or two
+pnpm --filter @viz/ride build
+```
+
+`pnpm --filter @viz/ride test` runs only the ride tests. The recordings in `src/replays/` run as part of them and must replay bit for
+bit.
+
+CI: the Unit tests workflow runs `pnpm test` on every pull request. The Pages deploy runs `pnpm test` and the build on every push to
+main, and stops the deploy if they fail. The playtest workflow runs the browser playtests on pull requests that touch `packages/ride`
+or `packages/core`. The Pages site is the 3D repo view (`packages/web`); the ride game is not deployed, so play it locally.
+
+## 3. Play it
+
+```sh
+pnpm --filter @viz/ride dev        # http://localhost:5200
+```
+
+- `/` is the bike park: nine trails modelled on Whistler Bike Park lines (`src/park.ts`). `?trail=<id>` picks one (A-Line if none);
+  on the start and end cards, keys 1 to 9 pick a trail and the address follows. Ids: `crank-it-up`, `b-line` (blues), `a-line`,
+  `freight-train`, `duffman` (blacks), `dirt-merchant`, `joyride`, `schleyer` (double blacks), `crabapple` (pro line).
+- `/?demo` rides simulated repos, so the course is always the same. `?user=<name>` rides that GitHub user's public repos.
+- `/?demo&view=3d` or **V** switches to the 2.5D view.
+- `/sandbox.html` is the flat pump-track sandbox.
+- `?tune` adds the tuning sliders.
+
+Controls: Space, W, Up or Enter to start. M mutes, R restarts. The legend on screen has the rest.
+
+### Course spots on the demo course
+
+`?demo&at=<metres>` starts the rider at that point. These are where things are on the demo course as built today:
+
+| Spot | URL |
+| --- | --- |
+| A-Line flow run from the top (drop-in, step-down, berms, tables) | `/?demo&at=40` |
+| Step-down | `/?demo&at=290` |
+| Rock roll | `/?demo&at=450` |
+| Skinny deck | `/?demo&at=655` |
+| Send run: kicker line, then gap, double and drop | `/?demo&at=1362` |
+| Gap | `/?demo&at=1505` |
+| Second A-Line flow run | `/?demo&at=1817` |
+| Big drop | `/?demo&at=2945` |
+
+If the course changes, list the sections and features again with the same `buildCourse(new Demo(DEMO_NOW).snapshot(DEMO_NOW),
+DEMO_NOW)` call that `replay-cli.ts` uses.
+
+## 4. Record and replay
+
+In the game:
+
+1. Ride a bit, then press **P**. The browser downloads the run as a small JSON file.
+2. Press **O** and pick that file, or drop it on the page. It plays back. **Esc** stops watching.
+3. `/?replay=<url>` opens a recording from a URL.
+
+Headless, from the repo root:
+
+```sh
+pnpm --filter @viz/ride replay <file.json>                    # exit 1 if it does not replay as recorded
+pnpm --filter @viz/ride replay --trace 120 <file.json>        # also print the bike every second
+pnpm --filter @viz/ride replay --bot trickster <out.json>     # record a bot on the demo course
+pnpm --filter @viz/ride replay --bot trickster --keys <out.json>   # the same, on a keyboard, so the playtests can ride it
+pnpm --filter @viz/ride replay --bot player --keys --trail crabapple <out.json>   # a bike park trail instead of the demo course
+```
+
+Bots: `coast`, `pedal`, `steady`, `pump`, `expert`, `trickster`, `player`, and players who get it wrong: `late-pump` (still on Space
+at the kick-up), `early-pump` (lets go before the compression) and `no-brake`. `keyboard-trickster` is the trickster as a person
+plays it on a keyboard: it lets go of Space and Down in the air unless it means the superman or table they also are.
+
+The `player` bot rides like a person on the keyboard: it brakes before a lip it would reach too fast (on the ground only), then holds
+Space through the compression and lets go on the kick-up. On the keyboard Space is also superman and Down also tabletop; a key already
+held when the wheels leave the lip starts no trick until it is let go.
+
+Paths are relative to where you run the command. To keep a run as a test, drop its file in `packages/ride/src/replays/`. After a
+deliberate physics change, `UPDATE_REPLAYS=1 pnpm --filter @viz/ride test` (or `replay --update`) stores the new outcomes.
+
+## 5. Browser playtests (Playwright)
+
+```sh
+pnpm --filter @viz/ride exec playwright install chromium      # once
+pnpm --filter @viz/ride playtest
+```
+
+They start their own dev server on port 5210 and:
+
+- ride every keyboard recording in `src/replays/` with real key presses, tick for tick, and check the browser's recording matches the
+  file bit for bit (`ride.pw.ts`);
+- ride all nine bike park trails with the `player` bot's key presses (recorded in Node as the test starts): each lap must finish with
+  no crash and no cased or sketchy landing, and match Node bit for bit; and coast into Crabapple Hits' first gap to check the game
+  says the rider overshot, not that they cased it (`park.pw.ts`);
+- ride the repo course as the demo repos stand now, 10 days on and 120 days on (three different courses) with the `player` bot: each
+  must finish clean and match Node bit for bit (`repo.pw.ts`);
+- ride with players who get it wrong (`sloppy.pw.ts`): on the blues, coasting, pumping late or early and never braking must not crash;
+  late and early pumps must still clear the jump trails; never braking on Crabapple Hits and Freight Train must crash only by
+  overshooting, and the game must say so after every crash, never CASED IT; and `keyboard-trickster` must land clean tricks on A-Line,
+  Dirt Merchant and Crabapple Hits. Every ride must match Node bit for bit;
+- ride the pump-track sandbox (`sandbox.html`, auto mode) three times with real presses of Space: not pumping, pumping over the crest
+  into the trough, and pumping uphill. Each lap must take as long as it does in Node, pumping well must be over a second faster than
+  not pumping and pumping uphill slower (`sandbox.pw.ts`);
+- click through P and O: ride 8 s, save, open the file, watch it play back (`save-open.pw.ts`);
+- replay every recording inside the page with no game loop and compare the state hash with Node on every tick (`engine.pw.ts`).
+
+Firefox and WebKit too: install them, then `PLAYTEST_ENGINES=all pnpm --filter @viz/ride playtest`. Add `engine.pw.ts` to run only
+the engine check, which is all CI runs on Firefox and WebKit for a pull request: the whole suite takes about 30 minutes there, nearly
+all of it WebKit drawing the 3D view. Run the playtest workflow by hand with `full` ticked to run all of it. Screenshots and the HTML
+report land in `packages/ride/playwright-report/` and `test-results/` when `CI` is set.
+
+## 6. The ink look
+
+Open `/?demo&view=3d&look=ink`, or press **K** in the game to toggle it (it switches to the 2.5D view). Check the browser console for
+shader errors first: it had not been checked in a browser when it merged. The numbers to tune are `INK` in `src/ink.ts` (hatch density, line
+width, drawing rate).
+
+## Bike park numbers
+
+`node src/park-report.ts [id...]` (from `packages/ride`, through your TypeScript loader) prints each trail's length, descent,
+average and steepest 10 m pitch beside the real trail's (Trailforks, read 2026-12-13), and how each bot rides it: crashes and where,
+time, top speed, airtime. `park.test.ts` holds the trails to their grades: blues clean for a coasting rider, double blacks and the pro
+line crash one, every trail clean for a rider who brakes to each lip's speed and for the keyboard `player` who pumps into every jump.
+
+A landing crash says where the rider came down: short of the knuckle is **CASED IT**, past the end of the landing is **TOO FAST:
+OVERSHOT THE LANDING** (`landingCrash` in `run.ts`). Each landing is built for its lip's speed (`LINE` in `aline.ts`): `short` m/s
+slower still clears the knuckle, and the landing runs on for a rider up to `long` or `pump` m/s faster, so pumping a lip you came into
+at the right speed lands on the slope. On the double blacks and the pro line you have to brake (Down or S) to that speed first.
