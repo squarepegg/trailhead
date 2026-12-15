@@ -6,7 +6,7 @@
     "dev": "node scripts/dev.mjs",
     "typecheck": "pnpm -r typecheck",
     "test": "pnpm -r --if-present test",
-    "build": "pnpm --filter @viz/web build",
+    "build": "pnpm --filter @viz/web build && pnpm --filter @viz/ride build --outDir ../web/dist/ride --emptyOutDir",
     "stdb:start": "spacetime start --listen-addr 127.0.0.1:3000",
     "stdb:publish": "spacetime publish trailhead --module-path packages/server --server local --yes",
     "stdb:generate": "spacetime generate --lang typescript --out-dir packages/bindings/src/module_bindings --module-path packages/server --import-extension ts --yes"

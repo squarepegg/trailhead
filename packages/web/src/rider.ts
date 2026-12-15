@@ -378,9 +378,6 @@ export class Rider {
     this.element.className = 'rider';
     this.element.style.setProperty('--hue', String(view.hue));
     this.element.append(document.createElement('b'), document.createElement('small'));
-    this.element.addEventListener('click', () => {
-      if (this.view.url) window.open(this.view.url, '_blank', 'noopener');
-    });
     this.#applyText();
 
     this.#startAt(world, startProgress);
@@ -1070,7 +1067,7 @@ export class Rider {
     const [name, small] = this.element.children as unknown as [HTMLElement, HTMLElement];
     name.textContent = `${BADGE[v.stage]} ${v.name}`;
     small.textContent = v.stage === 'summit' ? `${v.heat.toFixed(0)}` : ago(Date.now() - v.lastTouched);
-    this.element.className = `rider stage-${v.stage}${v.url ? ' has-url' : ''}`;
-    this.element.title = `${v.url || v.path}\nheat ${v.heat.toFixed(1)} · ${v.events} events · last touched ${ago(Date.now() - v.lastTouched)} ago`;
+    this.element.className = `rider stage-${v.stage}`;
+    this.element.title = `${v.url || v.path}\nheat ${v.heat.toFixed(1)} · ${v.events} events · last touched ${ago(Date.now() - v.lastTouched)} ago\nclick: ride its run · shift-click: ${v.url ? 'open on GitHub' : 'no GitHub page'}`;
   }
 }

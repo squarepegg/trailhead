@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { buildViews, Demo, fetchGithubProjects, type ProjectInput, type ProjectView, type Stage as StageName } from '@viz/core';
+import { appBase, buildViews, Demo, fetchGithubProjects, rideQuery, type ProjectInput, type ProjectView, type Stage as StageName } from '@viz/core';
 import { connectLive } from './live.ts';
 import { loadAssets } from './assets.ts';
 import { Rider } from './rider.ts';
@@ -17,6 +17,8 @@ const followName = params.get('follow');
 const rideParam = params.get('ride');
 const app = document.getElementById('app')!;
 const hud = document.getElementById('hud')!;
+/** The game, served under the dashboard at `ride/` (its own dev server under `vite`). */
+const RIDE = appBase('ride', import.meta.env.DEV, location);
 
 const world = new World();
 const stage = createStage(app, world, params);
@@ -90,6 +92,7 @@ function apply(views: ProjectView[]): void {
       const start = params.get('start');
       const r = new Rider(v, assets, world, start !== null && (v.name === followName || v.name === rideParam) ? Number(start) : v.progress);
       riders.set(v.path, r);
+      r.element.addEventListener('click', (e) => openRun(r.view, e));
       added.add(r);
       world.scene.add(r.root);
     }
@@ -134,6 +137,7 @@ function renderHud(): void {
   for (const r of riders.values()) counts[r.view.stage]++;
   hud.innerHTML = `<header><h1>TRAILHEAD</h1><span class="status">${status}</span></header>
     <ul>${STAGES.map(([key, label]) => `<li class="s-${key}"><i></i>${label}<b>${counts[key]}</b></li>`).join('')}</ul>
+    <a class="ride" href="${RIDE}" title="Play the bike park; click a rider to ride its repo's run">🚵 ride the park</a>
     <button type="button" title="Sound on or off (M)">${ambience.on ? '🔊 sound on' : '🔇 sound off'}</button>`;
 }
 
@@ -150,6 +154,17 @@ hud.addEventListener('click', (e) => {
   renderHud();
 });
 
+/** Clicking a rider rides its repo's run in the game (Cmd or Ctrl in a new tab); Shift opens the repo on GitHub. */
+function openRun(v: ProjectView, e: MouseEvent): void {
+  if (e.shiftKey) {
+    if (v.url) window.open(v.url, '_blank', 'noopener');
+    return;
+  }
+  const href = RIDE + rideQuery(v);
+  if (e.metaKey || e.ctrlKey) window.open(href, '_blank', 'noopener');
+  else location.assign(href);
+}
+
 // --- ride cam -----------------------------------------------------------
 // ?ride[=repo] (or R) puts the camera on a rider: helmet cam down the descent, chase cam elsewhere,
 // a wide shot from beside the kicker for tricks. ←/→ switch rider, V locks the shot, Esc exits.
@@ -160,12 +175,15 @@ const rideName = document.createElement('b');
 const rideShot = document.createElement('span');
 const rideHint = document.createElement('small');
 const recButton = document.createElement('button');
+const rideRun = document.createElement('a');
 rideBar.id = 'ride';
 rideBar.hidden = true;
 rideHint.textContent = '← → rider · V shot · Esc exit';
 recButton.textContent = '● rec';
 recButton.hidden = typeof MediaRecorder === 'undefined';
-rideBar.append(rideName, rideShot, rideHint, recButton);
+rideRun.textContent = 'ride this run';
+rideRun.title = "Play this repo's run in the game";
+rideBar.append(rideName, rideShot, rideHint, rideRun, recButton);
 document.body.append(rideBar);
 
 let riding: Rider | null = null;
@@ -183,6 +201,7 @@ function startRide(r: Rider): void {
   rideCam.cut();
   document.body.classList.add('riding');
   rideName.textContent = `RIDING ${r.view.name}`;
+  rideRun.href = RIDE + rideQuery(r.view);
   rideBar.hidden = false;
   shownShot = '';
 }

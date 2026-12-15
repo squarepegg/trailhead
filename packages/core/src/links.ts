@@ -1,0 +1,38 @@
+import type { ProjectView } from './types.ts';
+
+/**
+ * The dashboard and the game are one site: the game is served under the dashboard at `ride/`. Under `vite` each has its own dev
+ * server on this host, on these ports.
+ */
+export const DEV_PORT = { web: 5173, ride: 5200 } as const;
+
+/** Where the other app is from this one: on the same site, or its own dev server when `dev`. */
+export function appBase(to: 'web' | 'ride', dev: boolean, loc: { protocol: string; hostname: string }): string {
+  if (dev) return `${loc.protocol}//${loc.hostname}:${DEV_PORT[to]}/`;
+  return to === 'ride' ? 'ride/' : '../';
+}
+
+/** The owner in a `https://github.com/<owner>/<repo>` address, or null. */
+export function githubOwner(url: string): string | null {
+  return /^https:\/\/github\.com\/([^/]+)\/[^/]+\/?$/.exec(url)?.[1] ?? null;
+}
+
+/** The game's query for a repo's run: its GitHub owner's repos with `repo` set, or the simulated lap for a repo with no GitHub address. */
+export function rideQuery(view: Pick<ProjectView, 'name' | 'url'>): string {
+  const q = new URLSearchParams();
+  const owner = githubOwner(view.url);
+  if (owner) q.set('user', owner);
+  else q.set('demo', '');
+  q.set('repo', view.name);
+  return `?${q}`;
+}
+
+/** The query that keeps the same repos when moving between the two apps: `?user=` or `?demo` from `params`, else nothing. */
+export function sameRepos(params: URLSearchParams): string {
+  const q = new URLSearchParams();
+  const user = params.get('user');
+  if (user) q.set('user', user);
+  else if (params.has('demo')) q.set('demo', '');
+  const s = q.toString();
+  return s ? `?${s}` : '';
+}
