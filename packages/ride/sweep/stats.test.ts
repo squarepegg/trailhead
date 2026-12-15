@@ -30,6 +30,14 @@ describe('sweep diff', () => {
     expect(base.fuzz.t).toMatchObject({ n: 2, finished: 2, clean: 1, bestSeconds: 90, fasterThanPlayer: 1 });
   });
 
+  it('takes the median of the two middle times for an even count, and sees an extra crash among crashed players', () => {
+    const even = summarize([row({ key: 'a', kind: 'fuzz', seed: 1, seconds: 90 }), row({ key: 'b', kind: 'fuzz', seed: 2, seconds: 110 })]);
+    expect(even.fuzz.t!.medianSeconds).toBe(100);
+    const one = summarize([...rows.slice(0, 2), row({ key: 'f2', kind: 'fuzz', seed: 2, seconds: 110, crashes: 1, causes: ['cased'] })]);
+    const two = summarize([...rows.slice(0, 2), row({ key: 'f2', kind: 'fuzz', seed: 2, seconds: 110, crashes: 2, causes: ['cased', 'cased'] })]);
+    expect(diff(one, two).join()).toContain('crashes 1 -> 2');
+  });
+
   it('names a crash, a lost finish and a slower time', () => {
     const now = summarize([row({ crashes: 1, causes: ['cased'], finished: false, seconds: 130 }), ...rows.slice(1)]);
     const [line] = diff(base, now);

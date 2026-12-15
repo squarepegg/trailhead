@@ -10,7 +10,7 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import type { Row } from './run.ts';
+import { DEFAULT_OUT, type Row } from './run.ts';
 import { diff, markdown, summarize, type Summary } from './stats.ts';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -25,7 +25,7 @@ export function load(files: string[]): Row[] {
 
 export function main(argv: string[]): number {
   const files = argv.filter((a) => !a.startsWith('--')).map((f) => resolve(process.env.INIT_CWD ?? process.cwd(), f));
-  const rows = load(files.length ? files : [resolve(HERE, 'out/sweep.jsonl')]);
+  const rows = load(files.length ? files : [DEFAULT_OUT]);
   const now = summarize(rows);
   mkdirSync(dirname(REPORT), { recursive: true });
   writeFileSync(REPORT, markdown(now));

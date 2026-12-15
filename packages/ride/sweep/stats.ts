@@ -19,6 +19,8 @@ export interface FuzzStat {
   finished: number;
   /** Finished with no crash. */
   clean: number;
+  /** Crashes over all the players, finished or not. */
+  crashes: number;
   /** Median and best time (s) over the clean finishes, or null if none. */
   medianSeconds: number | null;
   bestSeconds: number | null;
@@ -47,11 +49,14 @@ export function summarize(rows: Row[]): Summary {
   for (const [trail, rs] of byTrail) {
     const clean = rs.filter((r) => r.finished && r.crashes === 0).sort((a, b) => a.seconds - b.seconds || a.seed - b.seed);
     const player = personas[`${trail}:player`];
+    const times = clean.map((r) => r.seconds);
+    const mid = Math.floor(times.length / 2);
     fuzz[trail] = {
       n: rs.length,
+      crashes: rs.reduce((a, r) => a + r.crashes, 0),
       finished: rs.filter((r) => r.finished).length,
       clean: clean.length,
-      medianSeconds: clean.length ? round(clean[Math.floor((clean.length - 1) / 2)]!.seconds) : null,
+      medianSeconds: times.length ? round(times.length % 2 ? times[mid]! : (times[mid - 1]! + times[mid]!) / 2) : null,
       bestSeconds: clean.length ? round(clean[0]!.seconds) : null,
       fasterThanPlayer: player?.finished && player.crashes === 0 ? clean.filter((r) => r.seconds < player.seconds - 0.005).length : 0,
       best: clean[0]?.params ?? null,
@@ -95,6 +100,7 @@ export function diff(base: Summary, now: Summary): string[] {
     const d: string[] = [];
     if (b.finished !== n.finished) d.push(`finished ${b.finished}/${b.n} -> ${n.finished}/${n.n}`);
     if (b.clean !== n.clean) d.push(`clean ${b.clean}/${b.n} -> ${n.clean}/${n.n}`);
+    if (b.crashes !== n.crashes) d.push(`crashes ${b.crashes} -> ${n.crashes}`);
     if (b.fasterThanPlayer !== n.fasterThanPlayer) d.push(`faster than the player persona ${b.fasterThanPlayer} -> ${n.fasterThanPlayer}`);
     for (const f of ['medianSeconds', 'bestSeconds'] as const) {
       if ((b[f] === null) !== (n[f] === null) || (b[f] !== null && n[f] !== null && moved(b[f], n[f]))) d.push(`${f} ${b[f]} -> ${n[f]}`);
@@ -110,9 +116,9 @@ export function markdown(s: Summary): string {
   for (const [k, p] of Object.entries(s.personas)) {
     lines.push(`| ${k} | ${p.finished ? 'bottom' : 'DEAD'} | ${p.crashes}${p.causes.length ? ` (${p.causes.join(', ')})` : ''} | ${p.seconds} | ${p.top} | ${p.air} | ${p.clean}/${p.landings} |`);
   }
-  lines.push('', '## Fuzzed players', '', '| trail | n | finished | clean | median s | best s | faster than player | best settings |', '|---|---|---|---|---|---|---|---|');
+  lines.push('', '## Fuzzed players', '', '| trail | n | finished | clean | crashes | median s | best s | faster than player | best settings |', '|---|---|---|---|---|---|---|---|---|');
   for (const [k, f] of Object.entries(s.fuzz)) {
-    lines.push(`| ${k} | ${f.n} | ${f.finished} | ${f.clean} | ${f.medianSeconds ?? '-'} | ${f.bestSeconds ?? '-'} | ${f.fasterThanPlayer} | ${f.best ? JSON.stringify(f.best) : '-'} |`);
+    lines.push(`| ${k} | ${f.n} | ${f.finished} | ${f.clean} | ${f.crashes} | ${f.medianSeconds ?? '-'} | ${f.bestSeconds ?? '-'} | ${f.fasterThanPlayer} | ${f.best ? JSON.stringify(f.best) : '-'} |`);
   }
   return `${lines.join('\n')}\n`;
 }

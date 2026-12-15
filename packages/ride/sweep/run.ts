@@ -9,11 +9,15 @@
  * The file starts empty unless `--resume`: a result from another build must not stand in for this one.
  */
 import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
-import { dirname } from 'node:path';
+import { dirname, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { pathToFileURL } from 'node:url';
 import { buildTrail, TRAILS } from '../src/park.ts';
 import { ride, type BotResult } from '../src/park-report.ts';
 import { fuzzBot, fuzzParams, PERSONAS, type FuzzParams } from './personas.ts';
+
+const HERE = dirname(fileURLToPath(import.meta.url));
+export const DEFAULT_OUT = resolve(HERE, 'out/sweep.jsonl');
 
 export interface Row extends Omit<BotResult, 'bot'> {
   key: string;
@@ -45,9 +49,11 @@ export function jobs(trails: string[], fuzz: number): Job[] {
 export function main(argv: string[]): number {
   const all = (name: string) => argv.flatMap((a, i) => (a === name ? [argv[i + 1]!] : []));
   const one = (name: string, d: string) => all(name)[0] ?? d;
-  const out = one('--out', 'sweep/out/sweep.jsonl');
+  const out = resolve(process.env.INIT_CWD ?? process.cwd(), one('--out', DEFAULT_OUT));
   const n = Number(one('--n', '60'));
+  if (!Number.isInteger(n) || n < 0) throw new Error(`--n must be a whole number, not ${one('--n', '60')}`);
   const [shard, shards] = one('--shard', '0/1').split('/').map(Number) as [number, number];
+  if (!Number.isInteger(shard) || !Number.isInteger(shards) || shards < 1 || shard < 0 || shard >= shards) throw new Error(`--shard must be i/n with 0 <= i < n, not ${one('--shard', '0/1')}`);
   const ids = all('--trail');
   const unknown = ids.filter((id) => !TRAILS.some((t) => t.id === id));
   if (unknown.length) throw new Error(`no trail ${unknown.join(', ')}; try ${TRAILS.map((t) => t.id).join(', ')}`);

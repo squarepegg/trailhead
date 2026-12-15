@@ -1048,9 +1048,10 @@
  "fuzz": {
   "a-line": {
    "n": 60,
+   "crashes": 0,
    "finished": 60,
    "clean": 60,
-   "medianSeconds": 98.34,
+   "medianSeconds": 98.36,
    "bestSeconds": 93.19,
    "fasterThanPlayer": 50,
    "best": {
@@ -1062,9 +1063,10 @@
   },
   "b-line": {
    "n": 60,
+   "crashes": 0,
    "finished": 60,
    "clean": 60,
-   "medianSeconds": 102.61,
+   "medianSeconds": 102.65,
    "bestSeconds": 96.63,
    "fasterThanPlayer": 27,
    "best": {
@@ -1076,9 +1078,10 @@
   },
   "crabapple": {
    "n": 60,
+   "crashes": 50,
    "finished": 44,
    "clean": 42,
-   "medianSeconds": 42.04,
+   "medianSeconds": 42.06,
    "bestSeconds": 39.96,
    "fasterThanPlayer": 24,
    "best": {
@@ -1090,9 +1093,10 @@
   },
   "crank-it-up": {
    "n": 60,
+   "crashes": 0,
    "finished": 60,
    "clean": 60,
-   "medianSeconds": 106.65,
+   "medianSeconds": 106.66,
    "bestSeconds": 99.21,
    "fasterThanPlayer": 11,
    "best": {
@@ -1104,6 +1108,7 @@
   },
   "dirt-merchant": {
    "n": 60,
+   "crashes": 29,
    "finished": 51,
    "clean": 49,
    "medianSeconds": 50.01,
@@ -1118,6 +1123,7 @@
   },
   "duffman": {
    "n": 60,
+   "crashes": 19,
    "finished": 60,
    "clean": 41,
    "medianSeconds": 55.19,
@@ -1132,6 +1138,7 @@
   },
   "freight-train": {
    "n": 60,
+   "crashes": 17,
    "finished": 55,
    "clean": 53,
    "medianSeconds": 64.27,
@@ -1146,6 +1153,7 @@
   },
   "joyride": {
    "n": 60,
+   "crashes": 11,
    "finished": 57,
    "clean": 55,
    "medianSeconds": 46.78,
@@ -1160,6 +1168,7 @@
   },
   "schleyer": {
    "n": 60,
+   "crashes": 3,
    "finished": 60,
    "clean": 57,
    "medianSeconds": 82.76,
