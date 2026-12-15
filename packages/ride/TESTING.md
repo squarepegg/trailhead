@@ -125,7 +125,7 @@ pnpm --filter @viz/ride sweep           # about 20 s; prints one line if nothing
 pnpm --filter @viz/ride sweep:update    # after a deliberate physics or course change: store the new baseline
 ```
 
-`sweep/run.ts` rides every bot in `BOTS` down every park trail, plus 60 seeded random `playerBot` players per trail (how early they
+`sweep/run.ts` rides every bot in `BOTS`, and all eight skill sets of `expertBot` (`skills/pump+pop+tricks`, ...), down every park trail and the repo course as the demo repos stand now, 10 days on and 120 days on (`demo+0d`, `demo+10d`, `demo+120d`), plus 60 seeded random `playerBot` players per park trail and 12 per repo course (`--demo-n`) (how early they
 brake, how much over-speed they accept, when they hold and release pump), and writes one JSON line per ride to `sweep/out/sweep.jsonl`
 (git-ignored). `sweep/report.ts` summarises it and compares it with `sweep/baseline.json`, printing only what changed: a bot that now
 crashes or no longer finishes, a time, top speed, airtime or score moved more than 2 %, a different best combo, sketchy count or set of clean trick landings, fuzzed players that crash more, or more of them
@@ -133,7 +133,7 @@ beating the `player` bot's time. Exit 1 on any difference. The full tables are i
 player's settings per trail. `--n`, `--trail` and `--shard i/n` (then pass every shard's file to `report.ts`) are in the header of
 `run.ts`. It runs the headless sim only, so it needs no browser and is not part of `pnpm test`. `sweep/ladder.ts` also asserts the skill ladder on every trail: `expert` must out-score `coast` and `trickster` out-score `player`, whatever the
 baseline says. Breaks the game has today go in `KNOWN_BREAKS` (empty now); a new break fails, and a listed break that no longer breaks fails until it is
-removed. `EXEMPT` lists rungs that do not apply on a trail, with the reason (Duffman has nothing to trick).
+removed. The rungs also say a skill never costs points (`skills/tricks` and `skills/pop` against `skills/none`). `EXEMPT` lists rungs that do not apply on a trail, with the reason (Duffman has nothing to trick).
 
 The Ride sweep workflow runs it on every
 pull request and fails on any difference from the baseline; its artifact has the full tables.

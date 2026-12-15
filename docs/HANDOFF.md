@@ -19,7 +19,8 @@ First sweep findings, not acted on: on A-Line `coast` and `pedal` finish clean a
 Missing, in order of value:
 - Make the Ride sweep check required in branch protection (a workflow cannot do that itself).
 - Fuzz `expertBot` skills and the trickster, not only `playerBot`; sweep the repo-driven demo course (`now` offsets) as well as park trails.
-- Extend `RUNGS` in `sweep/ladder.ts` (steady out-scores expert on Crabapple: decide if that is a bug; player vs expert on Schleyer now holds by 27 points, thin).
+- Work down `KNOWN_BREAKS` in `sweep/ladder.ts` (7, all found by the expert-skills and repo-course sweeps): on all three repo courses a coasting rider out-scores `expert` (the coaster's accidental air and combo pay more than a clean line); on Crabapple and the repo courses popping lips and logs scores less than not popping (`skills/pop` vs `skills/none`), which looks like a bot or scoring flaw. Also `steady` out-scores `expert` on Crabapple (same cause).
+- Fuzz the `EXPERT` constants (`popWindow`, `maxLipSpeed`, ...) as well as the skills: they are module constants, so that needs them passed in.
 - Layer 3 (frame time, long tasks, heap on a production build, occlusion check; the Forge repo's `scripts/playtest/ui-bot.mjs` has a hook to port) and screenshot contact sheets for the few cases that need a look.
 - Feel, sound and boredom need a human; a bot cannot judge them.
 - The sweep was built in a worktree (`../viz-sweep`); remove it with `git worktree remove ../viz-sweep` when finished.

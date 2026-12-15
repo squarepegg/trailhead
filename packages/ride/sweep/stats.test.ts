@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { fuzzParams } from './personas.ts';
+import { COURSES } from './courses.ts';
+import { fuzzParams, PERSONAS, SKILLS } from './personas.ts';
 import { jobs, type Row } from './run.ts';
 import { diff, summarize } from './stats.ts';
 
@@ -13,7 +14,30 @@ describe('sweep jobs', () => {
       expect(p.pumpTo).toBeLessThanOrEqual(p.pumpFrom);
       expect(p.brakeRange).toBeGreaterThanOrEqual(0);
     }
-    expect(new Set(jobs(['a', 'b'], 5).map((j) => j.key)).size).toBe(jobs(['a', 'b'], 5).length);
+    expect(new Set(jobs([{ id: 'a', fuzz: 5 }, { id: 'b', fuzz: 2 }]).map((j) => j.key)).size).toBe(jobs([{ id: 'a', fuzz: 5 }, { id: 'b', fuzz: 2 }]).length);
+  });
+});
+
+describe('sweep coverage', () => {
+  it('makes, for each course, one job per persona, exactly eight skill jobs and its own number of fuzz jobs', () => {
+    const js = jobs([{ id: 'a', fuzz: 5 }, { id: 'b', fuzz: 2 }]);
+    for (const [id, fuzz] of [['a', 5], ['b', 2]] as const) {
+      const mine = js.filter((j) => j.trail === id);
+      expect(mine.filter((j) => j.kind === 'persona')).toHaveLength(PERSONAS.length);
+      expect(mine.filter((j) => j.kind === 'skills').map((j) => j.bot).sort()).toEqual(SKILLS.map((s) => s.bot).sort());
+      expect(mine.filter((j) => j.kind === 'fuzz')).toHaveLength(fuzz);
+    }
+    const park = COURSES.find((c) => c.id === 'a-line')!;
+    const repo = COURSES.find((c) => c.id === 'demo+10d')!;
+    expect([park.fuzz(60, 12), repo.fuzz(60, 12)]).toEqual([60, 12]);
+  });
+
+  it('rides all eight skill sets of the expert, under distinct names, and every park trail and repo course once', () => {
+    expect(new Set(SKILLS.map((s) => s.bot)).size).toBe(8);
+    expect(new Set(SKILLS.map((s) => JSON.stringify(s.skills))).size).toBe(8);
+    expect(SKILLS.map((s) => s.bot)).toContain('skills/pump+pop+tricks');
+    expect(COURSES.map((c) => c.id)).toEqual(expect.arrayContaining(['a-line', 'crabapple', 'demo+0d', 'demo+10d', 'demo+120d']));
+    expect(new Set(COURSES.map((c) => c.id)).size).toBe(COURSES.length);
   });
 });
 

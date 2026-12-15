@@ -19,6 +19,22 @@ describe('skill ladder', () => {
     expect(ladder(sum('duffman', { coast: 5, expert: 1, player: 3, trickster: 3 })).broken).toEqual(['duffman:expert>coast: expert scored 1, coast 5']);
   });
 
+  it('accepts a listed skills break, reports it stale once repaired, and rejects an unlisted one', () => {
+    const known = { 'skills/none': 5, 'skills/pop': 2, 'skills/tricks': 9 };
+    expect(ladder(sum('crabapple', known))).toEqual({ broken: [], stale: [], known: ['crabapple:skills/pop>skills/none: skills/pop scored 2, skills/none 5'] });
+    const repaired = ladder(sum('crabapple', { ...known, 'skills/pop': 6 }));
+    expect(repaired.broken).toEqual([]);
+    expect(repaired.stale).toEqual(['crabapple:skills/pop>skills/none']);
+    expect(ladder(sum('a-line', { ...known, 'skills/pop': 6, 'skills/tricks': 4 })).broken).toEqual(['a-line:skills/tricks>skills/none: skills/tricks scored 4, skills/none 5']);
+    expect(ladder(sum('a-line', known)).broken).toEqual(['a-line:skills/pop>skills/none: skills/pop scored 2, skills/none 5']);
+  });
+
+  it('accepts a listed repo-course loss to the coaster, and rejects the same loss on a park trail', () => {
+    const s = { coast: 9, expert: 3 };
+    expect(ladder(sum('demo+0d', s)).known).toHaveLength(1);
+    expect(ladder(sum('a-line', s)).broken).toHaveLength(1);
+  });
+
   it('skips a rung whose personas did not run', () => {
     expect(ladder(sum('a-line', { coast: 1 }))).toEqual({ broken: [], stale: [], known: [] });
   });
