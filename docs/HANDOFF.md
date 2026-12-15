@@ -6,6 +6,24 @@ Repo: `~/projects/me/viz` (github.com/squarepegg/trailhead, public). Live demo: 
 
 The dashboard and the game are one site. `pnpm build` builds `packages/web` and then the game into `packages/web/dist/ride/`, so Pages serves the game at `/ride/`. Links (`core/src/links.ts`): the dashboard panel has "ride the park"; clicking a rider opens `ride/?user=<owner>&repo=<name>` (simulated repos `?demo&repo=`), Shift-click opens GitHub (a tap on a touch screen shows a "ride its run / GitHub" picker); a repo with no GitHub address has no ride link (outside `?demo`) and opens its remote instead; the ride cam bar has "ride this run". The game's `?repo=` builds a lap with that repo in it (`lapWith`, `stretchOf` in `course.ts`) and starts at the top of its stretch; "back to the mountain" (bottom right) returns with the same `?user=`/`?demo` (the dashboard honours an explicit `?user=` under `vite` too; live database data, if it arrives after the demo fallback, stops the demo). Under `vite` each app links to the other's dev server (5173, 5200, both `strictPort`); `pnpm dev` starts both, but `pnpm --filter @viz/web dev` alone leaves "ride the park" pointing at nothing.
 
+## Mechanical playtests (2026-12-15)
+
+Three layers, all token-free (scripts that exit 0 or 1 and write files; read output only on failure). Commands and details: `packages/ride/TESTING.md`.
+
+1. **Headless sweep** (`packages/ride/sweep/`, PR #19, about 15 s, no browser): every bot in `BOTS` plus 60 seeded fuzzed `playerBot` players on all 9 park trails, to JSONL; `report.ts` prints only what changed from `sweep/baseline.json` (exit 1 on any difference). `pnpm --filter @viz/ride sweep`, `sweep:update` after a deliberate physics or course change. Not part of `pnpm test` or CI.
+2. **Browser replay** (`playtest/*.pw.ts`, `pnpm --filter @viz/ride playtest`): real key presses on a virtual clock, bit-exact against Node.
+3. **Real-time perf soak**: not built.
+
+First sweep findings, not acted on: on A-Line `coast` and `pedal` finish clean about 3 s faster than the `player` bot and 50 of 60 fuzzed players beat it, so the scripted pump line is not the fast one (a skill-ceiling question for S1); on Duffman 19 of 60 fuzzed players finish but crash.
+
+Missing, in order of value:
+- Run the sweep in CI (a workflow on PRs touching `packages/ride` or `packages/core`, next to the playtest workflow) so the baseline diff gates changes.
+- Fuzz `expertBot` skills and the trickster, not only `playerBot`; sweep the repo-driven demo course (`now` offsets) as well as park trails.
+- Score and trick metrics in the rows (score, trick count, combo) so S1's skill ladder can be asserted, not only finish and crash.
+- Layer 3 (frame time, long tasks, heap on a production build, occlusion check; the Forge repo's `scripts/playtest/ui-bot.mjs` has a hook to port) and screenshot contact sheets for the few cases that need a look.
+- Feel, sound and boredom need a human; a bot cannot judge them.
+- The sweep was built in a worktree (`../viz-sweep`); remove it with `git worktree remove ../viz-sweep` when finished.
+
 ## Ride (packages/ride), state at 2026-12-10
 
 A 2D bike-park game over your repos. `pnpm --filter @viz/ride dev` (port 5200): the game at `/` (`?demo` = simulated repos, `?at=<x>` starts mid-course, `?tune` sliders), the pump-track sandbox at `/sandbox.html`. Checks: `pnpm typecheck && pnpm test && pnpm --filter @viz/ride build` (270 ride tests at last run). Commits so far: `0e7a4fa` S0 juice, `f048076` pump/consequences/doubles, `72b7261` sandbox, `866483c` lives + auto-pedal + flat sandbox, `f352fb6` air tricks. Feel is unjudged by any agent; headless runs prove mechanics, not fun.
