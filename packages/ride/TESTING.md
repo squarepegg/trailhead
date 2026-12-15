@@ -113,8 +113,10 @@ They start their own dev server on port 5210 and:
 - click through P and O: ride 8 s, save, open the file, watch it play back (`save-open.pw.ts`);
 - replay every recording inside the page with no game loop and compare the state hash with Node on every tick (`engine.pw.ts`).
 
-Firefox and WebKit too: install them, then `PLAYTEST_ENGINES=all pnpm --filter @viz/ride playtest`. Screenshots and the HTML report
-land in `packages/ride/playwright-report/` and `test-results/` when `CI` is set.
+Firefox and WebKit too: install them, then `PLAYTEST_ENGINES=all pnpm --filter @viz/ride playtest`. Add `engine.pw.ts` to run only
+the engine check, which is all CI runs on Firefox and WebKit for a pull request: the whole suite takes about 30 minutes there, nearly
+all of it WebKit drawing the 3D view. Run the playtest workflow by hand with `full` ticked to run all of it. Screenshots and the HTML
+report land in `packages/ride/playwright-report/` and `test-results/` when `CI` is set.
 
 ## 6. The ink look
 

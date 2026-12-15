@@ -7,6 +7,11 @@ on:
   pull_request:
     paths: ['packages/ride/**', 'packages/core/**', 'pnpm-lock.yaml', '.github/workflows/playtest.yml']
   workflow_dispatch:
+    inputs:
+      full:
+        description: 'Run every playtest on Firefox and WebKit, not just engine.pw.ts (about 30 minutes)'
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -42,11 +47,13 @@ jobs:
             packages/ride/test-results
           retention-days: 14
 
-  # Do Firefox and Safari's engines give the same runs as V8? They should, since the sim's Math is fmath.ts. This job reports and
-  # never blocks: WebKit is slow on a runner.
+  # Do Firefox and Safari's engines give the same runs as V8? They should, since the sim's Math is fmath.ts. engine.pw.ts answers
+  # that on its own: it replays every recording in the page and compares the hashes, with no game loop or drawing. The rest of the
+  # suite on these engines only tests their 3D drawing, and WebKit draws slowly on a runner (about 28 of the 31 minutes), so pull
+  # requests run engine.pw.ts and a manual run with `full` ticks runs everything. This job reports and never blocks.
   other-engines:
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    timeout-minutes: ${{ inputs.full && 60 || 15 }}
     continue-on-error: true
     steps:
       - uses: actions/checkout@v4
@@ -59,7 +66,7 @@ jobs:
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       - run: pnpm --filter @viz/ride exec playwright install --with-deps firefox webkit
-      - run: pnpm --filter @viz/ride playtest --project firefox --project webkit
+      - run: pnpm --filter @viz/ride playtest ${{ inputs.full != true && 'engine.pw.ts' || '' }} --project firefox --project webkit
         env:
           CI: '1'
           PLAYTEST_ENGINES: all
