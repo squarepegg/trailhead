@@ -56,7 +56,7 @@ export function summarize(rows: Row[]): Summary {
   const rawPlayer = new Map<string, Row>();
   const byTrail = new Map<string, Row[]>();
   for (const r of rows) {
-    if (r.kind === 'persona') {
+    if (r.kind !== 'fuzz') {
       if (r.bot === 'player') rawPlayer.set(r.trail, r);
       personas[`${r.trail}:${r.bot}`] = { finished: r.finished, crashes: r.crashes, causes: r.causes, seconds: round(r.seconds), top: round(r.top, 1), air: round(r.air, 1), clean: r.clean, landings: r.landings, score: r.score, points: r.points, flips: r.flips, sketchy: r.sketchy, maxCombo: r.maxCombo, trickLandings: r.trickLandings, tricks: Object.fromEntries(Object.entries(r.tricks).sort(([a], [b]) => (a < b ? -1 : 1))) };
     } else byTrail.set(r.trail, [...(byTrail.get(r.trail) ?? []), r]);

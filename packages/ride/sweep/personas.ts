@@ -1,8 +1,20 @@
-import { PLAYER, playerBot, type Bot } from '../src/bots.ts';
+import { expertBot, PLAYER, playerBot, type Bot, type Skills } from '../src/bots.ts';
 import { BOTS } from '../src/replay-cli.ts';
 
 /** The scripted riders, one run each per trail: they are deterministic, so repeating one adds nothing. */
 export const PERSONAS: string[] = Object.keys(BOTS);
+
+/**
+ * Every combination of `expertBot`'s skills (pump terrain, pop lips and logs, tricks): all eight, since that is the whole space, and a
+ * rider with more skills should not score less. Named `skills/pump+pop+tricks`, `skills/none`.
+ */
+export const SKILLS: { bot: string; skills: Skills }[] = [0, 1, 2, 3, 4, 5, 6, 7].map((m) => {
+  const skills = { pumpTerrain: !!(m & 1), pop: !!(m & 2), tricks: !!(m & 4) };
+  const on = [skills.pumpTerrain && 'pump', skills.pop && 'pop', skills.tricks && 'tricks'].filter(Boolean);
+  return { bot: `skills/${on.join('+') || 'none'}`, skills };
+});
+
+export const skillsBot = (bot: string): (() => Bot) => () => expertBot(SKILLS.find((s) => s.bot === bot)!.skills);
 
 export type FuzzParams = { brakeRange: number; over: number; pumpFrom: number; pumpTo: number };
 

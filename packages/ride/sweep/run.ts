@@ -2,7 +2,7 @@
  * Runs the bot ladder headlessly and writes one JSON line per ride. Run with Node (it strips the types itself):
  *
  *   node sweep/run.ts                       every persona and 60 fuzzed players on every trail -> sweep/out/sweep.jsonl
- *   node sweep/run.ts --n 200 --trail a-line --trail crabapple
+ *   node sweep/run.ts --n 200 --demo-n 12 --trail a-line --trail demo+10d      course ids: the nine park trails, demo+0d, demo+10d, demo+120d
  *   node sweep/run.ts --shard 0/4 --out sweep/out/s0.jsonl      one slice of the jobs, for parallel processes
  *   node sweep/run.ts --resume              keep lines already in the file and run only the rest
  *
@@ -12,16 +12,16 @@ import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } fr
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { pathToFileURL } from 'node:url';
-import { buildTrail, TRAILS } from '../src/park.ts';
+import { COURSES } from './courses.ts';
 import { ride, type BotResult } from '../src/park-report.ts';
-import { fuzzBot, fuzzParams, PERSONAS, type FuzzParams } from './personas.ts';
+import { fuzzBot, fuzzParams, PERSONAS, SKILLS, skillsBot, type FuzzParams } from './personas.ts';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 export const DEFAULT_OUT = resolve(HERE, 'out/sweep.jsonl');
 
 export interface Row extends Omit<BotResult, 'bot'> {
   key: string;
-  kind: 'persona' | 'fuzz';
+  kind: 'persona' | 'skills' | 'fuzz';
   trail: string;
   bot: string;
   seed: number;
@@ -37,10 +37,11 @@ export interface Job {
   params?: FuzzParams;
 }
 
-export function jobs(trails: string[], fuzz: number): Job[] {
+export function jobs(courses: { id: string; fuzz: number }[]): Job[] {
   const out: Job[] = [];
-  for (const trail of trails) {
+  for (const { id: trail, fuzz } of courses) {
     for (const bot of PERSONAS) out.push({ key: `persona:${trail}:${bot}`, kind: 'persona', trail, bot, seed: 0 });
+    for (const { bot } of SKILLS) out.push({ key: `skills:${trail}:${bot}`, kind: 'skills', trail, bot, seed: 0 });
     for (let seed = 0; seed < fuzz; seed++) out.push({ key: `fuzz:${trail}:${seed}`, kind: 'fuzz', trail, bot: 'fuzz', seed, params: fuzzParams(seed) });
   }
   return out;
@@ -54,10 +55,12 @@ export function main(argv: string[]): number {
   if (!Number.isInteger(n) || n < 0) throw new Error(`--n must be a whole number, not ${one('--n', '60')}`);
   const [shard, shards] = one('--shard', '0/1').split('/').map(Number) as [number, number];
   if (!Number.isInteger(shard) || !Number.isInteger(shards) || shards < 1 || shard < 0 || shard >= shards) throw new Error(`--shard must be i/n with 0 <= i < n, not ${one('--shard', '0/1')}`);
+  const demoN = Number(one('--demo-n', '12'));
+  if (!Number.isInteger(demoN) || demoN < 0) throw new Error(`--demo-n must be a whole number, not ${one('--demo-n', '12')}`);
   const ids = all('--trail');
-  const unknown = ids.filter((id) => !TRAILS.some((t) => t.id === id));
-  if (unknown.length) throw new Error(`no trail ${unknown.join(', ')}; try ${TRAILS.map((t) => t.id).join(', ')}`);
-  const trails = TRAILS.filter((t) => !ids.length || ids.includes(t.id));
+  const unknown = ids.filter((id) => !COURSES.some((c) => c.id === id));
+  if (unknown.length) throw new Error(`no course ${unknown.join(', ')}; try ${COURSES.map((c) => c.id).join(', ')}`);
+  const courses = COURSES.filter((c) => !ids.length || ids.includes(c.id));
 
   mkdirSync(dirname(out), { recursive: true });
   const done = new Set<string>();
@@ -65,12 +68,14 @@ export function main(argv: string[]): number {
     for (const l of readFileSync(out, 'utf8').split('\n')) if (l) done.add((JSON.parse(l) as Row).key);
   } else writeFileSync(out, '');
 
-  const courses = new Map(trails.map((t) => [t.id, buildTrail(t)]));
+  const built = new Map(courses.map((c) => [c.id, { course: c.build(), seconds: c.seconds }]));
   const t0 = Date.now();
   let count = 0;
-  for (const [i, job] of jobs(trails.map((t) => t.id), n).entries()) {
+  for (const [i, job] of jobs(courses.map((c) => ({ id: c.id, fuzz: c.fuzz(n, demoN) }))).entries()) {
     if (i % shards !== shard || done.has(job.key)) continue;
-    const { bot: _, ...res } = ride(courses.get(job.trail)!, job.bot, 400, job.params ? fuzzBot(job.params) : undefined);
+    const { course, seconds } = built.get(job.trail)!;
+    const make = job.params ? fuzzBot(job.params) : job.kind === 'skills' ? skillsBot(job.bot) : undefined;
+    const { bot: _, ...res } = ride(course, job.bot, seconds, make);
     appendFileSync(out, `${JSON.stringify({ ...job, ...res })}\n`);
     count++;
   }
