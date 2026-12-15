@@ -5,13 +5,14 @@ import { GRADE } from './course.ts';
 import { FEEL } from './feel.ts';
 import { WALL } from './ground.ts';
 import { MOVES } from './moves.ts';
+import { PARK_LINE } from './parkline.ts';
 import { TRICK } from './tricks.ts';
 
 /**
  * Every live, mutable table of numbers the game reads, by name: what `?tune` edits and what a recording stores the changes to. Each is a
  * flat object of numbers. FEEL is presentation only, but it is recorded too so a replay looks the way the run did.
  */
-export const TUNABLES: Record<string, Record<string, number>> = { TUNING, FEEL, GRADE, SHAPE, ROLL, LINE, WALL, MOVES, TRICK } as unknown as Record<string, Record<string, number>>;
+export const TUNABLES: Record<string, Record<string, number>> = { TUNING, FEEL, GRADE, SHAPE, ROLL, LINE, PARK_LINE, WALL, MOVES, TRICK } as unknown as Record<string, Record<string, number>>;
 
 /** Values by table and key. */
 export type Overrides = Record<string, Record<string, number>>;
