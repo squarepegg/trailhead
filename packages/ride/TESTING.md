@@ -128,7 +128,7 @@ pnpm --filter @viz/ride sweep:update    # after a deliberate physics or course c
 `sweep/run.ts` rides every bot in `BOTS` down every park trail, plus 60 seeded random `playerBot` players per trail (how early they
 brake, how much over-speed they accept, when they hold and release pump), and writes one JSON line per ride to `sweep/out/sweep.jsonl`
 (git-ignored). `sweep/report.ts` summarises it and compares it with `sweep/baseline.json`, printing only what changed: a bot that now
-crashes or no longer finishes, a time, top speed or airtime moved more than 2 %, fuzzed players that crash more, or more of them
+crashes or no longer finishes, a time, top speed, airtime or score moved more than 2 %, a different best combo, sketchy count or set of clean trick landings, fuzzed players that crash more, or more of them
 beating the `player` bot's time. Exit 1 on any difference. The full tables are in `sweep/out/report.md`, with the fastest clean fuzzed
 player's settings per trail. `--n`, `--trail` and `--shard i/n` (then pass every shard's file to `report.ts`) are in the header of
 `run.ts`. It runs the headless sim only, so it needs no browser and is not part of `pnpm test`. The Ride sweep workflow runs it on every
