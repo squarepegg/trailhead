@@ -1,6 +1,5 @@
 import { expertBot, type Bot, type Skills } from './bots.ts';
 import type { Course } from './course.ts';
-import { exp } from './fmath.ts';
 import type { Run } from './run.ts';
 
 /** A repo's rider: a bot on its own bike through the real sim, so it brakes, pumps, crashes and respawns as a player would. */
@@ -17,41 +16,52 @@ export interface Rival {
 }
 
 export const RIVAL = {
-  /** A repo's skill is 1 - exp(-heat / heatScale), 0 (cold) to 1 (hot). */
-  heatScale: 6,
-  /** Nerve (`Skills.nerve`, m/s over a lip's design speed it lets through before braking) runs from `nerveMin` at skill 0 to `nerveMax` at skill 1. Bots at -4 finish 16% slower than at 0; at 6 they crash. */
-  nerveMin: -4,
+  /** Nerve (`Skills.nerve`, m/s over a lip's design speed it lets through before braking) runs from `nerveMin` at skill 0 to `nerveMax` at skill 1. Bots at -4 finish 16% slower than at 0; at 6 they crash; below -4 they stall. */
+  nerveMin: -2,
   nerveMax: 3,
   /** Skill from which a rival also pumps terrain and pops lips and logs. */
-  proFrom: 0.4,
-  /** Head start of the weakest rival, and the gap between rivals, in metres. */
-  firstGap: 10,
-  spacing: 5,
+  proFrom: 0.25,
+  /** Skill from which a rival also does tricks, on every fourth landing at first and every second at skill 1: a rider who does them off every jump beats the whole field. */
+  trickFrom: 0.5,
+  /** Rivals start beside the player (so the ranking is a score at the same distance), the most skilled furthest back, this many metres apart. */
+  spacing: 1.5,
   /** Rivals take any number of crashes: a fall costs them the time it takes to get back to speed. */
   lives: 999,
 } as const;
 
-export function skillOf(heat: number): number {
-  return 1 - exp(-Math.max(0, heat) / RIVAL.heatScale);
+/**
+ * A repo's skill among the repos on this course, 0 (the coldest) to 1 (the hottest), from heat. It is relative so the field is spread
+ * from a rider who rolls it safe to one who does tricks off every jump, however warm the repos are.
+ */
+export function skillOf(heat: number, heats: readonly number[]): number {
+  const lo = Math.min(...heats);
+  const hi = Math.max(...heats);
+  return hi > lo ? (heat - lo) / (hi - lo) : 0.5;
 }
 
-/** What a repo's rider can do, from its heat. */
-export function skillsFor(heat: number): Skills {
-  const s = skillOf(heat);
+/** What a rider of skill `s` (0 to 1) can do: bolder with it, pumps and pops from `proFrom`, and tricks from `trickFrom` on 1 landing in 4 up to 1 in 2. */
+export function skillsFor(s: number): Skills {
   const pro = s >= RIVAL.proFrom;
-  return { pumpTerrain: pro, pop: pro, nerve: RIVAL.nerveMin + (RIVAL.nerveMax - RIVAL.nerveMin) * s };
+  const trick = s >= RIVAL.trickFrom;
+  return {
+    pumpTerrain: pro,
+    pop: pro,
+    nerve: RIVAL.nerveMin + (RIVAL.nerveMax - RIVAL.nerveMin) * s,
+    ...(trick ? { tricks: true, trickEvery: Math.round(4 - 2 * ((s - RIVAL.trickFrom) / (1 - RIVAL.trickFrom))) } : {}),
+  };
 }
 
-/** Where each stretch's rider starts: ahead of the player, the most skilled furthest, so there is something to chase from the first second. */
+/** Where each stretch's rider starts, as metres ahead of the player: level with it, the least skilled furthest forward. */
 export function rivalStarts(course: Course): number[] {
-  const skill = course.stretches.map((s) => skillOf(s.view.heat));
+  const heats = course.stretches.map((s) => s.view.heat);
+  const skill = heats.map((h) => skillOf(h, heats));
   const order = [...skill.keys()].sort((a, b) => skill[a]! - skill[b]! || a - b);
-  return skill.map((_, i) => RIVAL.firstGap + RIVAL.spacing * order.indexOf(i));
+  return skill.map((_, i) => RIVAL.spacing * (skill.length - 1 - order.indexOf(i)));
 }
 
 export function makeRival(course: Course, i: number, run: Run): Rival {
   const v = course.stretches[i]!.view;
-  return { name: v.name, hue: v.hue, heat: v.heat, x: run.bike.x, speed: run.bike.speed, run, bot: expertBot(skillsFor(v.heat)) };
+  return { name: v.name, hue: v.hue, heat: v.heat, x: run.bike.x, speed: run.bike.speed, run, bot: expertBot(skillsFor(skillOf(v.heat, course.stretches.map((q) => q.view.heat)))) };
 }
 
 /** Ride every rival one tick. */
@@ -61,16 +71,4 @@ export function stepRivals(rivals: readonly Rival[], dt: number): void {
     r.x = r.run.bike.x;
     r.speed = r.run.bike.speed;
   }
-}
-
-/**
- * Rivals the player is now ahead of that they were behind: score for passing. A rival that fell back to its checkpoint did not get
- * passed: only one that kept moving forward counts.
- */
-export function passed(prevX: number, x: number, rivals: readonly Rival[], rivalsPrevX: readonly number[]): number {
-  let n = 0;
-  rivals.forEach((r, i) => {
-    if (rivalsPrevX[i]! > prevX && r.x <= x && r.x >= rivalsPrevX[i]!) n++;
-  });
-  return n;
 }

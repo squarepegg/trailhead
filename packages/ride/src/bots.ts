@@ -51,6 +51,8 @@ export interface Skills {
   tricks?: boolean;
   /** Extra m/s over the speed a lip was built for that this rider lets through before braking: faster, and crashes when it is too much. */
   nerve?: number;
+  /** With `tricks`, do them on one landing in this many (1 = every jump). Default 1. */
+  trickEvery?: number;
 }
 
 /**
@@ -133,7 +135,7 @@ export function expertBot(skills: Skills = { pumpTerrain: true, pop: true }, bas
     // No tricks on the hop onto a fork's deck: the landing guess reads the dirt under the deck, so a trick would still be running when the
     // wheels hit the wood.
     const forkEntry = run.course.features.some((f) => f.kind === 'fork' && b.x >= f.x0 && b.x < f.zone!.x1);
-    if (skills.tricks && !forkEntry && !b.grounded && b.airTime > 0.2 && !b.jumpTricks.pose) {
+    if (skills.tricks && b.landings % (skills.trickEvery ?? 1) === 0 && !forkEntry && !b.grounded && b.airTime > 0.2 && !b.jumpTricks.pose) {
       const ttl = b.timeToLand;
       const need = nextTrick === 'whip' ? TRICK.whipTime : TRICK.barspinTime;
       // A tap is a rising edge: press only while no trick is running, then the pose shows and the press is dropped.

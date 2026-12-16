@@ -3,11 +3,10 @@ import type { Course } from './course.ts';
 import { Digest } from './digest.ts';
 import type { Feature } from './ground.ts';
 import { MoveTracker } from './moves.ts';
-import { makeRival, passed, RIVAL, rivalStarts, stepRivals, type Rival } from './rivals.ts';
+import { makeRival, RIVAL, rivalStarts, stepRivals, type Rival } from './rivals.ts';
 
 export const RUN = {
   distScore: 0.1,
-  passScore: 30,
   /** Speed after a respawn. */
   respawnSpeed: 9,
   /** Falling this far below the surface is a crash (pits). */
@@ -29,7 +28,6 @@ export class Run {
   /** The natural moves done on the stage (c) features (`moves.ts`). */
   readonly moves = new MoveTracker();
   crashes = 0;
-  passes = 0;
   over = false;
   /** Lives left. At 0 the run is over (game over) and the score is lost to the high score. */
   lives: number = RUN.lives;
@@ -51,7 +49,7 @@ export class Run {
     if (!rivals) return;
     const starts = rivalStarts(course);
     course.stretches.forEach((_, i) => {
-      const run = new Run(course, tuning, starts[i]! + startX - 2, startSpeed, false);
+      const run = new Run(course, tuning, starts[i]! + startX, startSpeed, false);
       run.lives = RIVAL.lives;
       this.rivals.push(makeRival(course, i, run));
     });
@@ -63,17 +61,17 @@ export class Run {
   }
 
   get score(): number {
-    return Math.round(this.bike.x * RUN.distScore + this.bike.points + this.moves.points + this.passes * RUN.passScore);
+    return Math.round(this.bike.x * RUN.distScore + this.bike.points + this.moves.points);
   }
 
-  /** Where the player ranks among repos, 1 = in front of all of them. */
+  /** Where the player ranks among repos by score so far, 1 = ahead of all of them. Rivals ride the same course, so this is a score at the same distance, give or take. */
   get rank(): number {
-    return 1 + this.rivals.filter((r) => r.x > this.bike.x).length;
+    return 1 + this.rivals.filter((r) => r.run.score > this.score).length;
   }
 
   /** Every value of the run's state (bike, rivals, moves, lives, checkpoint) into `d`: two runs hash the same only if bit-identical. */
   digest(d: Digest = new Digest()): Digest {
-    d.num(this.crashes).num(this.passes).bool(this.over).num(this.lives).num(this.crashSeq).str(this.lastCrash).num(this.#stall).num(this.#checkpoint);
+    d.num(this.crashes).bool(this.over).num(this.lives).num(this.crashSeq).str(this.lastCrash).num(this.#stall).num(this.#checkpoint);
     this.bike.digest(d);
     for (const r of this.rivals) r.run.digest(d);
     return this.moves.digest(d);
@@ -82,11 +80,8 @@ export class Run {
   step(c: Controls = NO_INPUT, dt = 1 / 120): void {
     if (this.over) return;
     const b = this.bike;
-    const before = b.x;
-    const prev = this.rivals.map((r) => r.x);
     b.step(c);
     stepRivals(this.rivals, dt);
-    this.passes += passed(before, b.x, this.rivals, prev);
     const cps = this.course.checkpoints;
     while (this.#checkpoint + 1 < cps.length && b.x >= cps[this.#checkpoint + 1]!) this.#checkpoint++;
     const g = this.course.ground;

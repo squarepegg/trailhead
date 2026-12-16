@@ -496,12 +496,12 @@ function drawHud(v: View): void {
   ctx.font = '600 22px system-ui, sans-serif';
   ctx.fillText(String(run.score), 16, 32);
   ctx.font = '12px system-ui, sans-serif';
-  ctx.fillText(`${b.speed.toFixed(0)} m/s · x${b.multiplier.toFixed(1)} combo · flow ${Math.round(b.flow * 100)}% · best ${v.best}`, 16, 50);
-  ctx.fillText(`${'♥'.repeat(run.lives)}${'♡'.repeat(Math.max(0, 3 - run.lives))} · ${run.passes} passed · rank ${run.rank}/${run.rivals.length + 1}`, 16, 66);
+  ctx.fillText(`${b.speed.toFixed(0)} m/s · x${b.multiplier.toFixed(1)} · best ${v.best}`, 16, 50);
+  ctx.fillText(`${'♥'.repeat(run.lives)}${'♡'.repeat(Math.max(0, 3 - run.lives))} · flow ${Math.round(b.flow * 100)}% · rank ${run.rank}/${run.rivals.length + 1}`, 16, 66);
   ctx.fillText(v.status, 16, H - 14);
 
-  // Dashboard: every repo as a rider, sorted by position. Hot repos ride faster, so they start ahead.
-  const rows = [...run.rivals.map((r) => ({ name: r.name, x: r.x, hue: r.hue, heat: r.heat, me: false })), { name: 'you', x: b.x, hue: 0, heat: 0, me: true }].sort((p, q) => q.x - p.x);
+  // Dashboard: every repo as a rider, sorted by score. Each is a bot on its own bike; hotter repos ride better.
+  const rows = [...run.rivals.map((r) => ({ name: r.name, score: r.run.score, hue: r.hue, heat: r.heat, me: false })), { name: 'you', score: run.score, hue: 0, heat: 0, me: true }].sort((p, q) => q.score - p.score);
   const me = rows.findIndex((r) => r.me);
   const from = Math.max(0, Math.min(rows.length - 9, me - 4));
   ctx.textAlign = 'right';
@@ -509,7 +509,7 @@ function drawHud(v: View): void {
     const y = 30 + i * 17;
     ctx.fillStyle = r.me ? '#c33' : `hsl(${r.hue} 50% 25%)`;
     ctx.font = r.me ? '600 12px system-ui, sans-serif' : '12px system-ui, sans-serif';
-    ctx.fillText(`${from + i + 1}. ${r.name}${r.me ? '' : ` · heat ${r.heat.toFixed(1)}`}`, W - 16, y);
+    ctx.fillText(`${from + i + 1}. ${r.name} · ${r.score}${r.me ? '' : ` · heat ${r.heat.toFixed(1)}`}`, W - 16, y);
   });
 
   // Minimap: the whole course, rivals as dots, you in red.
@@ -548,6 +548,8 @@ function drawHud(v: View): void {
     '         fork: hop onto the deck for the fast high line, or roll the roots under it',
     'R restart   M sound   V 2D / 3D   K hand-drawn (3D)',
   ];
+  // Out of the way once riding: the cards and the first seconds of a run show it.
+  if (v.phase !== 'run' || b.time < 12) {
   ctx.font = '12px ui-monospace, Menlo, monospace';
   ctx.textAlign = 'left';
   const lw = Math.max(...legend.map((l) => ctx.measureText(l).width)) + 20;
@@ -556,6 +558,7 @@ function drawHud(v: View): void {
   ctx.fillRect(10, ly, lw, legend.length * 16 + 10);
   ctx.fillStyle = '#222';
   legend.forEach((l, i) => ctx.fillText(l, 20, ly + 20 + i * 16));
+  }
 
   const s = stretchAt(run.course, b.x);
   if (s?.trail) {
@@ -611,7 +614,7 @@ function drawHud(v: View): void {
     ctx.font = '13px system-ui, sans-serif';
     ctx.fillText(`${run.score} points${run.score >= v.best ? ' · new best' : ` · best ${v.best}`}`, W / 2, H * 0.14 + 54);
     ctx.fillText(`${b.clean} clean · ${b.sketchy} sketchy · ${b.flips} flips · ${run.crashes} crashes`, W / 2, H * 0.14 + 76);
-    ctx.fillText(`rank ${run.rank}/${run.rivals.length + 1} · ${run.passes} repos passed`, W / 2, H * 0.14 + 98);
+    ctx.fillText(`rank ${run.rank}/${run.rivals.length + 1} by score`, W / 2, H * 0.14 + 98);
     ctx.fillText('Press ↑ / R to ride again', W / 2, H * 0.14 + 130);
   }
 }

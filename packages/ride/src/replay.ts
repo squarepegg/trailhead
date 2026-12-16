@@ -39,7 +39,7 @@ export interface Outcome {
   x: number;
   points: number;
   movePoints: number;
-  passes: number;
+  rank: number;
 }
 
 /** Hand-written checks for a fixture, kept when `expect` is updated: what the run must still do after the physics changes. */
@@ -120,7 +120,7 @@ export function outcomeOf(run: Run, hash: string, ticks: number): Outcome {
     x: b.x,
     points: b.points,
     movePoints: run.moves.points,
-    passes: run.passes,
+    rank: run.rank,
   };
 }
 
