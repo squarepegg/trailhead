@@ -6,7 +6,7 @@ import { Run } from './run.ts';
 
 const crabapple = () => buildTrail(trailById('crabapple')!);
 
-/** Each tick the bot holds pump within 10 m of a lip: the seconds to that lip at the bike's speed. */
+/** Each tick the bot holds pump within 10 m of a lip: the seconds to that lip at the bike's forward speed. */
 function pumpsBeforeLips(pop: boolean): { score: number; held: number[] } {
   const c = crabapple();
   const run = new Run(c, TUNING);
@@ -15,7 +15,7 @@ function pumpsBeforeLips(pop: boolean): { score: number; held: number[] } {
   while (!run.over && run.bike.time < 120) {
     const ctl = bot(run);
     const next = c.features.filter((f) => f.lip !== undefined && f.lip > run.bike.x).map((f) => f.lip! - run.bike.x).sort((a, b) => a - b)[0];
-    if (ctl.pump && next !== undefined && next < 10) held.push(next / run.bike.speed);
+    if (ctl.pump && next !== undefined && next < 10) held.push(next / Math.max(run.bike.vx, 1));
     run.step(ctl);
   }
   return { score: run.score, held };
