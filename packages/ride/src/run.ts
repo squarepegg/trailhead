@@ -3,7 +3,7 @@ import type { Course } from './course.ts';
 import { Digest } from './digest.ts';
 import type { Feature } from './ground.ts';
 import { MoveTracker } from './moves.ts';
-import { makeRival, RIVAL, rivalStarts, stepRivals, type Rival } from './rivals.ts';
+import { makeRival, RIVAL, rivalStarts, riders, stepRivals, type Rival } from './rivals.ts';
 
 export const RUN = {
   distScore: 0.1,
@@ -48,7 +48,7 @@ export class Run {
     this.rivals = [];
     if (!rivals) return;
     const starts = rivalStarts(course);
-    course.stretches.forEach((_, i) => {
+    riders(course).forEach((_, i) => {
       const run = new Run(course, tuning, starts[i]! + startX, startSpeed, false);
       run.lives = RIVAL.lives;
       this.rivals.push(makeRival(course, i, run));

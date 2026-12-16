@@ -1,6 +1,7 @@
 import { DAY_MS, type ProjectView } from '@viz/core';
 import { describe, expect, it } from 'vitest';
-import { buildCourse } from './course.ts';
+import { buildCourse, MAP } from './course.ts';
+import { buildTrail, TRAILS } from './park.ts';
 import { RIVAL, skillOf, skillsFor, stepRivals } from './rivals.ts';
 import { Run } from './run.ts';
 
@@ -61,5 +62,14 @@ describe('rivals ride the real bike sim', () => {
     expect(t.every((x) => x.time !== null)).toBe(true);
     expect(t[2]!.time!).toBeLessThan(t[1]!.time!);
     expect(t[1]!.time!).toBeLessThan(t[0]!.time!);
+  });
+
+  it('a park trail is raced by the whole field of repos, not just its own stretch, and the same field every time', () => {
+    const t = buildTrail(TRAILS[2]!);
+    expect(t.stretches).toHaveLength(1);
+    const run = new Run(t);
+    expect(run.rivals.length).toBe(MAP.maxStretches);
+    expect(run.rivals.map((r) => r.name)).toEqual(buildTrail(TRAILS[2]!).field!.map((v) => v.name));
+    expect(new Set(run.rivals.map((r) => r.run.bike.ground)).size).toBe(1);
   });
 });

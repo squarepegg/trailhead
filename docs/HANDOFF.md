@@ -253,6 +253,12 @@ Owner asked to rework the jump line so speed is earnable. Experiments (reverted;
 - **Conclusion.** Drag governs speed: coasting on these grades is already near the best a rider can carry, and pumping adds under 1 m/s. Earning speed needs a new energy source (a stronger or differently timed pump, or terrain that rewards it) decided on feel, not a line tweak. Score is the axis where skill separates today.
 - **Seen in the browser on the real default page.** `/` is the bike park, and a trail has exactly one rival (its own repo, e.g. "A-Line · heat 5.0", 680 points after 8 s), not the demo's six. The trail chooser covered the controls legend on the start card; the legend is now hidden under it.
 
+### Pump retimed, and a field on every trail (2026-12-16)
+
+- **Pump: the ceiling is about 15% of a pump section, not shipped.** A grid search over hold/release phase on a 72 m roller berm (6 x 12 m, 4% grade, entry 10 to 15 m/s, `pumpReach` 0.25) found the best timing saves 0.8 to 1.0 s (hold from phase 0.1 to 0.85 of each wave for 15 m/s, 0.4 to 0.9 for 10 m/s; it depends on speed). `pumpReach` 0.5 saves 1.3 s. A bot that held that phase (and pumped in the air too) recovered only 3.8 s of the 12 s that replacing flat berms with those rollers cost every rider (97 -> 110 s on A-Line), and it scored lower on the old chunk rollers, so I reverted it: pump berms would be a tax on riders who do not pump, worth about 3% to those who do. The timing is a sandbox-style feel problem for a human, not a line problem.
+- **Every trail now has a field.** A park trail was a single stretch, so the default page had one rival (its own repo). `Course.field` (set in `buildTrail`: the six most recently touched demo repos on the demo's fixed clock) is raced by the player on every trail; `rivals.ts` `riders(course)` reads it, falling back to the stretches. Seen in Chromium on `?trail=a-line`: a pack of six bots beside the rider, a live leaderboard by score (7 rows), rank 5 to 6 of 7 for a rider who only taps Z/X in the air. `rivals.test.ts` checks the field, its size and that it is the same each time. Replay fixtures re-recorded (`expect` only).
+- **Not done:** the track looks the same; a human has not played any of this; rivals still freeze when the player's run ends; in `?user=` mode there is no park.
+
 ### Prompt for the next session
 
 ```text

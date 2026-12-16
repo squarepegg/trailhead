@@ -1,7 +1,7 @@
-import { hash32, type ProjectView } from '@viz/core';
+import { Demo, hash32, type ProjectView } from '@viz/core';
 import { LINE, LineBuilder, type Line, type LineJump } from './aline.ts';
 import * as C from './chunks.ts';
-import { DEMO_NOW, type Course, type Section, type SectionKind, type Stretch } from './course.ts';
+import { DEMO_NOW, MAP, type Course, type Section, type SectionKind, type Stretch } from './course.ts';
 import { Bike, NO_INPUT, TUNING } from './bike.ts';
 import { Ground, PathBuilder, type Feature } from './ground.ts';
 import { Plan } from './plan.ts';
@@ -640,7 +640,9 @@ export function buildTrail(trail: Trail): Course {
   // standstill above a gap built for 15 m/s would only fall into it again.
   const checkpoints = [0, ...sections.slice(1, -1).map((s) => s.x0)];
   const respawn = [GATE_SPEED, ...t.L.speedsAt(checkpoints.slice(1)).map((v) => (Number.isFinite(v) ? v : GATE_SPEED))];
-  return { ground, stretches: [stretch], features: p.features, plan: new Plan(ground.length, p.features, hash32(trail.id)), checkpoints, respawn, trail };
+  // The simulated repos ride every trail against the player, on the demo's fixed clock so a recording of a trail run replays the same field.
+  const field = new Demo(DEMO_NOW).snapshot(DEMO_NOW).sort((a, b) => b.lastTouched - a.lastTouched || a.name.localeCompare(b.name)).slice(0, MAP.maxStretches);
+  return { ground, stretches: [stretch], features: p.features, plan: new Plan(ground.length, p.features, hash32(trail.id)), checkpoints, respawn, trail, field };
 }
 
 /**

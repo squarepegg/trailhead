@@ -1,5 +1,6 @@
 import { expertBot, type Bot, type Skills } from './bots.ts';
 import type { Course } from './course.ts';
+import type { ProjectView } from '@viz/core';
 import type { Run } from './run.ts';
 
 /** A repo's rider: a bot on its own bike through the real sim, so it brakes, pumps, crashes and respawns as a player would. */
@@ -53,15 +54,21 @@ export function skillsFor(s: number): Skills {
 
 /** Where each stretch's rider starts, as metres ahead of the player: level with it, the least skilled furthest forward. */
 export function rivalStarts(course: Course): number[] {
-  const heats = course.stretches.map((s) => s.view.heat);
+  const heats = riders(course).map((v) => v.heat);
   const skill = heats.map((h) => skillOf(h, heats));
   const order = [...skill.keys()].sort((a, b) => skill[a]! - skill[b]! || a - b);
   return skill.map((_, i) => RIVAL.spacing * (skill.length - 1 - order.indexOf(i)));
 }
 
+/** The repos that race the player: the course's field if it has one, else one per stretch. */
+export function riders(course: Course): ProjectView[] {
+  return course.field ?? course.stretches.map((s) => s.view);
+}
+
 export function makeRival(course: Course, i: number, run: Run): Rival {
-  const v = course.stretches[i]!.view;
-  return { name: v.name, hue: v.hue, heat: v.heat, x: run.bike.x, speed: run.bike.speed, run, bot: expertBot(skillsFor(skillOf(v.heat, course.stretches.map((q) => q.view.heat)))) };
+  const all = riders(course);
+  const v = all[i]!;
+  return { name: v.name, hue: v.hue, heat: v.heat, x: run.bike.x, speed: run.bike.speed, run, bot: expertBot(skillsFor(skillOf(v.heat, all.map((q) => q.heat)))) };
 }
 
 /** Ride every rival one tick. */
