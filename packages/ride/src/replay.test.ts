@@ -90,7 +90,7 @@ describe('determinism', () => {
       const seen: string[] = [];
       let seed = 7;
       try {
-        camera.snap(p.run.bike, p.course.ground.line(p.run.bike.x), 900, FEEL, gradeAt(p.course, p.run.bike.x));
+        camera.snap();
         for (let frame = 0; !p.done && frame < 100_000; frame++) {
           // Uneven frames: anywhere from 1 to 40 ms, sometimes a long stall (cut to 0.1 s), from a fixed seed.
           seed = (Math.imul(seed, 1103515245) + 12345) >>> 0;
@@ -99,7 +99,7 @@ describe('determinism', () => {
           for (let i = 0; i < n && p.step(); i++) seen.push(p.hash);
           const b = p.run.bike;
           fx.update(dt, b, p.next.brake);
-          camera.follow(dt, b, p.course.ground.line(b.x), 900, FEEL, gradeAt(p.course, b.x));
+          camera.follow(dt);
           camera.shake(b.speed);
         }
       } finally {

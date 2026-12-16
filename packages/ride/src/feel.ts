@@ -1,16 +1,7 @@
 /** Every tunable of the camera, effects and sound. Mutable on purpose: `?tune` edits it live next to TUNING. Presentation only: nothing here touches the sim. */
 export const FEEL = {
-  /** On-screen bike length (px, at a 900 px tall window) when riding at cruiseSpeed. */
-  bikePx: 120,
-  cruiseSpeed: 14,
-  /** Pixels of bike length lost per m/s above cruise (the view pulls back with speed), clamped to +-zoomRange of bikePx. */
-  zoomPerSpeed: 2.5,
-  zoomRange: 0.25,
-  zoomRate: 1.5,
-  /** Seconds of travel the camera looks ahead, and how fast it follows. */
-  lookAhead: 0.35,
+  /** The camera looks this many seconds of vertical speed ahead, and follows height at `followY` per second. */
   lookAheadY: 0.12,
-  followX: 6,
   followY: 3,
   /**
    * In the air the camera follows this share less of the rider's height over the ground: at 0 it holds the rider still on screen and
@@ -26,9 +17,6 @@ export const FEEL = {
    */
   tilt: 0,
   tiltRate: 2,
-  /** Where the camera focus sits on screen (fractions of width, height from the top). */
-  anchorX: 0.42,
-  anchorY: 0.62,
   /** Shake: px amplitude at 25 m/s, px at full trauma, trauma added per m/s of landing impact, per crash, and decay per second. */
   shakeSpeed: 1.5,
   shakeTrauma: 14,
