@@ -1,0 +1,69 @@
+import { DAY_MS, type ProjectView } from '@viz/core';
+import { describe, expect, it } from 'vitest';
+import { buildCourse } from './course.ts';
+import { RIVAL, passed, skillsFor, stepRivals } from './rivals.ts';
+import { Run } from './run.ts';
+
+const now = 1_800_000_000_000;
+const view = (name: string, heat: number): ProjectView => ({
+  path: `/${name}`, name, url: '', stage: 'climb', progress: 0, heat,
+  firstSeen: now - 60 * DAY_MS, lastTouched: now - DAY_MS, hue: 100, size: 1, events: 20,
+});
+const course = buildCourse([view('cold', 0), view('warm', 3), view('hot', 12)], now);
+
+/** Ride the rivals alone (the player coasts at the back) until every rival is over, or `seconds`. Returns each one's finish time or null. */
+function race(seconds: number): { heat: number; time: number | null }[] {
+  const run = new Run(course);
+  const done: (number | null)[] = run.rivals.map(() => null);
+  const out = () => run.rivals.map((r, k) => ({ heat: r.heat, time: done[k]! })).sort((a, b) => a.heat - b.heat);
+  for (let i = 0; i < 120 * seconds; i++) {
+    stepRivals(run.rivals, 1 / 120);
+    run.rivals.forEach((r, k) => { if (done[k] === null && r.run.over) done[k] = r.run.bike.time; });
+    if (done.every((d) => d !== null)) break;
+  }
+  return out();
+}
+
+describe('rivals ride the real bike sim', () => {
+  it('each rival is its own bike on the same ground, started ahead of the player, the most skilled furthest', () => {
+    const run = new Run(course);
+    expect(run.rivals.map((r) => r.run.bike.ground)).toEqual([course.ground, course.ground, course.ground]);
+    expect(run.rivals.every((r) => r.x > run.bike.x)).toBe(true);
+    const byHeat = [...run.rivals].sort((a, b) => a.heat - b.heat).map((r) => r.x);
+    expect(byHeat).toEqual([...byHeat].sort((a, b) => a - b));
+    expect(new Set(byHeat).size).toBe(3);
+  });
+
+  it('a rival moves with its bike and rides the course: positions come from the sim and nobody is on a ghost line', () => {
+    const run = new Run(course);
+    for (let i = 0; i < 120 * 20; i++) run.step();
+    for (const r of run.rivals) {
+      expect(r.x).toBe(r.run.bike.x);
+      expect(r.speed).toBe(r.run.bike.speed);
+      expect(r.x).toBeGreaterThan(100);
+      expect(r.run.bike.y).toBeGreaterThanOrEqual(course.ground.height(r.x) - 12);
+    }
+  });
+
+  it('skill comes from heat: a hotter repo rides bolder, and only the skilled pump and pop', () => {
+    expect(skillsFor(0).pumpTerrain).toBe(false);
+    expect(skillsFor(12).pumpTerrain).toBe(true);
+    expect(skillsFor(0).nerve).toBeCloseTo(RIVAL.nerveMin);
+    expect(skillsFor(1e6).nerve).toBeCloseTo(RIVAL.nerveMax);
+  });
+
+  it('a hotter rider finishes sooner, and all of them finish (a fall costs time, not the run)', () => {
+    const t = race(900);
+    expect(t.every((x) => x.time !== null)).toBe(true);
+    expect(t[2]!.time!).toBeLessThan(t[1]!.time!);
+    expect(t[1]!.time!).toBeLessThan(t[0]!.time!);
+  });
+
+  it('passing counts a rival you overtake, not one that crashed back past you', () => {
+    const run = new Run(course);
+    const rival = (x: number) => [{ ...run.rivals[0]!, x }];
+    expect(passed(10, 20, rival(18), [15])).toBe(1);
+    expect(passed(10, 20, rival(30), [25])).toBe(0);
+    expect(passed(10, 20, rival(5), [25])).toBe(0);
+  });
+});

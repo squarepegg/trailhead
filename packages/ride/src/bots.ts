@@ -49,6 +49,8 @@ export interface Skills {
   pop: boolean;
   /** Whip and barspin in the air whenever there is time to finish before touchdown, and manual every pad. */
   tricks?: boolean;
+  /** Extra m/s over the speed a lip was built for that this rider lets through before braking: faster, and crashes when it is too much. */
+  nerve?: number;
 }
 
 /**
@@ -57,6 +59,7 @@ export interface Skills {
  * Uses only the course and the bike state. `baseSlope` overrides the run's own baseline (the sandbox has one slope).
  */
 export function expertBot(skills: Skills = { pumpTerrain: true, pop: true }, baseSlope?: number): Bot {
+  const nerve = skills.nerve ?? 0;
   let loading = false;
   let nextTrick: 'whip' | 'barspin' = 'whip';
   /** Log crests (local maxima of the ground inside a logs feature), found once. */
@@ -85,8 +88,8 @@ export function expertBot(skills: Skills = { pumpTerrain: true, pop: true }, bas
           // the speed you would reach its lip at, since the approach can be a steep roll-in.
           special = true;
           if (f.speed !== undefined) {
-            if (d < EXPERT.speedRange && reach(run, f.lip) > f.speed + EXPERT.overSpeed) brake = true;
-          } else if (b.speed > EXPERT.maxLipSpeed) brake = true;
+            if (d < EXPERT.speedRange && reach(run, f.lip) > f.speed + EXPERT.overSpeed + nerve) brake = true;
+          } else if (b.speed > EXPERT.maxLipSpeed + nerve) brake = true;
         }
       }
       if (f.kind === 'logs' && b.x > f.x0 - 3 && b.x < f.x1) {
@@ -111,7 +114,7 @@ export function expertBot(skills: Skills = { pumpTerrain: true, pop: true }, bas
       // over what a jump takes.
       if ((f.kind === 'bridge' || f.kind === 'logs') && b.x > f.x0 - EXPERT.settle && b.x < f.x0) {
         special = true;
-        if (b.speed > EXPERT.maxLipSpeed) brake = true;
+        if (b.speed > EXPERT.maxLipSpeed + nerve) brake = true;
       }
       if ((f.kind === 'rollers' || f.kind === 'swell') && b.x >= f.x0 && b.x < f.x1) onRollers = true;
     }

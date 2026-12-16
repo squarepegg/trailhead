@@ -3,7 +3,7 @@ import type { Course } from './course.ts';
 import { Digest } from './digest.ts';
 import type { Feature } from './ground.ts';
 import { MoveTracker } from './moves.ts';
-import { makeRivals, passed, stepRivals, type Rival } from './rivals.ts';
+import { makeRival, passed, RIVAL, rivalStarts, stepRivals, type Rival } from './rivals.ts';
 
 export const RUN = {
   distScore: 0.1,
@@ -43,11 +43,18 @@ export class Run {
   #stall = 0;
   #checkpoint = 0;
 
-  constructor(course: Course, tuning: Tuning = TUNING, startX = 2, startSpeed = 12) {
+  /** `rivals` false builds a run with none (a rival's own run). */
+  constructor(course: Course, tuning: Tuning = TUNING, startX = 2, startSpeed = 12, rivals = true) {
     this.course = course;
     this.bike = new Bike(course.ground, tuning, startX, startSpeed);
-    this.rivals = makeRivals(course);
-    for (const r of this.rivals) r.x += startX - 2;
+    this.rivals = [];
+    if (!rivals) return;
+    const starts = rivalStarts(course);
+    course.stretches.forEach((_, i) => {
+      const run = new Run(course, tuning, starts[i]! + startX - 2, startSpeed, false);
+      run.lives = RIVAL.lives;
+      this.rivals.push(makeRival(course, i, run));
+    });
   }
 
   /** The run ended by running out of lives, not by reaching the finish. */
@@ -68,7 +75,7 @@ export class Run {
   digest(d: Digest = new Digest()): Digest {
     d.num(this.crashes).num(this.passes).bool(this.over).num(this.lives).num(this.crashSeq).str(this.lastCrash).num(this.#stall).num(this.#checkpoint);
     this.bike.digest(d);
-    for (const r of this.rivals) d.num(r.x).num(r.speed);
+    for (const r of this.rivals) r.run.digest(d);
     return this.moves.digest(d);
   }
 
@@ -78,7 +85,7 @@ export class Run {
     const before = b.x;
     const prev = this.rivals.map((r) => r.x);
     b.step(c);
-    stepRivals(this.course, this.rivals, dt);
+    stepRivals(this.rivals, dt);
     this.passes += passed(before, b.x, this.rivals, prev);
     const cps = this.course.checkpoints;
     while (this.#checkpoint + 1 < cps.length && b.x >= cps[this.#checkpoint + 1]!) this.#checkpoint++;

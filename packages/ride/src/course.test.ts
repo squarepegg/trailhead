@@ -2,7 +2,7 @@ import { DAY_MS, hash32, type ProjectView } from '@viz/core';
 import { describe, expect, it } from 'vitest';
 import { aLineSets } from './aline.ts';
 import { buildCourse, FLOW_REPS, GRADE, gradeAt, kickersFor, MAP, pitchFor, rollsFor, SECTION_GRADE, sectionAt, SEND, STYLES, TECH, type Section } from './course.ts';
-import { paceFor } from './rivals.ts';
+import { skillsFor } from './rivals.ts';
 import { Run } from './run.ts';
 import { NO_INPUT } from './bike.ts';
 import { rollStretch } from './chunks.ts';
@@ -46,9 +46,10 @@ describe('repos to course', () => {
     expect(c.features.some((x) => x.kind === 'gap' && x.x0 >= d!.x0 && x.x1 <= d!.x1)).toBe(false);
   });
 
-  it('a hotter repo makes a faster rival', () => {
-    const paces = [0, 2, 8, 30].map(paceFor);
-    expect(paces).toEqual([...paces].sort((a, b) => a - b));
+  it('a hotter repo makes a bolder rival', () => {
+    const nerve = [0, 2, 8, 30].map((h) => skillsFor(h).nerve!);
+    expect(nerve).toEqual([...nerve].sort((a, b) => a - b));
+    expect(new Set(nerve).size).toBe(4);
   });
 });
 
