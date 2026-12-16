@@ -206,15 +206,44 @@ export interface Feature {
 /** How hard a rider who knows the line reckons the brakes slow the bike on a descent (m/s^2): where braking for a `limit` starts. */
 export const BRAKE_PLAN = 3;
 
+/** What `flightLength` adds to the throw off the ramp (m/s up): a pop. Measured so that no flight on the park trails comes out more than 2 m short. */
+export const FLIGHT_POP = 2;
+
+/**
+ * How far along x (m) a rider who leaves the ground at `lip` going `speed` flies before it lands: a drag-free throw off the slope a metre
+ * back on the ramp (the bike leaves along the ramp, not at its rounded end) plus `FLIGHT_POP`. An estimate for planning, which errs long:
+ * over the 95 flights of the expert on the park trails it was never more than 2 m short, and 4 m off on average.
+ */
+export function flightLength(ground: Ground, lip: number, speed: number, gravity: number): number {
+  const m = ground.slope(lip - 1);
+  const c = 1 / Math.sqrt(1 + m * m);
+  const vx = speed * c;
+  const vy = speed * m * c + FLIGHT_POP;
+  const y0 = ground.height(lip);
+  for (let t = 0.1; t < 4; t += 0.05) {
+    const x = lip + vx * t;
+    if (y0 + vy * t - 0.5 * gravity * t * t <= ground.height(x)) return x - lip;
+  }
+  return vx * 4;
+}
+
 /**
  * Whether a rider at `x` going `speed` should be braking for a feature's `limit`: inside it and over the limit, or before it and too fast
- * to scrub down to the limit by its start at `BRAKE_PLAN`.
+ * to scrub down to the limit by its start at `BRAKE_PLAN`. With `ground` (and `gravity`), braking only counts on the ground: a jump
+ * between here and the feature takes the metres it flies out of the braking distance, at the speed the rider would reach its lip at.
  */
-export function overLimit(features: readonly Feature[], x: number, speed: number): boolean {
+export function overLimit(features: readonly Feature[], x: number, speed: number, ground?: Ground, gravity = 9.81): boolean {
   for (const f of features) {
     if (f.limit === undefined || x >= f.x1 || speed <= f.limit) continue;
     if (x >= f.x0 - 1) return true;
-    if (f.x0 - x < (speed * speed - f.limit * f.limit) / (2 * BRAKE_PLAN) + 3) return true;
+    let room = f.x0 - x;
+    if (ground) {
+      for (const j of features) {
+        if (j === f || j.lip === undefined || j.lip <= x || j.lip >= f.x0) continue;
+        room -= flightLength(ground, j.lip, Math.sqrt(Math.max(0, speed * speed - 2 * BRAKE_PLAN * (j.lip - x))), gravity);
+      }
+    }
+    if (room < (speed * speed - f.limit * f.limit) / (2 * BRAKE_PLAN) + 3) return true;
   }
   return false;
 }

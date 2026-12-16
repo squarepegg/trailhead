@@ -134,7 +134,7 @@ export function expertBot(skills: Skills = { pumpTerrain: true, pop: true }, bas
       if ((f.kind === 'rollers' || f.kind === 'swell') && b.x >= f.x0 && b.x < f.x1) onRollers = true;
     }
     // Tech (park trails): scrub down to each feature's measured limit before it and hold it through, as the trail was built for.
-    if (overLimit(run.course.features, b.x, b.speed)) brake = true;
+    if (overLimit(run.course.features, b.x, b.speed, g, b.tuning.gravity)) brake = true;
     if (!special && onRollers && b.grounded && skills.pumpTerrain) {
       // Pump the terrain: hold from over the crest, let go as the dip comes.
       const r = g.slope(b.x) - (baseSlope ?? -gradeAt(run.course, b.x));
