@@ -236,6 +236,14 @@ Open item 2, first gate. `bike.ts` only (no new file); numbers on `?tune` in `TU
 - **Tests.** New `rivals.test.ts`: own bike on the same ground, start order by heat, positions come from the sim, skill from heat, hotter finishes sooner and all finish, pass rule. 476 of 477 ride tests pass; the one failure is the pre-existing `fmath.test.ts`.
 - **Not built:** rivals scored on points (flow, tricks); a way for a human to out-ride the hot bots on time (needs speed to be earnable on the line, e.g. faster lines past the reference lip); step 3 goals and loop.
 
+### Rivals ranked by score, after the first real playtest (2026-12-16, uncommitted until the owner plays it)
+
+The owner played the bot-rivals build: "no different, skill makes no difference, impossible to catch the bots". Fair: the earlier session only ran headless bots. This one drove the game in Chromium (real keys, screenshots; `/tmp` scripts, not kept).
+- **Why it felt dead (measured).** Lips are built for one speed and every bot that does not crash rides about 13 m/s, so finish time does not separate riders: pumping compressions gave 0 to -2%, bots with more nerve 1 to 2%, widening the landing window only lengthened the course (4899 -> 5912 m; a nerve-6 bot still crashed at the send doubles). Making speed earnable means rebuilding the jump line without a design-speed governor, which was not attempted. The rivals also started 10 to 35 m ahead at the same pace, so the gap never closed.
+- **Change.** Rank is by score now (`Run.rank`, rival `run.score`), not position; passing and `RUN.passScore` are gone (`Outcome.passes` became `rank`). Rivals start level with the player, 1.5 m apart. Skill is relative to the course's repos (`skillOf(heat, heats)` 0 to 1): nerve -2 to +3, pump and pop from 0.25, tricks from 0.5 on every 4th landing up to every 2nd (`Skills.trickEvery`). HUD: live leaderboard by score, flow on the second line, the controls legend shows only the first 12 s of a run (it covered a third of the screen).
+- **Measured, demo course.** Rivals finish 16k, 45k, 89k, 104k, 168k, 176k. A bot that does tricks on every 6th, 3rd, 2nd and every landing ranks 5, 4, 3 and 1 (79k, 103k, 141k, 313k); the steady and pump bots rank last. In the browser a rider who only taps Z/X in the air at random ranked 6/7 after 60 s (2.0k vs 2.0k to 6.1k).
+- **Not done.** Speed is still not earnable on time (above); the course looks the same; rivals still freeze when the player's run ends; no human has played this build.
+
 ### Prompt for the next session
 
 ```text
