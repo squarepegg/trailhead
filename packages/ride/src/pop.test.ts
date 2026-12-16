@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { TUNING } from './bike.ts';
-import { EXPERT, expertBot } from './bots.ts';
+import { EXPERT, expertBot, type Tuning } from './bots.ts';
 import { buildTrail, trailById } from './park.ts';
 import { Run } from './run.ts';
 
@@ -36,5 +36,17 @@ describe('popping a lip', () => {
 
   it('never holds pump on the approach for a rider who does not pop', () => {
     expect(pumpsBeforeLips(false).held).toEqual([]);
+  });
+
+  // A jump built for a speed is judged by the speed the rider would reach its lip at, from `speedRange` out. The pop's pump used to cancel
+  // that brake from `popWindow` out, so a short `speedRange` with a long `popWindow` left too few metres to shed 3 m/s: the fuzzed experts
+  // that crashed (`overshot`) on Crabapple's gap and Joyride's drop.
+  it.each([['crabapple'], ['joyride']])('still brakes for a jump built for a speed while holding the pop on %s', (id) => {
+    const tuning: Tuning = { ...EXPERT, speedRange: 10.4, popWindow: 0.42 };
+    const run = new Run(buildTrail(trailById(id)!), TUNING);
+    const bot = expertBot({ pumpTerrain: true, pop: true, tricks: true }, undefined, tuning);
+    while (!run.over && run.bike.time < 400) run.step(bot(run));
+    expect(run.crashes).toBe(0);
+    expect(run.over && !run.dead).toBe(true);
   });
 });
