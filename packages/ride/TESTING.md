@@ -121,7 +121,7 @@ report land in `packages/ride/playwright-report/` and `test-results/` when `CI` 
 ## The bot ladder sweep
 
 ```sh
-pnpm --filter @viz/ride sweep           # about 20 s; prints one line if nothing changed from the baseline
+pnpm --filter @viz/ride sweep           # about 1 minute; prints one line if nothing changed from the baseline
 pnpm --filter @viz/ride sweep:update    # after a deliberate physics or course change: store the new baseline
 ```
 
