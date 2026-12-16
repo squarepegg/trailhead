@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { COURSES } from './courses.ts';
-import { fuzzParams, PERSONAS, SKILLS } from './personas.ts';
+import { EXPERT } from '../src/bots.ts';
+import { EXPERT_SPREAD, expertTuning, fuzzParams, PERSONAS, SKILLS } from './personas.ts';
 import { jobs, type Row } from './run.ts';
 import { diff, summarize } from './stats.ts';
 
@@ -14,22 +15,74 @@ describe('sweep jobs', () => {
       expect(p.pumpTo).toBeLessThanOrEqual(p.pumpFrom);
       expect(p.brakeRange).toBeGreaterThanOrEqual(0);
     }
-    expect(new Set(jobs([{ id: 'a', fuzz: 5 }, { id: 'b', fuzz: 2 }]).map((j) => j.key)).size).toBe(jobs([{ id: 'a', fuzz: 5 }, { id: 'b', fuzz: 2 }]).length);
+    expect(new Set(jobs([{ id: 'a', fuzz: 5, expertFuzz: 3 }, { id: 'b', fuzz: 2, expertFuzz: 1 }]).map((j) => j.key)).size).toBe(jobs([{ id: 'a', fuzz: 5, expertFuzz: 3 }, { id: 'b', fuzz: 2, expertFuzz: 1 }]).length);
+  });
+});
+
+describe('expert fuzz', () => {
+  it('scales every EXPERT number by its own factor within the spread, the same for the same seed, and keeps the release inside the window', () => {
+    expect(expertTuning(7)).toEqual(expertTuning(7));
+    expect(expertTuning(7).tuning).not.toEqual(expertTuning(8).tuning);
+    let pulledIn = 0;
+    for (let seed = 0; seed < 300; seed++) {
+      const { tuning, factors } = expertTuning(seed);
+      // The recorded factor is the one ridden, also when the release was pulled inside the window.
+      expect(Math.abs(tuning.popRelease - EXPERT.popRelease * factors.popRelease!)).toBeLessThan(0.001);
+      if (tuning.popRelease === Math.round((tuning.popWindow - 0.05) * 1000) / 1000) pulledIn++;
+      expect(Object.keys(factors).sort()).toEqual(Object.keys(EXPERT).sort());
+      for (const [k, f] of Object.entries(factors)) {
+        expect(f).toBeGreaterThanOrEqual(1 - EXPERT_SPREAD - 0.005);
+        expect(f).toBeLessThanOrEqual(1 + EXPERT_SPREAD + 0.005);
+        if (k !== 'popRelease') expect(tuning[k as keyof typeof tuning]).toBeCloseTo(EXPERT[k as keyof typeof EXPERT] * f, 2);
+      }
+      expect(tuning.popRelease).toBeLessThan(tuning.popWindow);
+    }
+    expect(pulledIn, 'some seeds pull the release inside the window').toBeGreaterThan(0);
+  });
+
+  it('ranks the blame on the unrounded means, and rounds only what it stores', () => {
+    const fz = (seed: number, o: Partial<Row>, factors: Record<string, number>) => row({ key: `x${seed}`, kind: 'expertfuzz', bot: 'expertfuzz', seed, factors, ...o });
+    // Gaps between failed and clean means: b 0.018, c 0.014, a 0.012. Rounded first, a would be 0.02 and win.
+    const s = summarize([
+      fz(0, {}, { a: 1.004, b: 1.006, c: 1.0, d: 1, e: 1 }),
+      fz(1, {}, { a: 1.004, b: 1.006, c: 1.0, d: 1, e: 1 }),
+      fz(2, { finished: false, crashes: 1, causes: ['head'] }, { a: 1.016, b: 1.024, c: 1.014, d: 1, e: 1 }),
+      fz(3, { finished: false, crashes: 1, causes: ['head'] }, { a: 1.016, b: 1.024, c: 1.014, d: 1, e: 1 }),
+    ]);
+    expect(s.expertFuzz.t!.blame.map((x) => x.param)).toEqual(['b', 'c', 'a']);
+    expect(s.expertFuzz.t!.blame[0]).toEqual({ param: 'b', failed: 1.02, clean: 1.01 });
+  });
+
+  it('counts the clean ones, the causes, those under steady, and blames the number that differs most between failed and clean', () => {
+    const fz = (seed: number, o: Partial<Row>, factors: Record<string, number>) => row({ key: `x${seed}`, kind: 'expertfuzz', bot: 'expertfuzz', seed, factors, ...o });
+    const s = summarize([
+      row({ bot: 'steady', score: 5000 }),
+      fz(0, { score: 6000 }, { speedRange: 1.2, settle: 1 }),
+      fz(1, { score: 4000 }, { speedRange: 1.0, settle: 1.1 }),
+      fz(2, { finished: false, crashes: 3, causes: ['overshot', 'overshot', 'stalled'], score: 100 }, { speedRange: 0.7, settle: 1 }),
+    ]);
+    expect(s.expertFuzz.t).toMatchObject({ n: 3, finished: 2, clean: 2, crashes: 3, causes: { overshot: 2, stalled: 1 }, belowSteady: 1, medianScore: 5000, lowestScore: 4000 });
+    expect(s.expertFuzz.t!.blame[0]).toEqual({ param: 'speedRange', failed: 0.7, clean: 1.1 });
+    expect(diff(s, s)).toEqual([]);
+    const worse = summarize([row({ bot: 'steady', score: 5000 }), fz(0, { score: 6000 }, {}), fz(1, { score: 4000 }, {}), fz(2, { score: 4500 }, {})]);
+    expect(diff(s, worse).join('\n')).toMatch(/expert fuzz t: finished 2\/3 -> 3\/3; clean 2\/3 -> 3\/3; crashes 3/);
   });
 });
 
 describe('sweep coverage', () => {
   it('makes, for each course, one job per persona, exactly eight skill jobs and its own number of fuzz jobs', () => {
-    const js = jobs([{ id: 'a', fuzz: 5 }, { id: 'b', fuzz: 2 }]);
-    for (const [id, fuzz] of [['a', 5], ['b', 2]] as const) {
+    const js = jobs([{ id: 'a', fuzz: 5, expertFuzz: 3 }, { id: 'b', fuzz: 2, expertFuzz: 1 }]);
+    for (const [id, fuzz, xf] of [['a', 5, 3], ['b', 2, 1]] as const) {
       const mine = js.filter((j) => j.trail === id);
       expect(mine.filter((j) => j.kind === 'persona')).toHaveLength(PERSONAS.length);
       expect(mine.filter((j) => j.kind === 'skills').map((j) => j.bot).sort()).toEqual(SKILLS.map((s) => s.bot).sort());
       expect(mine.filter((j) => j.kind === 'fuzz')).toHaveLength(fuzz);
+      expect(mine.filter((j) => j.kind === 'expertfuzz').map((j) => j.seed)).toEqual(Array.from({ length: xf }, (_, i) => i));
     }
     const park = COURSES.find((c) => c.id === 'a-line')!;
     const repo = COURSES.find((c) => c.id === 'demo+10d')!;
     expect([park.fuzz(60, 12), repo.fuzz(60, 12)]).toEqual([60, 12]);
+    expect([park.expertFuzz(40), repo.expertFuzz(40), repo.expertFuzz(2)]).toEqual([40, 4, 2]);
   });
 
   it('rides all eight skill sets of the expert, under distinct names, and every park trail and repo course once', () => {

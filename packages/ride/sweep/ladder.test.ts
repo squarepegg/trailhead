@@ -6,7 +6,7 @@ import type { PersonaStat, Summary } from './stats.ts';
 const LISTED = new Set(['crabapple:skills/pop>skills/none', 'demo+0d:expert>coast']);
 
 const p = (score: number): PersonaStat => ({ finished: true, crashes: 0, causes: [], seconds: 100, top: 20, air: 10, clean: 5, landings: 5, score, points: 0, flips: 0, sketchy: 0, maxCombo: 5, trickLandings: 0, tricks: {} });
-const sum = (t: string, scores: Record<string, number>): Summary => ({ personas: Object.fromEntries(Object.entries(scores).map(([b, s]) => [`${t}:${b}`, p(s)])), fuzz: {} });
+const sum = (t: string, scores: Record<string, number>): Summary => ({ personas: Object.fromEntries(Object.entries(scores).map(([b, s]) => [`${t}:${b}`, p(s)])), fuzz: {}, expertFuzz: {} });
 
 describe('skill ladder', () => {
   it('holds when each better rider out-scores the worse one', () => {
