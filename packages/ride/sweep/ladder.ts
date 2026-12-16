@@ -18,17 +18,6 @@ export const RUNGS: readonly { better: string; worse: string }[] = [
  * that no longer breaks is reported as stale, so fixing the game forces the list to shrink. 
  */
 export const KNOWN_BREAKS: ReadonlySet<string> = new Set([
-  // Coasting out-scores the expert on the repo courses (39877 vs 38681 on demo+0d): the accidental air and combo of a coaster pays more
-  // than the expert's clean, slower line there.
-  'demo+0d:expert>coast',
-  'demo+10d:expert>coast',
-  'demo+120d:expert>coast',
-  // Popping lips and logs costs points on Crabapple and the repo courses (2584 without it, 2394 with it, on Crabapple): a bot or scoring
-  // problem to look at, since a skill should never pay less.
-  'crabapple:skills/pop>skills/none',
-  'demo+0d:skills/pop>skills/none',
-  'demo+10d:skills/pop>skills/none',
-  'demo+120d:skills/pop>skills/none',
 ]);
 
 /**
@@ -36,9 +25,10 @@ export const KNOWN_BREAKS: ReadonlySet<string> = new Set([
  *
  * duffman:trickster>player: Duffman is roots, chutes and a rock face with one bridge drop, too short in the air for a trick, so the
  * trickster has nothing to add to the player and scores the same, give or take the player's pump into that drop. The same for
- * `skills/tricks` against `skills/none` there: no air, nothing to do tricks in.
+ * `skills/tricks` against `skills/none` there: no air, nothing to do tricks in. And `skills/pop` against `skills/none`: its one lip is a
+ * bridge's drop, which the expert does not pop (popping it crashed), so a pop changes nothing.
  */
-export const EXEMPT: ReadonlySet<string> = new Set(['duffman:trickster>player', 'duffman:skills/tricks>skills/none']);
+export const EXEMPT: ReadonlySet<string> = new Set(['duffman:trickster>player', 'duffman:skills/tricks>skills/none', 'duffman:skills/pop>skills/none']);
 
 export interface LadderResult {
   /** Rungs broken that are not in `KNOWN_BREAKS`. */
@@ -49,7 +39,7 @@ export interface LadderResult {
   known: string[];
 }
 
-export function ladder(s: Summary): LadderResult {
+export function ladder(s: Summary, knownBreaks: ReadonlySet<string> = KNOWN_BREAKS): LadderResult {
   const trails = [...new Set(Object.keys(s.personas).map((k) => k.split(':')[0]!))];
   const broken: string[] = [];
   const known: string[] = [];
@@ -64,9 +54,9 @@ export function ladder(s: Summary): LadderResult {
       seen.add(id);
       if (b.score > w.score) continue;
       const line = `${id}: ${better} scored ${b.score}, ${worse} ${w.score}`;
-      (KNOWN_BREAKS.has(id) ? known : broken).push(line);
+      (knownBreaks.has(id) ? known : broken).push(line);
     }
   }
-  const stale = [...KNOWN_BREAKS].filter((id) => seen.has(id) && !known.some((l) => l.startsWith(`${id}:`)));
+  const stale = [...knownBreaks].filter((id) => seen.has(id) && !known.some((l) => l.startsWith(`${id}:`)));
   return { broken, stale, known };
 }

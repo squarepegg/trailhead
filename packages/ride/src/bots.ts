@@ -14,8 +14,19 @@ export const coastBot: Bot = () => NO_INPUT;
 export const pedalBot: Bot = () => ({ ...NO_INPUT, pedal: true });
 
 export const EXPERT = {
-  /** Pop this many metres before a lip (hold) and release at the lip. */
-  popWindow: 3,
+  /**
+   * Pop a lip: hold from `popWindow` seconds before it and let go `popRelease` seconds before it (at the forward speed), so the push (about
+   * 0.1 s) is finished on the dirt. Let go at the lip, the push comes in the air and is lost, and the crouch has cost the kick-up its speed: on Crabapple
+   * that scored less than not popping. In time and not metres because a lip is built for a speed: a fixed 2 m is 0.14 s at Crabapple's
+   * 14 m/s but 0.2 s at a table's 10, and popping that early launched the rider past the landing. (0.35 s and 0.16 s are 5 m and 2.3 m at
+   * 14.3 m/s.) Some neighbouring values drop Dirt Merchant's slow gap into its pit; these sit in a band where all nine park trails and the
+   * three repo courses ride clean.
+   * A fork's lip is its deck's end, popped to the end (release 0).
+   */
+  popWindow: 0.35,
+  popRelease: 0.16,
+  /** Within this many metres of a lip the rider no longer brakes for it (what the pop window used to say, so a rider who does not pop rides as before). */
+  lipSettle: 3,
   /** Brake when faster than this and a lip is within `brakeRange` metres. */
   maxLipSpeed: 17,
   brakeRange: 30,
@@ -75,15 +86,19 @@ export function expertBot(skills: Skills = { pumpTerrain: true, pop: true }, bas
       if (f.x1 < b.x - 1 || f.x0 > b.x + EXPERT.brakeRange) continue;
       if (f.lip !== undefined && f.lip > b.x) {
         const d = f.lip - b.x;
-        if (d < EXPERT.popWindow) {
-          // A skinny's deck end is rolled, not popped: a pop off it on a steep section noses the bike into the landing.
+        // Time to the lip at the bike's forward speed (`d` is along x, and `speed` also counts the climb or the drop).
+        const t = d / Math.max(b.vx, 1);
+        if (t < EXPERT.popWindow) {
+          const release = f.kind === 'fork' ? 0 : EXPERT.popRelease;
+          // A skinny's deck end is rolled, not popped: a pop off it on a steep section noses the bike into the landing. A bridge's end is a
+          // drop off planks, with no kick-up to push out of: popping it from this far out landed Duffman's head first.
           // A fork's lip is its deck's end: popped only from the deck (a pop on the low line under it could come up through it).
-          pump = skills.pop && f.kind !== 'skinny' && (f.kind !== 'fork' || b.surface === 'wood');
-          special = true;
-        } else {
+          pump = skills.pop && t > release && f.kind !== 'skinny' && f.kind !== 'bridge' && (f.kind !== 'fork' || b.surface === 'wood');
+        }
+        special = true;
+        if (d >= EXPERT.lipSettle) {
           // Settle before a jump: no pumping on the approach, shed speed if it would overshoot. A jump built for a speed is judged by
           // the speed you would reach its lip at, since the approach can be a steep roll-in.
-          special = true;
           if (f.speed !== undefined) {
             if (d < EXPERT.speedRange && reach(run, f.lip) > f.speed + EXPERT.overSpeed) brake = true;
           } else if (b.speed > EXPERT.maxLipSpeed) brake = true;

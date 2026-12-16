@@ -2,6 +2,9 @@ import { describe, expect, it } from 'vitest';
 import { ladder } from './ladder.ts';
 import type { PersonaStat, Summary } from './stats.ts';
 
+/** A known-breaks list of the test's own, so the real one (empty when the game is right) does not decide these cases. */
+const LISTED = new Set(['crabapple:skills/pop>skills/none', 'demo+0d:expert>coast']);
+
 const p = (score: number): PersonaStat => ({ finished: true, crashes: 0, causes: [], seconds: 100, top: 20, air: 10, clean: 5, landings: 5, score, points: 0, flips: 0, sketchy: 0, maxCombo: 5, trickLandings: 0, tricks: {} });
 const sum = (t: string, scores: Record<string, number>): Summary => ({ personas: Object.fromEntries(Object.entries(scores).map(([b, s]) => [`${t}:${b}`, p(s)])), fuzz: {} });
 
@@ -21,18 +24,18 @@ describe('skill ladder', () => {
 
   it('accepts a listed skills break, reports it stale once repaired, and rejects an unlisted one', () => {
     const known = { 'skills/none': 5, 'skills/pop': 2, 'skills/tricks': 9 };
-    expect(ladder(sum('crabapple', known))).toEqual({ broken: [], stale: [], known: ['crabapple:skills/pop>skills/none: skills/pop scored 2, skills/none 5'] });
-    const repaired = ladder(sum('crabapple', { ...known, 'skills/pop': 6 }));
+    expect(ladder(sum('crabapple', known), LISTED)).toEqual({ broken: [], stale: [], known: ['crabapple:skills/pop>skills/none: skills/pop scored 2, skills/none 5'] });
+    const repaired = ladder(sum('crabapple', { ...known, 'skills/pop': 6 }), LISTED);
     expect(repaired.broken).toEqual([]);
     expect(repaired.stale).toEqual(['crabapple:skills/pop>skills/none']);
-    expect(ladder(sum('a-line', { ...known, 'skills/pop': 6, 'skills/tricks': 4 })).broken).toEqual(['a-line:skills/tricks>skills/none: skills/tricks scored 4, skills/none 5']);
-    expect(ladder(sum('a-line', known)).broken).toEqual(['a-line:skills/pop>skills/none: skills/pop scored 2, skills/none 5']);
+    expect(ladder(sum('a-line', { ...known, 'skills/pop': 6, 'skills/tricks': 4 }), LISTED).broken).toEqual(['a-line:skills/tricks>skills/none: skills/tricks scored 4, skills/none 5']);
+    expect(ladder(sum('a-line', known), LISTED).broken).toEqual(['a-line:skills/pop>skills/none: skills/pop scored 2, skills/none 5']);
   });
 
   it('accepts a listed repo-course loss to the coaster, and rejects the same loss on a park trail', () => {
     const s = { coast: 9, expert: 3 };
-    expect(ladder(sum('demo+0d', s)).known).toHaveLength(1);
-    expect(ladder(sum('a-line', s)).broken).toHaveLength(1);
+    expect(ladder(sum('demo+0d', s), LISTED).known).toHaveLength(1);
+    expect(ladder(sum('a-line', s), LISTED).broken).toHaveLength(1);
   });
 
   it('skips a rung whose personas did not run', () => {
