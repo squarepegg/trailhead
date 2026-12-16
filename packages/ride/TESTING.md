@@ -34,8 +34,7 @@ pnpm --filter @viz/ride dev        # http://localhost:5200
   on the start and end cards, keys 1 to 9 pick a trail and the address follows. Ids: `crank-it-up`, `b-line` (blues), `a-line`,
   `freight-train`, `duffman` (blacks), `dirt-merchant`, `joyride`, `schleyer` (double blacks), `crabapple` (pro line).
 - `/?demo` rides simulated repos, so the course is always the same. `?user=<name>` rides that GitHub user's public repos.
-- `/?demo&view=3d` or **V** switches to the 2.5D view.
-- `/sandbox.html` is the flat pump-track sandbox.
+- There is one view: the 2.5D hand-drawn ink view, with the HUD over it. The page to open is `/` (A-Line) or `/?trail=<id>`.
 - `?tune` adds the tuning sliders.
 
 Controls: Space, W, Up or Enter to start. M mutes, R restarts. The legend on screen has the rest.
@@ -107,9 +106,6 @@ They start their own dev server on port 5210 and:
   late and early pumps must still clear the jump trails; never braking on Crabapple Hits and Freight Train must crash only by
   overshooting, and the game must say so after every crash, never CASED IT; and `keyboard-trickster` must land clean tricks on A-Line,
   Dirt Merchant and Crabapple Hits. Every ride must match Node bit for bit;
-- ride the pump-track sandbox (`sandbox.html`, auto mode) three times with real presses of Space: not pumping, pumping over the crest
-  into the trough, and pumping uphill. Each lap must take as long as it does in Node, pumping well must be over a second faster than
-  not pumping and pumping uphill slower (`sandbox.pw.ts`);
 - click through P and O: ride 8 s, save, open the file, watch it play back (`save-open.pw.ts`);
 - replay every recording inside the page with no game loop and compare the state hash with Node on every tick (`engine.pw.ts`).
 

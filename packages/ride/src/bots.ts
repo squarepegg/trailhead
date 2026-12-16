@@ -58,7 +58,7 @@ export interface Skills {
 /**
  * A rider who pedals, sheds speed before a jump that would overshoot, and (by `skills`) pumps rollers, pops lips and logs, hops onto
  * forks' high lines, and manuals pads.
- * Uses only the course and the bike state. `baseSlope` overrides the run's own baseline (the sandbox has one slope).
+ * Uses only the course and the bike state.
  */
 export function expertBot(skills: Skills = { pumpTerrain: true, pop: true }, baseSlope?: number): Bot {
   const nerve = skills.nerve ?? 0;

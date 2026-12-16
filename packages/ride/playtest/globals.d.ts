@@ -1,6 +1,6 @@
 import type { Outcome, Recording } from '../src/replay.ts';
 
-/** What the game and sandbox pages expose for headless checks (`__ride` in main.ts, `__sandbox` in sandbox-main.ts) and what the playtest's clock adds (`__clock`). */
+/** What the game page exposes for headless checks (`__ride` in main.ts) and what the playtest's clock adds (`__clock`). */
 declare global {
   interface Window {
     __ride: {
@@ -11,11 +11,6 @@ declare global {
       recording(): Recording | null;
       play(rec: unknown, name?: string): void;
       ride(rec: unknown): void;
-    };
-    __sandbox: {
-      readonly tel: { laps: { time: number; outcome: string; pumps: number }[]; cycles: unknown[] };
-      readonly mode: string;
-      readonly toasts: string[];
     };
     __clock: {
       sync(): void;

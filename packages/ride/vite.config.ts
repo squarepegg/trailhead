@@ -13,10 +13,10 @@ function build(): string {
   }
 }
 
-// Relative asset paths, so the build works under https://<user>.github.io/<repo>/. Two pages: the game and the pump-track sandbox.
+// Relative asset paths, so the build works under https://<user>.github.io/<repo>/. One page: the game.
 export default defineConfig({
   base: './',
   define: { __BUILD__: JSON.stringify(build()) },
-  build: { target: 'es2022', rollupOptions: { input: { main: 'index.html', sandbox: 'sandbox.html' } } },
+  build: { target: 'es2022', rollupOptions: { input: { main: 'index.html' } } },
   test: { setupFiles: ['src/test-setup.ts'] },
 });

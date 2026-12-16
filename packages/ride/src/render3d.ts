@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { riders } from './rivals.ts';
 import { gradeAt, signText, type Course } from './course.ts';
 import { FEEL } from './feel.ts';
 import { focusY } from './camera.ts';
@@ -415,8 +416,8 @@ export class Scene3D {
     this.#ground = new Group3D(course);
     this.#world = this.#ground.group;
     this.#scene.add(this.#world);
-    this.#ghosts = course.stretches.map((s) => {
-      const gm = new BikeModel({ frame: `hsl(${s.view.hue} 55% 30%)`, jersey: `hsl(${s.view.hue} 60% 45%)`, pants: '#2a2e36', helmet: `hsl(${s.view.hue} 40% 80%)`, ghost: true });
+    this.#ghosts = riders(course).map((v) => {
+      const gm = new BikeModel({ frame: `hsl(${v.hue} 55% 30%)`, jersey: `hsl(${v.hue} 60% 45%)`, pants: '#2a2e36', helmet: `hsl(${v.hue} 40% 80%)`, ghost: true });
       this.#scene.add(gm.root);
       return gm;
     });
