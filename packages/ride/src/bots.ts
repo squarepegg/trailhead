@@ -83,6 +83,8 @@ export function expertBot(skills: Skills = { pumpTerrain: true, pop: true }, bas
     let pump = false;
     let brake = false;
     let special = false;
+    /** A jump built for a speed is being taken too fast: that brake wins over a pop's pump (see the return). */
+    let overSpeed = false;
     let onRollers = false;
     let lean: -1 | 0 = 0;
     for (const f of run.course.features) {
@@ -103,7 +105,7 @@ export function expertBot(skills: Skills = { pumpTerrain: true, pop: true }, bas
           // Settle before a jump: no pumping on the approach, shed speed if it would overshoot. A jump built for a speed is judged by
           // the speed you would reach its lip at, since the approach can be a steep roll-in.
           if (f.speed !== undefined) {
-            if (d < k.speedRange && reach(run, f.lip) > f.speed + k.overSpeed) brake = true;
+            if (d < k.speedRange && reach(run, f.lip) > f.speed + k.overSpeed) brake = overSpeed = true;
           } else if (b.speed > k.maxLipSpeed) brake = true;
         }
       }
@@ -157,7 +159,9 @@ export function expertBot(skills: Skills = { pumpTerrain: true, pop: true }, bas
         nextTrick = nextTrick === 'whip' ? 'barspin' : 'whip';
       }
     }
-    return { pedal: true, brake: brake && !pump && lean === 0, pump, lean, stroke: 0, tricks };
+    // A pump cancels a brake, except for a jump built for a speed that is being taken too fast: the pop holds from `popWindow` out, which on
+    // a 14 m/s approach is 5 m of the braking zone, and a rider with a short `speedRange` or a long `popWindow` reached the lip 3 m/s over.
+    return { pedal: true, brake: brake && (!pump || overSpeed) && lean === 0, pump, lean, stroke: 0, tricks };
   };
 }
 
