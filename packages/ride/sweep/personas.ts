@@ -1,4 +1,4 @@
-import { expertBot, PLAYER, playerBot, type Bot, type Skills } from '../src/bots.ts';
+import { EXPERT, expertBot, PLAYER, playerBot, type Bot, type Skills, type Tuning } from '../src/bots.ts';
 import { BOTS } from '../src/replay-cli.ts';
 
 /** The scripted riders, one run each per trail: they are deterministic, so repeating one adds nothing. */
@@ -40,5 +40,27 @@ export function fuzzParams(seed: number): FuzzParams {
   const pumpFrom = q(0, 20);
   return { brakeRange: q(0, 2 * PLAYER.brakeRange), over: q(-1, 5), pumpFrom, pumpTo: q(-2, pumpFrom) };
 }
+
+/** How far a fuzzed expert's numbers stray from `EXPERT`: each is scaled by a factor in 1 +- this. */
+export const EXPERT_SPREAD = 0.3;
+
+/**
+ * A random `expertBot`: every number in `EXPERT` scaled by its own factor in 1 +- `EXPERT_SPREAD` (so a tuned value that only works in a
+ * narrow band shows up as a failing player), `popRelease` kept inside `popWindow`. Returns the tuning and the factors (for the blame table).
+ */
+export function expertTuning(seed: number): { tuning: Tuning; factors: Record<string, number> } {
+  const r = rng(seed * 104729 + 3);
+  const tuning = { ...EXPERT } as Tuning;
+  const factors: Record<string, number> = {};
+  for (const key of Object.keys(EXPERT) as (keyof Tuning)[]) {
+    const f = Math.round((1 - EXPERT_SPREAD + 2 * EXPERT_SPREAD * r()) * 100) / 100;
+    factors[key] = f;
+    tuning[key] = Math.round(EXPERT[key] * f * 1000) / 1000;
+  }
+  tuning.popRelease = Math.min(tuning.popRelease, tuning.popWindow - 0.05);
+  return { tuning, factors };
+}
+
+export const expertFuzzBot = (seed: number): (() => Bot) => () => expertBot({ pumpTerrain: true, pop: true }, undefined, expertTuning(seed).tuning);
 
 export const fuzzBot = (p: FuzzParams): (() => Bot) => () => playerBot(p);

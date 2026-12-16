@@ -4346,5 +4346,194 @@
     "pumpTo": 6.7
    }
   }
+ },
+ "expertFuzz": {
+  "a-line": {
+   "n": 40,
+   "finished": 40,
+   "clean": 40,
+   "crashes": 0,
+   "causes": {},
+   "medianScore": 9076,
+   "lowestScore": 5546,
+   "belowSteady": 3,
+   "blame": []
+  },
+  "b-line": {
+   "n": 40,
+   "finished": 40,
+   "clean": 40,
+   "crashes": 0,
+   "causes": {},
+   "medianScore": 6848,
+   "lowestScore": 4618,
+   "belowSteady": 2,
+   "blame": []
+  },
+  "crabapple": {
+   "n": 40,
+   "finished": 38,
+   "clean": 38,
+   "crashes": 6,
+   "causes": {
+    "overshot": 6
+   },
+   "medianScore": 3076,
+   "lowestScore": 2540,
+   "belowSteady": 1,
+   "blame": [
+    {
+     "param": "forkHold",
+     "failed": 1.24,
+     "clean": 1.01
+    },
+    {
+     "param": "manualFrom",
+     "failed": 0.86,
+     "clean": 1.06
+    },
+    {
+     "param": "popRelease",
+     "failed": 1.17,
+     "clean": 0.97
+    }
+   ]
+  },
+  "crank-it-up": {
+   "n": 40,
+   "finished": 40,
+   "clean": 40,
+   "crashes": 0,
+   "causes": {},
+   "medianScore": 7781,
+   "lowestScore": 5032,
+   "belowSteady": 2,
+   "blame": []
+  },
+  "demo+0d": {
+   "n": 4,
+   "finished": 4,
+   "clean": 4,
+   "crashes": 0,
+   "causes": {},
+   "medianScore": 43350,
+   "lowestScore": 43241,
+   "belowSteady": 0,
+   "blame": []
+  },
+  "demo+10d": {
+   "n": 4,
+   "finished": 4,
+   "clean": 4,
+   "crashes": 0,
+   "causes": {},
+   "medianScore": 34523,
+   "lowestScore": 34216,
+   "belowSteady": 0,
+   "blame": []
+  },
+  "demo+120d": {
+   "n": 4,
+   "finished": 4,
+   "clean": 4,
+   "crashes": 0,
+   "causes": {},
+   "medianScore": 2571,
+   "lowestScore": 2512,
+   "belowSteady": 0,
+   "blame": []
+  },
+  "dirt-merchant": {
+   "n": 40,
+   "finished": 38,
+   "clean": 36,
+   "crashes": 8,
+   "causes": {
+    "overshot": 5,
+    "stalled": 3
+   },
+   "medianScore": 6502,
+   "lowestScore": 5102,
+   "belowSteady": 0,
+   "blame": [
+    {
+     "param": "maxLipSpeed",
+     "failed": 1.24,
+     "clean": 0.93
+    },
+    {
+     "param": "speedRange",
+     "failed": 0.77,
+     "clean": 1.01
+    },
+    {
+     "param": "popRelease",
+     "failed": 0.8,
+     "clean": 1
+    }
+   ]
+  },
+  "duffman": {
+   "n": 40,
+   "finished": 40,
+   "clean": 40,
+   "crashes": 0,
+   "causes": {},
+   "medianScore": 781,
+   "lowestScore": 781,
+   "belowSteady": 0,
+   "blame": []
+  },
+  "freight-train": {
+   "n": 40,
+   "finished": 40,
+   "clean": 40,
+   "crashes": 0,
+   "causes": {},
+   "medianScore": 6883,
+   "lowestScore": 5656,
+   "belowSteady": 0,
+   "blame": []
+  },
+  "joyride": {
+   "n": 40,
+   "finished": 37,
+   "clean": 36,
+   "crashes": 10,
+   "causes": {
+    "overshot": 10
+   },
+   "medianScore": 3209,
+   "lowestScore": 2974,
+   "belowSteady": 0,
+   "blame": [
+    {
+     "param": "speedRange",
+     "failed": 0.75,
+     "clean": 1.02
+    },
+    {
+     "param": "maxLipSpeed",
+     "failed": 1.18,
+     "clean": 0.94
+    },
+    {
+     "param": "forkRelease",
+     "failed": 0.77,
+     "clean": 0.99
+    }
+   ]
+  },
+  "schleyer": {
+   "n": 40,
+   "finished": 40,
+   "clean": 40,
+   "crashes": 0,
+   "causes": {},
+   "medianScore": 2448,
+   "lowestScore": 2144,
+   "belowSteady": 0,
+   "blame": []
+  }
  }
 }
