@@ -138,6 +138,23 @@ removed. The rungs also say a skill never costs points (`skills/tricks` and `ski
 The Ride sweep workflow runs it on every
 pull request and fails on any difference from the baseline; its artifact has the full tables.
 
+## Real-time perf soak
+
+```sh
+pnpm --filter @viz/ride perf                     # builds, then rides every trail 30 s each (about 6 minutes)
+SOAK_SECONDS=60 SOAK_TRAIL=crabapple pnpm --filter @viz/ride perf     # one trail ('demo' is the repo course), longer
+```
+
+`perf/soak.pw.ts` serves a production build (`vite preview`) and rides each park trail and the repo course in Chromium on the keyboard
+with the expert's key plan, pressed by synthetic key events inside the page (`perf/hook.ts`, so no test round trips) and restarted
+when a run ends. Unlike `playtest`, the clock is the real one. After a 5 s warm-up it measures for `SOAK_SECONDS`: the gaps between
+animation frames, how long the game's own frame callback runs (the headroom, since a display caps the gaps at 16.7 ms), main-thread long
+tasks, the sim's ticks per second against real time (a slow frame slows the sim), page errors, and the JS heap after a forced GC at
+the start and the end (growth means a leak). It fails over `perf/budget.json`: `local` thresholds, or the more generous `ci` ones when
+`CI` is set (a software-rendered runner draws far slower than a GPU); any page error fails. Results go to `perf/out/perf.jsonl` and
+`perf/out/perf.md` (git-ignored). The Ride perf soak workflow runs it nightly and on demand and uploads both, and shows the table on
+the run's summary. It is not part of `pnpm test` or the PR checks.
+
 ## 6. The ink look
 
 Open `/?demo&view=3d&look=ink`, or press **K** in the game to toggle it (it switches to the 2.5D view). Check the browser console for
