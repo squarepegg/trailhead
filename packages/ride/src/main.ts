@@ -100,7 +100,7 @@ function newRun(b: Built): Run {
 /** Point the camera, effects and event counters at `r`. */
 function watch(r: Run): void {
   const c = r.course;
-  camera.snap(r.bike, c.ground.line(r.bike.x), innerHeight, FEEL, gradeAt(c, r.bike.x));
+  camera.snap();
   view.fx = new Fx(r.bike);
   seenLandings = seenCrash = seenMoves = 0;
   seenImpact = r.bike.impactSeq;
@@ -392,7 +392,7 @@ function frame(now: number): void {
     }
     const b = run.bike;
     sound.update(phase === 'run' ? { speed: b.speed, surface: b.surface, brake: nextControls().brake } : { speed: 0, surface: 'air', brake: false });
-    camera.follow(dt, b, run.course.ground.line(b.x), innerHeight, FEEL, gradeAt(run.course, b.x));
+    camera.follow(dt);
     const shake = camera.shake(b.speed);
     view.shakeX = shake.x;
     view.shakeY = shake.y;
@@ -408,7 +408,8 @@ function frame(now: number): void {
     if (scene3d.course !== run.course) scene3d.load(run.course);
     scene3d.render(view);
     drawOverlay(view);
-    scene3d.drawLabels(ctx);
+    // The trail chooser fills the start and end cards: no names floating over it.
+    if (!view.park || phase === 'run') scene3d.drawLabels(ctx);
   }
   requestAnimationFrame(frame);
 }

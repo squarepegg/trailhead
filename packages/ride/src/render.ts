@@ -207,10 +207,17 @@ function drawHud(v: View): void {
   ctx.fillStyle = '#222';
   if (v.park && v.phase !== 'run') drawTrailChooser(v, v.park);
   if (v.phase === 'ready') {
-    ctx.font = '600 20px system-ui, sans-serif';
-    ctx.fillText('Press Space or ↑ to start · 3 lives · R restarts · M sound · P saves a recording · O watches one', W / 2, H * 0.2);
-    ctx.font = '13px system-ui, sans-serif';
-    ctx.fillText('pedalling is automatic · ↓ brake · Space: hold to load, let go to pump or hop · in the air: ← → flip, Z X C ↑ ↓ Space tricks', W / 2, H * 0.2 + 24);
+    // Between the score block and the leaderboard, on a panel (the 3D scene behind can be dark).
+    const w = W - 540;
+    const cx = W / 2;
+    ctx.fillStyle = '#ffffffc0';
+    ctx.fillRect(cx - w / 2, H * 0.2 - 28, w, 62);
+    ctx.fillStyle = '#222';
+    ctx.textAlign = 'center';
+    ctx.font = '600 18px system-ui, sans-serif';
+    ctx.fillText('Space or ↑ to drop in · 3 lives · R restarts · M sound', cx, H * 0.2, w - 16);
+    ctx.font = '12px system-ui, sans-serif';
+    ctx.fillText('pedalling is automatic · ↓ brake · Space: hold to load, let go to pump or hop · in the air: ← → flip, Z X C ↑ ↓ Space tricks', cx, H * 0.2 + 22, w - 16);
   }
   if (v.phase === 'over') {
     const w = 360;
