@@ -46,7 +46,7 @@ Built to test whether the core loop is fun alone. Slope -0.03, 10 rollers of 12 
 
 1. Owner plays the game and the sandbox (`?mode=auto`) and says what is missing; judge feel only through that plus numbers.
 2. Score system around skill: flow, trick chains, a multiplier you can lose, risk lines (greedy line per feature). Whoops pumping, manuals, earned landing assist are not built.
-3. Rivals: either cap their pace to a human range or run them through the bike sim with bots (preferred: passing a repo then means riding better).
+3. Rivals: built as bots through the bike sim (see "Rivals as bots"); passing one is not yet earned by skill on time (the course governs speed).
 4. Goals and loop (par times and medals per repo, best-run ghost, sector splits, named rival); variety (stretch grammar, daily seed); live data as events (new push spawns a kicker with the commit message). Keep the provenance rule: every hill, colour, label and ghost maps to a named repo field or is labelled decoration; data never decides the score.
 5. Put `TRICK` and `PEDAL` numbers on `?tune`; trick sounds and juice; more tricks.
 6. Seen, not changed: a double or gap can crash a pedal-only rider repeatedly at the same spot (it dies in 3 lives), by design.
@@ -225,6 +225,16 @@ Open item 2, first gate. `bike.ts` only (no new file); numbers on `?tune` in `TU
 - **Ladder, demo course, 390 s cap, before -> after:** coast 12.0k -> 16.7k and pedal-only 12.1k -> 16.8k (both out, 3 crashes, x 1594); safe 28.8k -> 39.0k; plus pump 29.1k -> 39.4k; expert 33.3k -> 44.9k (1.14x pump); plus tricks 189k -> 313k (7.0x expert, was 5.7x). Expert / pedal-only 2.67x (was 2.75x). All finishers 0 crashes. Skill thresholds in `skill.test.ts` unchanged and pass.
 - **Tests.** `bike.test.ts` "flow": riding does not charge, a clean flip does and the next landing pays more with a full meter, decay/brake/respawn, height paid. Three replay fixtures re-recorded with `UPDATE_REPLAYS=1` (`expect` only). Ride tests: 471 pass, 1 fails: `fmath.test.ts` (fmath differs from this Node's `Math` for some `sin`/`cos`; untouched by this change, not investigated).
 - **Not built:** greedy risk lines per feature beyond the fork's HIGH LINE and moves (carrying speed into a lip, higher line = more multiplier); chaining tricks within one jump already multiplies (`TRICK.variety`). Height does not yet reward going higher than the reference flight. Trickster at 7x expert suggests flow plus combo may over-pay tricks: owner to judge before step 2 (rivals as bots).
+
+### Rivals as bots, item 3 (2026-12-16, waiting on the owner to play it)
+
+- **What changed.** `rivals.ts`: a `Rival` is a bot (`expertBot`) riding its own `Run` (own `Bike`, checkpoints, crashes, respawn at 9 m/s; `RIVAL.lives` 999 so a fall costs time, not the run) on the same course; `Rival.x/speed` mirror its bike. The ghost line, `paceFor` and `stepRivals(course, ...)` pacing are gone. `Run` builds them (new last constructor arg `rivals`, false for a rival's own run) and `Run.digest` hashes each rival's full run state, so recordings cover them (3 fixtures re-recorded).
+- **Skill from a repo field.** `skillOf(heat) = 1 - exp(-heat/6)`. `skillsFor`: nerve runs -4 (cold) to +3 (hot); from skill 0.4 a rival also pumps terrain and pops lips. New `Skills.nerve` in `bots.ts`: extra m/s over a lip's design speed (and over `maxLipSpeed`) it lets through before braking. Data only sets the rival's riding, never the score. Start order: most skilled furthest ahead.
+- **Measured (demo course, expert-bot sweep over nerve).** Finish time 366 s at nerve 0 to 425 s at -4 (a 16% spread); +1..+4 gain only 1 to 5 s (372 -> 367); +6 crashes (10 crashes, out at x 1534). Hence the range -4..+3.
+- **Pass scoring.** A rival that falls back to its checkpoint is not passed (`passed` needs the rival to have moved forward).
+- **Limit, read this before step 3.** On a jump line the course is the speed governor: lips are sized to one speed, run-ups shed the rest, and every bot that does not crash rides about 13 m/s. So skill moves a rider's finish time only by how much it brakes, a few percent, and pumping/popping gain none. Demo course ranks, 7 riders: a braking safe rider finishes 1/7, the full expert 6/7 and bold (nerve 3) 3/7, all within 8 s of each other at the line. Passing a hot repo is therefore not yet "riding better": a flawless player ties the hot bots. Rivals freeze when the player's run ends.
+- **Tests.** New `rivals.test.ts`: own bike on the same ground, start order by heat, positions come from the sim, skill from heat, hotter finishes sooner and all finish, pass rule. 476 of 477 ride tests pass; the one failure is the pre-existing `fmath.test.ts`.
+- **Not built:** rivals scored on points (flow, tricks); a way for a human to out-ride the hot bots on time (needs speed to be earnable on the line, e.g. faster lines past the reference lip); step 3 goals and loop.
 
 ### Prompt for the next session
 
