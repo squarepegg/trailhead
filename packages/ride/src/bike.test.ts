@@ -153,6 +153,54 @@ describe('bike', () => {
     expect(b.crashed).toBe(true);
   });
 
+  describe('flow', () => {
+    /** A clean backflip off a 22 m drop onto a long slope, ridden to the end of the landing's 0.4 s proof. */
+    const flipLanding = (before = (_b: Bike) => {}) => {
+      const g = new Ground([0, 400], [0, -120]);
+      const b = new Bike(g, undefined, 2, 10);
+      Object.assign(b, { y: g.height(2) + 22, vx: 12, vy: 0, angle: Math.atan(-0.3) });
+      before(b);
+      let n = 0;
+      while (!b.grounded && n++ < 120 * 10) b.step({ ...NO_INPUT, lean: b.airRot < 5.5 ? -1 : 0 });
+      run(b, NO_INPUT, 1.5);
+      return b;
+    };
+
+    it('riding alone never charges it, a clean flip does and the next landing pays for it', () => {
+      expect(run(new Bike(slope, undefined, 2, 12), NO_INPUT, 5).flow).toBe(0);
+      const b = flipLanding();
+      expect(b.last?.clean).toBe(true);
+      expect(b.last!.flips).toBeGreaterThanOrEqual(1);
+      expect(b.flow).toBeGreaterThan(0.3);
+      expect(b.multiplier).toBeCloseTo((1 + b.combo) * (1 + TUNING.flowBonus * b.flow));
+      // The same landing with a charged meter scores more than with an empty one.
+      const empty = flipLanding().last!.points;
+      const charged = flipLanding((x) => { x.flow = 1; }).last!.points;
+      expect(charged).toBeGreaterThan(empty);
+    });
+
+    it('drains by itself, faster under the brake, and is emptied by a respawn', () => {
+      const t = (brake: boolean) => {
+        const b = new Bike(slope, undefined, 2, 12);
+        b.flow = 1;
+        return run(b, { ...NO_INPUT, brake }, 1).flow;
+      };
+      expect(t(false)).toBeCloseTo(1 - TUNING.flowDecay, 2);
+      expect(t(true)).toBeLessThan(0.4);
+      const b = new Bike(slope, undefined, 2, 12);
+      b.flow = 1;
+      b.respawn(100, 9);
+      expect(b.flow).toBe(0);
+    });
+
+    it('a jump pays for its height, and the height is of the jump just landed (not the last one)', () => {
+      const hi = flipLanding().last!.height;
+      expect(hi).toBeGreaterThan(15);
+      const b = flipLanding();
+      expect(b.last!.points).toBeGreaterThanOrEqual(Math.round(b.last!.height * TUNING.heightPts));
+    });
+  });
+
   it('respawn puts the bike upright and rolling, and drops the combo', () => {
     const b = new Bike(slope, undefined, 2, 8);
     b.combo = 3;

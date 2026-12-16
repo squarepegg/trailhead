@@ -496,7 +496,7 @@ function drawHud(v: View): void {
   ctx.font = '600 22px system-ui, sans-serif';
   ctx.fillText(String(run.score), 16, 32);
   ctx.font = '12px system-ui, sans-serif';
-  ctx.fillText(`${b.speed.toFixed(0)} m/s · x${b.multiplier} combo · best ${v.best}`, 16, 50);
+  ctx.fillText(`${b.speed.toFixed(0)} m/s · x${b.multiplier.toFixed(1)} combo · flow ${Math.round(b.flow * 100)}% · best ${v.best}`, 16, 50);
   ctx.fillText(`${'♥'.repeat(run.lives)}${'♡'.repeat(Math.max(0, 3 - run.lives))} · ${run.passes} passed · rank ${run.rank}/${run.rivals.length + 1}`, 16, 66);
   ctx.fillText(v.status, 16, H - 14);
 

@@ -1081,16 +1081,16 @@
   ]
  ],
  "expect": {
-  "hash": "b26ac2db32f6b29f",
+  "hash": "32b248bc009f6263",
   "ticks": 15658,
   "time": 130.483333333379,
-  "score": 34707,
+  "score": 60335,
   "crashes": 3,
   "lives": 0,
   "finished": false,
   "dead": true,
   "x": 1357.850961487824,
-  "points": 34301,
+  "points": 59929,
   "movePoints": 240,
   "passes": 1
  }
