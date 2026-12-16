@@ -244,6 +244,15 @@ The owner played the bot-rivals build: "no different, skill makes no difference,
 - **Measured, demo course.** Rivals finish 16k, 45k, 89k, 104k, 168k, 176k. A bot that does tricks on every 6th, 3rd, 2nd and every landing ranks 5, 4, 3 and 1 (79k, 103k, 141k, 313k); the steady and pump bots rank last. In the browser a rider who only taps Z/X in the air at random ranked 6/7 after 60 s (2.0k vs 2.0k to 6.1k).
 - **Not done.** Speed is still not earnable on time (above); the course looks the same; rivals still freeze when the player's run ends; no human has played this build.
 
+### Jump-line rework for earnable speed: tried, not shipped (2026-12-16)
+
+Owner asked to rework the jump line so speed is earnable. Experiments (reverted; bots on the demo course and on the park trails A-Line, Freight Train, Crabapple Hits; `LINE` and `TUNING` overrides in a throwaway test) found:
+- **The do-nothing rider is already the fastest.** With the speed-shedding run-ups off (`shed` 0, every lip carries the speed it arrives with) and the landing window widened (`long` 4.5), the pedal-only bot that never brakes finished A-Line in 86 s, the same as the best bot (nerve 3, pump, pop: 85 to 86 s) and faster than the braking bot (88 s). The line is built around that rider (the reference), so skill can only lose time by braking, not gain it. Shedding off alone made every rider about 7% faster (demo 368 -> 343 s) without separating anyone.
+- **Pump sections give nothing.** Replacing each berm stretch with rollers (3 to 8 rollers of 11 to 14 m, grades 3 to 16%, amplitude 0.7 to 1.2) gained the pump bot 0 to 0.6 m/s over a section, and on steep grades it lost time. The old "pump 14.7 vs 12 m/s" figure holds only on the sandbox's -3% 12 m rollers over 140 m. Making the pump 4x stronger (`pumpReach` 1) bought 1 to 3 s on a 105 s lap.
+- **Lower air drag breaks the other chunks.** `airDrag` 0.4 stalls the demo's send and tech chunks (20 crashes, out by x 1900); 0.3 breaks A-Line too (58 crashes); 0.2 fails to build ("reference rider crashed"). The adaptive A-Line builder copes down to about 0.4, the chunk library (`DESIGN_SPEED` 14) does not.
+- **Conclusion.** Drag governs speed: coasting on these grades is already near the best a rider can carry, and pumping adds under 1 m/s. Earning speed needs a new energy source (a stronger or differently timed pump, or terrain that rewards it) decided on feel, not a line tweak. Score is the axis where skill separates today.
+- **Seen in the browser on the real default page.** `/` is the bike park, and a trail has exactly one rival (its own repo, e.g. "A-Line · heat 5.0", 680 points after 8 s), not the demo's six. The trail chooser covered the controls legend on the start card; the legend is now hidden under it.
+
 ### Prompt for the next session
 
 ```text
