@@ -40,6 +40,19 @@ describe('expert fuzz', () => {
     expect(pulledIn, 'some seeds pull the release inside the window').toBeGreaterThan(0);
   });
 
+  it('ranks the blame on the unrounded means, and rounds only what it stores', () => {
+    const fz = (seed: number, o: Partial<Row>, factors: Record<string, number>) => row({ key: `x${seed}`, kind: 'expertfuzz', bot: 'expertfuzz', seed, factors, ...o });
+    // Gaps between failed and clean means: b 0.018, c 0.014, a 0.012. Rounded first, a would be 0.02 and win.
+    const s = summarize([
+      fz(0, {}, { a: 1.004, b: 1.006, c: 1.0, d: 1, e: 1 }),
+      fz(1, {}, { a: 1.004, b: 1.006, c: 1.0, d: 1, e: 1 }),
+      fz(2, { finished: false, crashes: 1, causes: ['head'] }, { a: 1.016, b: 1.024, c: 1.014, d: 1, e: 1 }),
+      fz(3, { finished: false, crashes: 1, causes: ['head'] }, { a: 1.016, b: 1.024, c: 1.014, d: 1, e: 1 }),
+    ]);
+    expect(s.expertFuzz.t!.blame.map((x) => x.param)).toEqual(['b', 'c', 'a']);
+    expect(s.expertFuzz.t!.blame[0]).toEqual({ param: 'b', failed: 1.02, clean: 1.01 });
+  });
+
   it('counts the clean ones, the causes, those under steady, and blames the number that differs most between failed and clean', () => {
     const fz = (seed: number, o: Partial<Row>, factors: Record<string, number>) => row({ key: `x${seed}`, kind: 'expertfuzz', bot: 'expertfuzz', seed, factors, ...o });
     const s = summarize([

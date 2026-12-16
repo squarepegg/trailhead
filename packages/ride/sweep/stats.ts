@@ -115,7 +115,7 @@ export function summarize(rows: Row[]): Summary {
     for (const r of rs) for (const c of r.causes) causes[c] = (causes[c] ?? 0) + 1;
     const failed = rs.filter((r) => !ok(r));
     const mean = (xs: Row[], k: string) => (xs.length ? xs.reduce((a, r) => a + (r.factors?.[k] ?? 1), 0) / xs.length : 1);
-    const blame = failed.length && clean.length ? Object.keys(rs[0]!.factors ?? {}).map((param) => ({ param, failed: round(mean(failed, param)), clean: round(mean(clean, param)) })).sort((a, b) => Math.abs(b.failed - b.clean) - Math.abs(a.failed - a.clean) || (a.param < b.param ? -1 : 1)).slice(0, 3) : [];
+    const blame = failed.length && clean.length ? Object.keys(rs[0]!.factors ?? {}).map((param) => ({ param, failed: mean(failed, param), clean: mean(clean, param) })).sort((a, b) => Math.abs(b.failed - b.clean) - Math.abs(a.failed - a.clean) || (a.param < b.param ? -1 : 1)).slice(0, 3).map((x) => ({ param: x.param, failed: round(x.failed), clean: round(x.clean) })) : [];
     expertFuzz[trail] = {
       n: rs.length,
       finished: rs.filter((r) => r.finished).length,
