@@ -10,7 +10,8 @@
     "replay": "node src/replay-cli.ts",
     "playtest": "playwright test",
     "sweep": "node sweep/run.ts && node sweep/report.ts",
-    "sweep:update": "node sweep/run.ts && node sweep/report.ts --update"
+    "sweep:update": "node sweep/run.ts && node sweep/report.ts --update",
+    "perf": "vite build && playwright test -c perf/playwright.config.ts"
   },
   "dependencies": {
     "@viz/core": "workspace:*",

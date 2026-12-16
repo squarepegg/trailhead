@@ -1,0 +1,54 @@
+name: Ride perf soak
+
+# Rides every park trail and the repo course on the keyboard for SOAK_SECONDS each, in real time on a production build, and fails if the
+# frame gaps, long tasks, the sim's pace or the heap are over packages/ride/perf/budget.json (the `ci` budget). Not part of the PR checks: it
+# is slow, and a software-rendered runner is noisy. It runs nightly, on demand, and on a PR that changes the soak itself.
+on:
+  schedule:
+    - cron: '17 5 * * *'
+  workflow_dispatch:
+    inputs:
+      seconds:
+        description: 'Seconds each trail is ridden'
+        default: '30'
+  pull_request:
+    paths: ['packages/ride/perf/**', '.github/workflows/perf.yml']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: perf-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  soak:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm --filter @viz/ride exec playwright install --with-deps --only-shell chromium
+      - run: pnpm --filter @viz/ride perf
+        env:
+          CI: '1'
+          SOAK_SECONDS: ${{ inputs.seconds || '30' }}
+      - if: always()
+        run: cat packages/ride/perf/out/perf.md >> "$GITHUB_STEP_SUMMARY"
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: perf-soak
+          path: |
+            packages/ride/perf/out/perf.jsonl
+            packages/ride/perf/out/perf.md
+            packages/ride/perf/out/playwright-report
+            packages/ride/perf/out/test-results
+          retention-days: 30
