@@ -91,5 +91,24 @@ export async function rideLikeNode(page: Page, info: TestInfo, rec: Recording, n
   return { got: got!, said };
 }
 
+/**
+ * The first `ticks` of a recording, with its outcome made by replaying that prefix in Node. For the long demo courses, where riding the
+ * whole lap through the 3D view in a browser takes minutes and the check is only that the browser and Node agree tick for tick.
+ */
+export function clip(rec: Recording, ticks: number): Recording {
+  if (rec.ticks <= ticks) return rec;
+  const inputs: [number, number][] = [];
+  let left = ticks;
+  for (const [mask, n] of rec.inputs) {
+    if (left <= 0) break;
+    const k = Math.min(n, left);
+    inputs.push([mask, k]);
+    left -= k;
+  }
+  const { require: _dropped, ...rest } = rec;
+  const prefix: Recording = { ...rest, ticks, inputs, strokes: rec.strokes?.filter(([t]) => t < ticks) };
+  return { ...prefix, expect: replay(prefix).outcome };
+}
+
 /** What the game should say for each crash in `rec`, in order. */
 export const crashText = (rec: Recording) => crashes(rec).map((c) => CRASH_TEXT[c.cause]);
