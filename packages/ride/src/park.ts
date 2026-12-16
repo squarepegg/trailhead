@@ -550,7 +550,7 @@ export const TRAILS: readonly Trail[] = [
         t.go(-0.15, 8, 6);
       });
       t.section('tech', 'Lower garden', () => {
-        t.go(-0.4, 3, 4);
+        t.go(-0.27, 14, 4);
         t.garden(8, 0.5, 1.2, 3);
         t.go(-0.3, 6, 4);
         t.roots(30, 0.25, 1.8);
