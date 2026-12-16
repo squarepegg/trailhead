@@ -13,7 +13,7 @@ export interface Raw {
   longTasks: [number, number][];
   /** Sim ticks gained per wall second, one entry per second the game was riding (120 is real time). */
   tickRates: number[];
-  /** Page errors and console errors. */
+  /** Page errors and console errors since the page loaded (the warm-up too: one there still fails the soak). */
   errors: number;
   /** Times the run ended and the driver restarted it. */
   restarts: number;

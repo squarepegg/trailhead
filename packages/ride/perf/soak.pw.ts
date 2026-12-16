@@ -34,7 +34,6 @@ async function heapMB(cdp: CDPSession): Promise<number> {
   return usedSize / 1e6;
 }
 
-test.describe.configure({ mode: 'serial' });
 test.beforeAll(() => {
   mkdirSync(OUT, { recursive: true });
   writeFileSync(resolve(OUT, 'perf.jsonl'), '');

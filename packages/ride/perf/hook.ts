@@ -90,7 +90,8 @@ export function install(): void {
         }
         if (now - lastSample.at >= 1000) {
           const dt = (ticks - lastSample.ticks) / ((now - lastSample.at) / 1000);
-          if (dt > 0) raw.tickRates.push(dt);
+          // A second with no progress counts as 0: a stalled sim must fail the pace budget, not vanish from it.
+          raw.tickRates.push(dt);
           lastSample = { at: now, ticks };
         }
       }
@@ -126,11 +127,14 @@ export function install(): void {
       releaseAll();
     },
     reset() {
+      // Timing starts now: the next frame gap and sim sample must not include the warm-up or the GC the test ran in between. Errors stay
+      // cumulative for the page: one during start-up or warm-up still fails the soak.
+      lastFrame = performance.now();
+      lastSample = { at: lastFrame, ticks: (window as unknown as { __ride?: { ticks: number } }).__ride?.ticks ?? 0 };
       raw.frames.length = 0;
       raw.work.length = 0;
       raw.longTasks.length = 0;
       raw.tickRates.length = 0;
-      raw.errors = 0;
       raw.restarts = 0;
     },
     read: () => structuredClone(raw),
