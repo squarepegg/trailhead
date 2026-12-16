@@ -23,8 +23,12 @@ describe('expert fuzz', () => {
   it('scales every EXPERT number by its own factor within the spread, the same for the same seed, and keeps the release inside the window', () => {
     expect(expertTuning(7)).toEqual(expertTuning(7));
     expect(expertTuning(7).tuning).not.toEqual(expertTuning(8).tuning);
+    let pulledIn = 0;
     for (let seed = 0; seed < 300; seed++) {
       const { tuning, factors } = expertTuning(seed);
+      // The recorded factor is the one ridden, also when the release was pulled inside the window.
+      expect(Math.abs(tuning.popRelease - EXPERT.popRelease * factors.popRelease!)).toBeLessThan(0.001);
+      if (tuning.popRelease === Math.round((tuning.popWindow - 0.05) * 1000) / 1000) pulledIn++;
       expect(Object.keys(factors).sort()).toEqual(Object.keys(EXPERT).sort());
       for (const [k, f] of Object.entries(factors)) {
         expect(f).toBeGreaterThanOrEqual(1 - EXPERT_SPREAD - 0.005);
@@ -33,6 +37,7 @@ describe('expert fuzz', () => {
       }
       expect(tuning.popRelease).toBeLessThan(tuning.popWindow);
     }
+    expect(pulledIn, 'some seeds pull the release inside the window').toBeGreaterThan(0);
   });
 
   it('counts the clean ones, the causes, those under steady, and blames the number that differs most between failed and clean', () => {

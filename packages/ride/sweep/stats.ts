@@ -55,7 +55,7 @@ export interface ExpertFuzzStat {
   /** Median and lowest score over the clean finishes, or null if none. */
   medianScore: number | null;
   lowestScore: number | null;
-  /** How many clean fuzzed experts scored less than `steady` (the same rider with no pop and no pumping): a skill should not cost points. */
+  /** How many clean fuzzed experts scored less than `steady` (the same rider with no skills): a skill should not cost points. */
   belowSteady: number;
   /** The numbers whose factor differs most between the experts that failed and those that rode clean (failed mean - clean mean), at most 3; empty if none failed. */
   blame: { param: string; failed: number; clean: number }[];

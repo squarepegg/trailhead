@@ -4354,9 +4354,9 @@
    "clean": 40,
    "crashes": 0,
    "causes": {},
-   "medianScore": 9076,
-   "lowestScore": 5546,
-   "belowSteady": 3,
+   "medianScore": 54605,
+   "lowestScore": 29558,
+   "belowSteady": 0,
    "blame": []
   },
   "b-line": {
@@ -4365,9 +4365,9 @@
    "clean": 40,
    "crashes": 0,
    "causes": {},
-   "medianScore": 6848,
-   "lowestScore": 4618,
-   "belowSteady": 2,
+   "medianScore": 40043,
+   "lowestScore": 24283,
+   "belowSteady": 0,
    "blame": []
   },
   "crabapple": {
@@ -4378,9 +4378,9 @@
    "causes": {
     "overshot": 6
    },
-   "medianScore": 3076,
-   "lowestScore": 2540,
-   "belowSteady": 1,
+   "medianScore": 21161,
+   "lowestScore": 17030,
+   "belowSteady": 0,
    "blame": [
     {
      "param": "forkHold",
@@ -4405,9 +4405,9 @@
    "clean": 40,
    "crashes": 0,
    "causes": {},
-   "medianScore": 7781,
-   "lowestScore": 5032,
-   "belowSteady": 2,
+   "medianScore": 37695,
+   "lowestScore": 23187,
+   "belowSteady": 0,
    "blame": []
   },
   "demo+0d": {
@@ -4416,8 +4416,8 @@
    "clean": 4,
    "crashes": 0,
    "causes": {},
-   "medianScore": 43350,
-   "lowestScore": 43241,
+   "medianScore": 284775,
+   "lowestScore": 277151,
    "belowSteady": 0,
    "blame": []
   },
@@ -4427,8 +4427,8 @@
    "clean": 4,
    "crashes": 0,
    "causes": {},
-   "medianScore": 34523,
-   "lowestScore": 34216,
+   "medianScore": 226493,
+   "lowestScore": 218596,
    "belowSteady": 0,
    "blame": []
   },
@@ -4438,8 +4438,8 @@
    "clean": 4,
    "crashes": 0,
    "causes": {},
-   "medianScore": 2571,
-   "lowestScore": 2512,
+   "medianScore": 17061,
+   "lowestScore": 16447,
    "belowSteady": 0,
    "blame": []
   },
@@ -4452,8 +4452,8 @@
     "overshot": 5,
     "stalled": 3
    },
-   "medianScore": 6502,
-   "lowestScore": 5102,
+   "medianScore": 39736,
+   "lowestScore": 28007,
    "belowSteady": 0,
    "blame": [
     {
@@ -4490,8 +4490,8 @@
    "clean": 40,
    "crashes": 0,
    "causes": {},
-   "medianScore": 6883,
-   "lowestScore": 5656,
+   "medianScore": 40680,
+   "lowestScore": 33248,
    "belowSteady": 0,
    "blame": []
   },
@@ -4503,8 +4503,8 @@
    "causes": {
     "overshot": 10
    },
-   "medianScore": 3209,
-   "lowestScore": 2974,
+   "medianScore": 14431,
+   "lowestScore": 10704,
    "belowSteady": 0,
    "blame": [
     {
@@ -4530,8 +4530,8 @@
    "clean": 40,
    "crashes": 0,
    "causes": {},
-   "medianScore": 2448,
-   "lowestScore": 2144,
+   "medianScore": 6934,
+   "lowestScore": 4761,
    "belowSteady": 0,
    "blame": []
   }

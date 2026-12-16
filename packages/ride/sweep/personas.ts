@@ -57,10 +57,15 @@ export function expertTuning(seed: number): { tuning: Tuning; factors: Record<st
     factors[key] = f;
     tuning[key] = Math.round(EXPERT[key] * f * 1000) / 1000;
   }
-  tuning.popRelease = Math.min(tuning.popRelease, tuning.popWindow - 0.05);
+  if (tuning.popRelease > tuning.popWindow - 0.05) {
+    tuning.popRelease = Math.round((tuning.popWindow - 0.05) * 1000) / 1000;
+    // The factor is what was ridden, so the blame table reads the setting the bot used.
+    factors.popRelease = Math.round((tuning.popRelease / EXPERT.popRelease) * 100) / 100;
+  }
   return { tuning, factors };
 }
 
-export const expertFuzzBot = (seed: number): (() => Bot) => () => expertBot({ pumpTerrain: true, pop: true }, undefined, expertTuning(seed).tuning);
+/** With every skill on, so that every number in `EXPERT` (the manual's too) can change what it does. */
+export const expertFuzzBot = (seed: number): (() => Bot) => () => expertBot({ pumpTerrain: true, pop: true, tricks: true }, undefined, expertTuning(seed).tuning);
 
 export const fuzzBot = (p: FuzzParams): (() => Bot) => () => playerBot(p);
