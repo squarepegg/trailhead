@@ -150,8 +150,8 @@ with the expert's key plan, pressed by synthetic key events inside the page (`pe
 when a run ends. Unlike `playtest`, the clock is the real one. After a 5 s warm-up it measures for `SOAK_SECONDS`: the gaps between
 animation frames, how long the game's own frame callback runs (the headroom, since a display caps the gaps at 16.7 ms), main-thread long
 tasks, the sim's ticks per second against real time (a slow frame slows the sim), page errors, and the JS heap after a forced GC at
-the start and the end (growth means a leak). It fails over `perf/budget.json`: `local` thresholds, or the more generous `ci` ones when
-`CI` is set (a software-rendered runner draws far slower than a GPU); any page error fails. Results go to `perf/out/perf.jsonl` and
+the start and the end (growth means a leak). It fails over `perf/budget.json`: `local` thresholds, or the `ci` ones when
+`CI` is set (set from what the GitHub runner gives, which is as smooth as a laptop GPU for this game; loosen them if the runner pool gets noisier); any page error fails. Results go to `perf/out/perf.jsonl` and
 `perf/out/perf.md` (git-ignored). The Ride perf soak workflow runs it nightly and on demand and uploads both, and shows the table on
 the run's summary. It is not part of `pnpm test` or the PR checks.
 

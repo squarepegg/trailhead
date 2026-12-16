@@ -1,4 +1,4 @@
 {
   "local": { "p95": 25, "p99": 35, "workP95": 6, "longTaskMax": 100, "longTasks": 2, "simRateMin": 0.95, "heapGrowthMB": 20 },
-  "ci": { "p95": 100, "p99": 250, "workP95": 40, "longTaskMax": 600, "longTasks": 30, "simRateMin": 0.5, "heapGrowthMB": 60 }
+  "ci": { "p95": 33, "p99": 66, "workP95": 12, "longTaskMax": 200, "longTasks": 5, "simRateMin": 0.85, "heapGrowthMB": 30 }
 }
