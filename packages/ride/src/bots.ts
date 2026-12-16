@@ -165,24 +165,9 @@ export function expertBot(skills: Skills = { pumpTerrain: true, pop: true }, bas
 function reach(run: Run, lip: number): number {
   const b = run.bike;
   const t = b.tuning;
-  const v2 = b.speed ** 2 - 2 * t.gravity * (topAt(run, lip - 0.05) - topAt(run, b.x)) - 2 * (t.airDrag / t.mass) * b.speed ** 2 * (lip - b.x);
-  return Math.sqrt(Math.max(0, v2));
-}
-
-/** Height of what a rider rolls on at x: the ground, or a plank's deck over it (a skinny's lip is its plank's end, above the dirt). */
-function topAt(run: Run, x: number): number {
   const g = run.course.ground;
-  let y = g.height(x);
-  for (const d of g.decks) {
-    if (d.wall || d.hop || x < d.xs[0]! || x > d.xs[d.xs.length - 1]!) continue;
-    for (let i = 1; i < d.xs.length; i++) {
-      if (x > d.xs[i]!) continue;
-      const k = (x - d.xs[i - 1]!) / (d.xs[i]! - d.xs[i - 1]! || 1);
-      y = Math.max(y, d.ys[i - 1]! + k * (d.ys[i]! - d.ys[i - 1]!));
-      break;
-    }
-  }
-  return y;
+  const v2 = b.speed ** 2 - 2 * t.gravity * (g.top(lip - 0.05) - g.top(b.x)) - 2 * (t.airDrag / t.mass) * b.speed ** 2 * (lip - b.x);
+  return Math.sqrt(Math.max(0, v2));
 }
 
 function logCrests(run: Run): number[] {

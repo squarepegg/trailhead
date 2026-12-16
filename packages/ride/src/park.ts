@@ -443,7 +443,7 @@ export const TRAILS: readonly Trail[] = [
         t.bridge(14, 1, -0.35);
       });
       t.section('tech', 'Lower roots', () => {
-        t.go(-0.28, 4, 4);
+        t.go(-0.25, 10, 4);
         t.roots(30, 0.22, 2);
         t.chute(-0.4, 12);
         t.go(-0.2, 10, 6);

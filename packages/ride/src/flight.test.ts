@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { TUNING } from './bike.ts';
-import { flightLength, overLimit } from './ground.ts';
+import { Ground, flightLength, overLimit, type Feature } from './ground.ts';
 import { buildTrail, TRAILS, trailById } from './park.ts';
 import { ride } from './park-report.ts';
 import { BOTS } from './replay-cli.ts';
@@ -80,6 +80,51 @@ describe('braking across a flight', () => {
     for (const bot of ['expert', 'trickster', 'keyboard-trickster', 'player', 'steady']) {
       const r = ride(c, bot);
       expect(r.crashes, `${bot}: ${r.causes} in ${r.where}`).toBe(0);
+      expect(r.finished, `${bot} did not get to the bottom (braked to a stop?)`).toBe(true);
     }
   }, 60_000);
+
+  // A 12 % slope with a 2.5 m cliff at x=40 and another at x=80, and a slow feature at the bottom.
+  const cl = (v: number) => Math.min(1, Math.max(0, v));
+  const cliffs = () => {
+    const xs: number[] = [];
+    const ys: number[] = [];
+    for (let x = 0; x <= 400; x++) {
+      xs.push(x);
+      ys.push(-0.12 * x - 2.5 * cl((x - 40) / 2) - 2.5 * cl((x - 80) / 2));
+    }
+    return xs.map((x, i) => [x, ys[i]!] as const);
+  };
+  const ground = () => {
+    const pts = cliffs();
+    return new Ground(pts.map((p) => p[0]), pts.map((p) => p[1]), [], [], [], []);
+  };
+  const jump = (lip: number): Feature => ({ kind: 'ledge', x0: lip - 5, x1: lip + 6, lip });
+  const garden = (x0: number): Feature => ({ kind: 'garden', x0, x1: x0 + 40, limit: 5 });
+
+  it('a jump off a plank flies from the plank, not from the dirt under it', () => {
+    const flat = new Ground([0, 100], [0, 0], [], [], [], []);
+    const plank = new Ground([0, 100], [0, 0], [], [{ xs: [0, 50], ys: [1.5, 1.5] }], [], []);
+    const dirt = flightLength(flat, 50, 8, 9.81);
+    const off = flightLength(plank, 50, 8, 9.81);
+    expect(off).toBeGreaterThan(dirt + 2);
+  });
+
+  it('later jumps are reached at the speed braking on the ground alone gives: an earlier flight is not braked in', () => {
+    const g = ground();
+    // The second ledge's lip is 80, a slow garden at 86 sits where its flight lands. At 20.8 m/s from the start the rider would reach
+    // that lip at 0 m/s braking over 80 m, but it flies 11 m of those 80 first, so it gets there faster, flies further and lands in the garden.
+    const features = [jump(40), jump(80), garden(86)];
+    expect(overLimit(features, 0, 20.8, g, 9.81)).toBe(true);
+    // Without the first jump the 80 m are all ground, and the rider arrives slower.
+    expect(overLimit([jump(80), garden(86)], 0, 20.8, g, 9.81)).toBe(false);
+  });
+
+  it('a jump the rider is already flying over is not taken again', () => {
+    const g = ground();
+    // The lip at 45 is inside the flight from 40 (it lands near 51): it makes no difference.
+    for (let v = 8; v <= 22; v += 0.5) {
+      expect(overLimit([jump(40), jump(45), garden(100)], 10, v, g, 9.81), `${v} m/s`).toBe(overLimit([jump(40), garden(100)], 10, v, g, 9.81));
+    }
+  });
 });
