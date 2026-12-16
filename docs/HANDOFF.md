@@ -259,6 +259,15 @@ Owner asked to rework the jump line so speed is earnable. Experiments (reverted;
 - **Every trail now has a field.** A park trail was a single stretch, so the default page had one rival (its own repo). `Course.field` (set in `buildTrail`: the six most recently touched demo repos on the demo's fixed clock) is raced by the player on every trail; `rivals.ts` `riders(course)` reads it, falling back to the stretches. Seen in Chromium on `?trail=a-line`: a pack of six bots beside the rider, a live leaderboard by score (7 rows), rank 5 to 6 of 7 for a rider who only taps Z/X in the air. `rivals.test.ts` checks the field, its size and that it is the same each time. Replay fixtures re-recorded (`expect` only).
 - **Not done:** the track looks the same; a human has not played any of this; rivals still freeze when the player's run ends; in `?user=` mode there is no park.
 
+### One view: 2.5D ink (2026-12-16)
+
+Owner: too many URLs and views; wanted the 2.5D ink view and nothing else, the low-poly hill (`packages/web`) left alone, and the ride package tidied.
+- **The URL.** `/` (A-Line) or `/?trail=<id>` (ids in `TESTING.md`; keys 1 to 9 pick a trail on the start and end cards and the address follows). `?demo` and `?user=` still build the old repo course for recordings and tests; they are not for playing.
+- **Removed.** The 2D renderer (`render.ts` keeps only the HUD, the air hint and the trail chooser), the V and K keys and `?view` / `?look` (the page always loads `Scene3D` with ink on), the whole pump-track sandbox (`sandbox.html`, `sandbox*.ts`, `telemetry.ts`, `sandbox.pw.ts`, `pumptrack.ts`), and the View fields only the 2D world used. The score block has a light panel under it (it was unreadable on the dark 3D hill).
+- **Regression I caused and fixed.** Giving trails a field of rivals made the 3D view throw on the first frame (`#ghosts` was built from `course.stretches`, one on a trail). Found by loading `?view=3d` in Chromium; ghosts now come from `riders(course)`. The earlier "verified in the browser" claim for the field covered the 2D view only.
+- **Verified.** Chromium, plain `/`: ink 3D scene, HUD, six rivals beside the rider, no page errors (only a WebGL ReadPixels perf message). `pnpm playtest` was cut off at 280 s: engine replays and Joyride, Duffman, Dirt Merchant, Freight Train, Schleyer and Crabapple Hits rode clean on the keyboard in the 3D view and the overshoot message check passed; the `ride.pw.ts` laps, `sloppy`, `repo` and `save-open` were not reached. 465 of 466 unit tests pass (the old `fmath` failure).
+- **Not done:** `camera.ts` still has 2D-only roll and tilt code (`FEEL.tilt` 0); the start card text is clipped behind the trail chooser; the 3D look has not been judged by the owner.
+
 ### Prompt for the next session
 
 ```text
