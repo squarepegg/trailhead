@@ -548,8 +548,8 @@ function drawHud(v: View): void {
     '         fork: hop onto the deck for the fast high line, or roll the roots under it',
     'R restart   M sound   V 2D / 3D   K hand-drawn (3D)',
   ];
-  // Out of the way once riding: the cards and the first seconds of a run show it.
-  if (v.phase !== 'run' || b.time < 12) {
+  // Out of the way once riding: the first seconds of a run show it, and so do the cards, except where the trail chooser fills them.
+  if (v.phase === 'run' ? b.time < 12 : !v.park) {
   ctx.font = '12px ui-monospace, Menlo, monospace';
   ctx.textAlign = 'left';
   const lw = Math.max(...legend.map((l) => ctx.measureText(l).width)) + 20;
