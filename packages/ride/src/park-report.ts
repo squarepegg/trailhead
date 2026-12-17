@@ -58,7 +58,7 @@ export function numbers(c: Course): TrailNumbers {
 
 /** One bot from the gate to the bottom (or out of lives), at most `seconds`. `make` builds the bot; by default the one called `bot`. */
 export function ride(c: Course, bot: string, seconds = 400, make: () => Bot = BOTS[bot]!): BotResult {
-  const run = new Run(c, TUNING);
+  const run = new Run(c, TUNING, 2, 12, false);
   const b = make();
   const causes: string[] = [];
   const where: string[] = [];

@@ -400,7 +400,7 @@ export class Bike {
     for (let i = 0; i < SUBSTEPS; i++) this.#sub(c, dt);
     this.time += STEP;
     const t = this.tuning;
-    this.flow = Math.max(0, this.flow - STEP * (t.flowDecay + (c.brake ? 1 / t.flowBrakeTime : 0)));
+    this.flow = Math.max(0, this.flow - STEP * (t.flowDecay + (c.brake && this.grounded ? 1 / t.flowBrakeTime : 0)));
     this.#strokeLeft = Math.max(0, this.#strokeLeft - STEP);
     this.#manualTime = c.lean === -1 && this.rearOn ? this.#manualTime + STEP : 0;
     if (!this.rearOn || this.frontOn) this.#inManual = false;

@@ -56,7 +56,7 @@ jobs:
   # requests run engine.pw.ts and a manual run with `full` ticks runs everything. This job reports and never blocks.
   other-engines:
     runs-on: ubuntu-latest
-    timeout-minutes: ${{ inputs.full && 60 || 15 }}
+    timeout-minutes: ${{ inputs.full && 240 || 15 }}
     continue-on-error: true
     steps:
       - uses: actions/checkout@v4

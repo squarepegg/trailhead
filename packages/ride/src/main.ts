@@ -83,8 +83,21 @@ if (params.has('tune')) {
 }
 
 /** The game is drawn in the 2.5D hand-drawn ink view (three.js) with the HUD on the 2D canvas over it. */
-const scene3d = new Scene3D(document.body);
-scene3d.setInk(true);
+function startScene(): Scene3D {
+  try {
+    const s = new Scene3D(document.body);
+    s.setInk(true);
+    return s;
+  } catch (e) {
+    // No WebGL (blocked, or no GPU and no software fallback): say so instead of leaving a blank page.
+    const msg = document.createElement('div');
+    msg.textContent = 'The ride needs WebGL for its 3D view, and this browser could not start it. Try another browser, or turn on hardware acceleration.';
+    msg.style.cssText = 'position:fixed;inset:0;display:flex;align-items:center;justify-content:center;padding:24px;text-align:center;font:600 18px system-ui,sans-serif;color:#222;background:#dbe6ea';
+    document.body.append(msg);
+    throw e;
+  }
+}
+const scene3d = startScene();
 
 /** A fresh run: camera, effects, event counters and its recorder start from it. */
 function newRun(b: Built): Run {

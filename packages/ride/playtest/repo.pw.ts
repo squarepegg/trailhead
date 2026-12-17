@@ -14,6 +14,9 @@ for (const days of [0, 10, 120]) {
   test(`rides the repo course ${days} days on, pumping into every jump, clean`, async ({ page }, info) => {
     const rec = onKeys('player', undefined, 900, DEMO_NOW + days * DAY);
     expect(rec.expect!.finished, 'the scripted player finishes in Node').toBe(true);
+    // The browser rides only the first 90 s, so the whole lap is checked here, in Node.
+    expect(rec.expect!.crashes, 'no crashes in the whole lap').toBe(0);
+    expect(badLandings(rec), 'no cased or sketchy landings in the whole lap').toEqual([]);
     const errors = await open(page);
 
     const { got } = await rideLikeNode(page, info, clip(rec, 90 * 120), `repos-${days}d`);

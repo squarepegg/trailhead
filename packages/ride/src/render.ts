@@ -117,7 +117,9 @@ function drawHud(v: View): void {
     const y = 30 + i * 17;
     ctx.fillStyle = r.me ? '#c33' : `hsl(${r.hue} 50% 25%)`;
     ctx.font = r.me ? '600 12px system-ui, sans-serif' : '12px system-ui, sans-serif';
-    ctx.fillText(`${from + i + 1}. ${r.name} · ${r.score}${r.me ? '' : ` · heat ${r.heat.toFixed(1)}`}`, W - 16, y);
+    // Ties share a rank, the same rule as `Run.rank` (strictly higher scores ahead).
+    const place = 1 + rows.filter((o) => o.score > r.score).length;
+    ctx.fillText(`${place}. ${r.name} · ${r.score}${r.me ? '' : ` · heat ${r.heat.toFixed(1)}`}`, W - 16, y);
   });
 
   // Minimap: the whole course, rivals as dots, you in red.
@@ -139,7 +141,7 @@ function drawHud(v: View): void {
   ctx.stroke();
   for (const r of run.rivals) {
     ctx.fillStyle = `hsl(${r.hue} 60% 35%)`;
-    ctx.fillRect(mx + (r.x / g.length) * mw - 2, my + 40 - ((g.line(r.x) - lo) / (hi - lo)) * 40 - 5, 4, 4);
+    ctx.fillRect(mx + (r.x / g.length) * mw - 2, my + 40 - ((r.run.bike.y - lo) / (hi - lo)) * 40 - 5, 4, 4);
   }
   ctx.fillStyle = '#d33';
   ctx.fillRect(mx + (b.x / g.length) * mw - 3, my + 40 - ((b.y - lo) / (hi - lo)) * 40 - 7, 6, 6);
@@ -208,16 +210,19 @@ function drawHud(v: View): void {
   if (v.park && v.phase !== 'run') drawTrailChooser(v, v.park);
   if (v.phase === 'ready') {
     // Between the score block and the leaderboard, on a panel (the 3D scene behind can be dark).
-    const w = W - 540;
+    // On a narrow window there is no room between the two panels: take the full width, under the leaderboard.
+    const narrow = W < 800;
+    const w = narrow ? W - 16 : W - 540;
     const cx = W / 2;
+    const top = narrow ? 200 : H * 0.2 - 28;
     ctx.fillStyle = '#ffffffc0';
-    ctx.fillRect(cx - w / 2, H * 0.2 - 28, w, 62);
+    ctx.fillRect(cx - w / 2, top, w, 62);
     ctx.fillStyle = '#222';
     ctx.textAlign = 'center';
     ctx.font = '600 18px system-ui, sans-serif';
-    ctx.fillText('Space or ↑ to drop in · 3 lives · R restarts · M sound', cx, H * 0.2, w - 16);
+    ctx.fillText('Space or ↑ to drop in · 3 lives · R restarts · M sound', cx, top + 28, w - 16);
     ctx.font = '12px system-ui, sans-serif';
-    ctx.fillText('pedalling is automatic · ↓ brake · Space: hold to load, let go to pump or hop · in the air: ← → flip, Z X C ↑ ↓ Space tricks', cx, H * 0.2 + 22, w - 16);
+    ctx.fillText('pedalling is automatic · ↓ brake · Space: hold to load, let go to pump or hop · in the air: ← → flip, Z X C ↑ ↓ Space tricks', cx, top + 50, w - 16);
   }
   if (v.phase === 'over') {
     const w = 360;

@@ -360,3 +360,7 @@ pnpm workspace, TypeScript, Node 26 native TS (no bun).
 - **Rivals on the steep line.** A rival at nerve -4 stalls at a lip and crashes back to a checkpoint for ever (x about 300 on the demo course), so `RIVAL.nerveMin` is -1. Skill no longer separates finish time at all (all three finish within about 15 s), so the rivals test checks that they finish and that the spread is small, not the old ordering.
 - **Sweep baseline re-stored** (`pnpm sweep:update`): every change was score or landing points (height pays, flow multiplies), no crash, finish or ladder rung moved; 3 fuzzed Duffman experts now sit at or below the steady bot.
 - Replays re-recorded; `pedal-demo-out-of-lives.json` is gone (main deleted it).
+
+### PR 33 review fixes (2026-12-16)
+
+Flow's brake drain applies only while grounded (↓ in the air is a tabletop; trick riders score more, baseline re-stored); `?cam` with a missing or empty part keeps the default; no WebGL shows a message instead of a blank page; leaderboard ties share a rank (`Run.rank`'s rule); the start prompt has a narrow-window layout; rivals are drawn from their own bike (pose, height, label, minimap); retired rivals' materials and ink groups are disposed on a trail change (`Ink.release`); `park-report.ts` rides without rivals (the sweep takes 1 min, not 7); `repo.pw.ts` asserts the whole lap's crashes and landings in Node; the `full` workflow run gives other-engines 240 min.

@@ -187,6 +187,13 @@ describe('bike', () => {
       };
       expect(t(false)).toBeCloseTo(1 - TUNING.flowDecay, 2);
       expect(t(true)).toBeLessThan(0.4);
+      // In the air the brake key is a tabletop, not a brake: only the ordinary decay drains it.
+      const air = new Bike(slope, undefined, 2, 12);
+      Object.assign(air, { y: slope.height(2) + 30, vx: 12, vy: 0 });
+      air.flow = 1;
+      for (let i = 0; i < 60 && !air.grounded; i++) air.step({ ...NO_INPUT, brake: true });
+      expect(air.grounded).toBe(false);
+      expect(air.flow).toBeCloseTo(1 - 0.5 * TUNING.flowDecay, 2);
       const b = new Bike(slope, undefined, 2, 12);
       b.flow = 1;
       b.respawn(100, 9);

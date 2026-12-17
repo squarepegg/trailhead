@@ -301,8 +301,10 @@ export class Scene3D {
   #time = 0;
   /** Chase offsets in metres, `?cam=back,side,up` overrides them. */
   readonly #rig = (() => {
-    const [back, side, up] = (new URLSearchParams(location.search).get('cam') ?? '').split(',').map(Number);
-    return { back: back ?? R3.camBack, side: side ?? R3.camSide, up: up ?? R3.camUp };
+    // A missing or empty part keeps its default (`Number('')` is 0, which would put the camera on the rider).
+    const [back, side, up] = (new URLSearchParams(location.search).get('cam') ?? '').split(',').map((p) => (p.trim() === '' ? NaN : Number(p)));
+    const pick = (x: number | undefined, dflt: number): number => (x === undefined || Number.isNaN(x) ? dflt : x);
+    return { back: pick(back, R3.camBack), side: pick(side, R3.camSide), up: pick(up, R3.camUp) };
   })();
   labels: Label[] = [];
   /** The ink look (see `ink.ts`): made on first use, so the plain view pays nothing for it. */
@@ -398,6 +400,21 @@ export class Scene3D {
     }
   }
 
+  /** Take a rival's bike out of the scene and free what it owns on the GPU: its materials and its ink group (shared geometry stays). */
+  #retire(gm: BikeModel): void {
+    this.#scene.remove(gm.root);
+    gm.root.traverse((o) => {
+      const m = o as THREE.Mesh;
+      if (!m.isMesh) return;
+      for (const mat of [m.material, m.userData.plain, m.userData.inked].flat() as (THREE.Material | undefined)[]) mat?.dispose();
+    });
+    const g = this.#inkBikes.get(gm.root);
+    if (g) {
+      this.#ink?.release(g);
+      this.#inkBikes.delete(gm.root);
+    }
+  }
+
   /** Build the world for a course (and drop the previous one). */
   load(course: Course): void {
     if (this.#world) {
@@ -411,7 +428,7 @@ export class Scene3D {
         }
       });
     }
-    for (const gh of this.#ghosts) this.#scene.remove(gh.root);
+    for (const gh of this.#ghosts) this.#retire(gh);
     this.#course = course;
     this.#ground = new Group3D(course);
     this.#world = this.#ground.group;
@@ -476,8 +493,9 @@ export class Scene3D {
 
     run.rivals.forEach((r, i) => {
       const gm = this.#ghosts[i]!;
-      this.#place(gm.root, plan.at(r.x), g.line(r.x) + 0.7, Math.atan(g.slope(r.x)));
-      gm.update({ ext: 0, spin: r.x * 3, pose: null, crashed: false, squash: 0 });
+      const rb = r.run.bike;
+      this.#place(gm.root, plan.at(rb.x), rb.y, rb.angle, 0);
+      gm.update({ ext: rb.ext, spin: rb.spinRear, pose: rb.jumpTricks.pose, crashed: rb.crashed, squash: 0 });
     });
 
     // Camera: behind and to the left, looking down the route; the heading is smoothed so a corner swings the view.
@@ -528,7 +546,7 @@ export class Scene3D {
     this.labels = [];
     for (const r of run.rivals) {
       const p = plan.at(r.x);
-      const s = V(p.x, g.line(r.x) + 2.2, p.z).project(cam);
+      const s = V(p.x, r.run.bike.y + 1.5, p.z).project(cam);
       if (s.z < 1) this.labels.push({ text: r.name, hue: r.hue, x: (s.x * 0.5 + 0.5) * v.W, y: (-s.y * 0.5 + 0.5) * v.H });
     }
   }
