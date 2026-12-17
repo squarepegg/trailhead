@@ -74,7 +74,7 @@ describe('run', () => {
   const course = buildCourse([view('a', 60, 1, 4), view('b', 30, 0, 9, 40), view('c', 90, 3, 1)], now);
 
   it('a crash respawns at the last checkpoint passed, not the start', () => {
-    const r = new Run(course);
+    const r = Run.solo(course);
     const cp = course.checkpoints[1]!;
     Object.assign(r.bike, { x: cp + 5 });
     r.step({ ...NO_INPUT, pedal: true });

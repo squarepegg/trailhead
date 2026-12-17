@@ -28,7 +28,7 @@ describe('braking across a flight', () => {
     let flights = 0;
     for (const trail of TRAILS) {
       const c = buildTrail(trail);
-      const run = new Run(c, TUNING);
+      const run = Run.solo(c);
       const bot = BOTS.expert!();
       const lips = c.features.filter((f) => f.lip !== undefined);
       let off: { lip: number; x: number; v: number } | null = null;

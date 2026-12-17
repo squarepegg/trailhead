@@ -1,5 +1,4 @@
 import { describe, expect, it } from 'vitest';
-import { TUNING } from './bike.ts';
 import { EXPERT, expertBot, type Tuning } from './bots.ts';
 import { buildTrail, trailById } from './park.ts';
 import { Run } from './run.ts';
@@ -9,7 +8,7 @@ const crabapple = () => buildTrail(trailById('crabapple')!);
 /** Each tick the bot holds pump within 10 m of a lip: the seconds to that lip at the bike's forward speed. */
 function pumpsBeforeLips(pop: boolean): { score: number; held: number[] } {
   const c = crabapple();
-  const run = new Run(c, TUNING);
+  const run = Run.solo(c);
   const bot = expertBot({ pumpTerrain: false, pop });
   const held: number[] = [];
   while (!run.over && run.bike.time < 120) {
@@ -43,7 +42,7 @@ describe('popping a lip', () => {
   // that crashed (`overshot`) on Crabapple's gap and Joyride's drop.
   it.each([['crabapple'], ['joyride']])('still brakes for a jump built for a speed while holding the pop on %s', (id) => {
     const tuning: Tuning = { ...EXPERT, speedRange: 10.4, popWindow: 0.42 };
-    const run = new Run(buildTrail(trailById(id)!), TUNING);
+    const run = Run.solo(buildTrail(trailById(id)!));
     const bot = expertBot({ pumpTerrain: true, pop: true, tricks: true }, undefined, tuning);
     while (!run.over && run.bike.time < 400) run.step(bot(run));
     expect(run.crashes).toBe(0);

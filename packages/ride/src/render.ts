@@ -207,16 +207,19 @@ function drawHud(v: View): void {
   });
   ctx.globalAlpha = 1;
   ctx.fillStyle = '#222';
-  if (v.park && v.phase !== 'run') drawTrailChooser(v, v.park);
+  // Leave room for either the ready prompt or the 150 px results card, plus a gap.
+  const chooserTop = Math.max(H * 0.2 + 40, H * 0.14 + 160);
+  if (v.park && v.phase !== 'run') drawTrailChooser(v, v.park, chooserTop);
   if (v.phase === 'ready') {
     // Between the score block and the leaderboard, on a panel (the 3D scene behind can be dark).
     // On a narrow window there is no room between the two panels: take the full width, under the leaderboard.
     const narrow = W < 800;
     const w = narrow ? W - 16 : W - 540;
     const cx = W / 2;
-    const top = narrow ? 200 : H * 0.2 - 28;
+    const height = 62;
+    const top = narrow ? Math.min(200, chooserTop - height - 10) : H * 0.2 - 28;
     ctx.fillStyle = '#ffffffc0';
-    ctx.fillRect(cx - w / 2, top, w, 62);
+    ctx.fillRect(cx - w / 2, top, w, height);
     ctx.fillStyle = '#222';
     ctx.textAlign = 'center';
     ctx.font = '600 18px system-ui, sans-serif';
@@ -240,13 +243,12 @@ function drawHud(v: View): void {
 }
 
 /** The park's trails on the start and end cards, each with its number key, rating and what it is like. */
-function drawTrailChooser(v: View, park: NonNullable<View['park']>): void {
-  const { ctx, W, H } = v;
+function drawTrailChooser(v: View, park: NonNullable<View['park']>, y: number): void {
+  const { ctx, W } = v;
   const rowH = 30;
   const w = Math.min(W - 40, 760);
   const h = park.trails.length * rowH + 34;
   const x = W / 2 - w / 2;
-  const y = Math.max(H * 0.2 + 40, H * 0.14 + 160);
   ctx.fillStyle = '#fffe';
   ctx.fillRect(x, y, w, h);
   ctx.textAlign = 'left';

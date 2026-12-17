@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { NO_INPUT, TUNING } from './bike.ts';
+import { NO_INPUT } from './bike.ts';
 import { MOVES } from './moves.ts';
 import { buildTrail, trailById } from './park.ts';
 import { BOTS } from './replay-cli.ts';
@@ -9,7 +9,7 @@ import { Run } from './run.ts';
 const duffman = () => buildTrail(trailById('duffman')!);
 
 function ride(bot: string, on?: (run: Run, landed: boolean, before: { points: number; combo: number }) => void): Run {
-  const run = new Run(duffman(), TUNING);
+  const run = Run.solo(duffman());
   const b = BOTS[bot]!();
   let landings = 0;
   while (!run.over && run.bike.time < 300) {
@@ -48,12 +48,12 @@ describe('clean line', { timeout: 120_000 }, () => {
   it('pays a feature entered on a forward restart from exactly its start, and none for a start beyond it', () => {
     const c = duffman();
     const first = c.features.find((f) => f.limit !== undefined)!;
-    const run = new Run(c, TUNING, first.x0, 6);
+    const run = Run.solo(c, first.x0, 6);
     const bot = BOTS.expert!();
     while (!run.over && run.bike.x < first.x1 + 1 && run.bike.time < 60) run.step(bot(run));
     expect(run.moves.count.techline, 'a rider who starts on the first feature and rolls it slowly').toBe(1);
 
-    const late = new Run(c, TUNING, first.x1 + 10, 6);
+    const late = Run.solo(c, first.x1 + 10, 6);
     late.step(bot(late));
     expect(late.moves.count.techline, 'features behind the start line are not ridden').toBe(0);
   });
@@ -62,7 +62,7 @@ describe('clean line', { timeout: 120_000 }, () => {
     const c = duffman();
     const hit = c.features.find((f) => f.limit !== undefined)!;
     for (const [where, at] of [['crossing the start', hit.x0], ['inside', (hit.x0 + hit.x1) / 2], ['crossing the end', hit.x1]] as const) {
-      const run = new Run(c, TUNING, hit.x0 - 0.05, 6);
+      const run = Run.solo(c, hit.x0 - 0.05, 6);
       // The crash happens inside the bike's step on the first tick that reaches `at`, before Run judges that tick, as a real one does.
       const step = run.bike.step.bind(run.bike);
       run.bike.step = (ctl) => {

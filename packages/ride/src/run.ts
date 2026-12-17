@@ -41,7 +41,11 @@ export class Run {
   #stall = 0;
   #checkpoint = 0;
 
-  /** `rivals` false builds a run with none (a rival's own run). */
+  /** Player-only measurements. Gameplay and recordings need the full field for rank and replay hashes. */
+  static solo(course: Course, startX?: number, startSpeed?: number): Run {
+    return new Run(course, TUNING, startX, startSpeed, false);
+  }
+
   constructor(course: Course, tuning: Tuning = TUNING, startX = 2, startSpeed = 12, rivals = true) {
     this.course = course;
     this.bike = new Bike(course.ground, tuning, startX, startSpeed);
@@ -96,6 +100,7 @@ export class Run {
       this.crashes++;
       this.crashSeq++;
       this.lives--;
+      b.flow = 0;
       this.moves.crash(this.course.features, b.x);
       if (this.lives <= 0) this.over = true;
       else b.respawn(cps[this.#checkpoint]!, this.course.respawn?.[this.#checkpoint] ?? RUN.respawnSpeed);
