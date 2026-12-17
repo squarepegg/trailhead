@@ -9,7 +9,7 @@ const course = buildCourse(new Demo(DEMO_NOW).snapshot(DEMO_NOW), DEMO_NOW);
 
 /** Ride a bot for at most `seconds` of sim time. */
 function ride(bot: Bot, seconds: number): Run {
-  const r = new Run(course);
+  const r = Run.solo(course);
   for (let i = 0; i < 120 * seconds && !r.over; i++) r.step(bot(r));
   return r;
 }
@@ -60,7 +60,7 @@ describe('every style of run, at its own grade, is rideable, and tricks are what
   };
 
   const go = (c: ReturnType<typeof buildCourse>, bot: Bot) => {
-    const r = new Run(c);
+    const r = Run.solo(c);
     for (let i = 0; i < 120 * 200 && !r.over; i++) r.step(bot(r));
     return r;
   };
@@ -96,10 +96,12 @@ function finishedClean(r: Run): boolean {
 
 describe('run consequences', () => {
   it('a crash costs a life and respawns; the third crash ends the run with no respawn', () => {
-    const r = new Run(course);
+    const r = Run.solo(course);
     const crash = () => {
+      r.bike.flow = 1;
       r.bike.crashed = true;
       r.step(NO_INPUT);
+      expect(r.bike.flow).toBe(0);
     };
     crash();
     expect(r.lives).toBe(2);
@@ -116,24 +118,32 @@ describe('run consequences', () => {
     expect(r.bike.x).toBe(x);
   });
 
-  it('falling into a pit is a crash that respawns at a checkpoint', () => {
-    const r = new Run(course);
+  it.each([1, 2])('falling into a pit clears flow with %i lives left', (lives) => {
+    const r = Run.solo(course);
+    r.lives = lives;
+    r.bike.flow = 0.8;
     const pit = course.ground.pits[0]!;
     const mid = (pit.x0 + pit.x1) / 2;
     Object.assign(r.bike, { x: mid, y: course.ground.height(mid) + 0.5, vx: 0, vy: 0 });
     for (let i = 0; i < 120 * 3 && r.crashes === 0; i++) r.step(NO_INPUT);
     expect(r.crashes).toBe(1);
     expect(r.lastCrash).toBe('fell');
-    expect(r.bike.x).toBeLessThan(pit.x0);
+    expect(r.bike.flow).toBe(0);
+    expect(r.dead).toBe(lives === 1);
+    if (!r.dead) expect(r.bike.x).toBeLessThan(pit.x0);
   });
 
-  it('being stuck for a moment is a stall crash', () => {
-    const r = new Run(course);
+  it.each([1, 2])('stalling clears flow with %i lives left', (lives) => {
+    const r = Run.solo(course);
+    r.lives = lives;
+    r.bike.flow = 0.5;
     for (let i = 0; i < 120 * 3 && r.crashes === 0; i++) {
       Object.assign(r.bike, { vx: 0, vy: 0 });
       r.step(NO_INPUT);
     }
     expect(r.crashes).toBe(1);
     expect(r.lastCrash).toBe('stalled');
+    expect(r.bike.flow).toBe(0);
+    expect(r.dead).toBe(lives === 1);
   });
 });

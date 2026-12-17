@@ -9,8 +9,8 @@ import { WALL } from './ground.ts';
 import { buildCourse, DEMO_NOW, GRADE, gradeAt, lapWith, stretchOf, type Course } from './course.ts';
 import { FEEL } from './feel.ts';
 import { Fx } from './fx.ts';
-import { draw, drawOverlay, type View } from './render.ts';
-import type { Scene3D } from './render3d.ts';
+import { drawOverlay, type View } from './render.ts';
+import { Scene3D } from './render3d.ts';
 import { CRASH_TEXT, Run } from './run.ts';
 import { TRICK_LABEL } from './tricks.ts';
 import { MOVE_LABEL, MOVES } from './moves.ts';
@@ -68,7 +68,7 @@ let seenMoves = 0;
 const camera = new Camera();
 const sound = new Sound(localStorage.getItem(MUTE_KEY) === '1');
 const toasts: View['toasts'] = [];
-const view: View = { ctx, W: 0, H: 0, run: null as unknown as Run, best, status, toasts, phase, camX: 0, camY: 0, scale: 30, shakeX: 0, shakeY: 0, time: 0, fx: null as unknown as Fx, hud: true, ghost: null, roll: 0 };
+const view: View = { ctx, W: 0, H: 0, run: null as unknown as Run, best, status, toasts, phase, shakeX: 0, shakeY: 0, time: 0, fx: null as unknown as Fx };
 
 const tunableName = new Map<object, string>(Object.entries(TUNABLES).map(([name, t]) => [t, name]));
 if (params.has('tune')) {
@@ -82,31 +82,22 @@ if (params.has('tune')) {
   );
 }
 
-/** The same run in the 2.5D renderer: `?view=3d`, or V in the game. three.js loads on first use so the 2D page stays light. */
-let want3d = false;
-let scene3d: Scene3D | null = null;
-let loading3d = false;
-function use3d(on: boolean): void {
-  want3d = on;
-  if (scene3d) scene3d.canvas.style.display = on ? '' : 'none';
-  if (!on || scene3d || loading3d) return;
-  loading3d = true;
-  void import('./render3d.ts').then((m) => {
-    scene3d = new m.Scene3D(document.body);
-    loading3d = false;
-    if (wantInk) scene3d.setInk(true);
-  });
+/** The game is drawn in the 2.5D hand-drawn ink view (three.js) with the HUD on the 2D canvas over it. */
+function startScene(): Scene3D {
+  try {
+    const s = new Scene3D(document.body);
+    s.setInk(true);
+    return s;
+  } catch (e) {
+    // No WebGL (blocked, or no GPU and no software fallback): say so instead of leaving a blank page.
+    const msg = document.createElement('div');
+    msg.textContent = 'The ride needs WebGL for its 3D view, and this browser could not start it. Try another browser, or turn on hardware acceleration.';
+    msg.style.cssText = 'position:fixed;inset:0;display:flex;align-items:center;justify-content:center;padding:24px;text-align:center;font:600 18px system-ui,sans-serif;color:#222;background:#dbe6ea';
+    document.body.append(msg);
+    throw e;
+  }
 }
-if (params.get('view') === '3d') use3d(true);
-
-/** The hand-drawn ink look of the 2.5D view: `?look=ink`, or K in the game (which also switches to the 2.5D view). */
-let wantInk = params.get('look') === 'ink';
-function useInk(on: boolean): void {
-  wantInk = on;
-  if (on) use3d(true);
-  scene3d?.setInk(on);
-}
-if (wantInk) useInk(true);
+const scene3d = startScene();
 
 /** A fresh run: camera, effects, event counters and its recorder start from it. */
 function newRun(b: Built): Run {
@@ -125,7 +116,7 @@ function newRun(b: Built): Run {
 /** Point the camera, effects and event counters at `r`. */
 function watch(r: Run): void {
   const c = r.course;
-  camera.snap(r.bike, c.ground.line(r.bike.x), innerHeight, FEEL, gradeAt(c, r.bike.x));
+  camera.snap();
   view.fx = new Fx(r.bike);
   seenLandings = seenCrash = seenMoves = 0;
   seenImpact = r.bike.impactSeq;
@@ -336,7 +327,7 @@ function start(force = false): void {
   phase = 'run';
 }
 
-const GAME_KEYS = new Set(['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space', 'KeyW', 'KeyA', 'KeyS', 'KeyD', 'KeyR', 'KeyM', 'KeyV', 'Enter', 'KeyZ', 'KeyX', 'KeyC', 'KeyK']);
+const GAME_KEYS = new Set(['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space', 'KeyW', 'KeyA', 'KeyS', 'KeyD', 'KeyR', 'KeyM', 'Enter', 'KeyZ', 'KeyX', 'KeyC']);
 addEventListener('keydown', (e) => {
   // Keys on the slider panel and the link back to the dashboard (Tab, then Enter follows it) are theirs, not the game's.
   if ((e.target as Element).closest?.('#tune, #home')) return;
@@ -361,9 +352,7 @@ addEventListener('keydown', (e) => {
   if (e.code === 'KeyM') {
     sound.setMuted(!sound.muted);
     localStorage.setItem(MUTE_KEY, sound.muted ? '1' : '0');
-  } else if (e.code === 'KeyV') use3d(!want3d);
-  else if (e.code === 'KeyK') useInk(!(wantInk && want3d));
-  else if (e.code === 'KeyR') start(true);
+  } else if (e.code === 'KeyR') start(true);
   else if (e.code === 'ArrowUp' || e.code === 'KeyW' || e.code === 'Space' || e.code === 'Enter') start();
 });
 addEventListener('keyup', (e) => keys.up(e.code));
@@ -434,15 +423,11 @@ function frame(now: number): void {
     }
     const b = run.bike;
     sound.update(phase === 'run' ? { speed: b.speed, surface: b.surface, brake: nextControls().brake } : { speed: 0, surface: 'air', brake: false });
-    camera.follow(dt, b, run.course.ground.line(b.x), innerHeight, FEEL, gradeAt(run.course, b.x));
+    camera.follow(dt);
     const shake = camera.shake(b.speed);
     view.shakeX = shake.x;
     view.shakeY = shake.y;
     view.time += dt;
-    view.camX = camera.x;
-    view.camY = camera.y;
-    view.scale = camera.scale;
-    view.roll = camera.roll;
     for (const t of toasts) t.age += dt;
     while (toasts.length && toasts[0]!.age > 1.6) toasts.shift();
     view.W = innerWidth;
@@ -451,12 +436,11 @@ function frame(now: number): void {
     view.best = best;
     view.status = status;
     view.phase = phase;
-    if (want3d && scene3d) {
-      if (scene3d.course !== run.course) scene3d.load(run.course);
-      scene3d.render(view);
-      drawOverlay(view);
-      scene3d.drawLabels(ctx);
-    } else draw(view);
+    if (scene3d.course !== run.course) scene3d.load(run.course);
+    scene3d.render(view);
+    drawOverlay(view);
+    // The trail chooser fills the start and end cards: no names floating over it.
+    if (!view.park || phase === 'run') scene3d.drawLabels(ctx);
   }
   requestAnimationFrame(frame);
 }

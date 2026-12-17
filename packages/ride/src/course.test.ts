@@ -2,7 +2,7 @@ import { DAY_MS, hash32, type ProjectView } from '@viz/core';
 import { describe, expect, it } from 'vitest';
 import { LINE, LINE_JUMPS } from './aline.ts';
 import { buildCourse, GRADE, gradeAt, kickersFor, lapWith, MAP, pitchFor, rollsFor, sectionAt, SET_KIND, setsFor, STYLES, stretchOf, TECH, type Course, type Stretch } from './course.ts';
-import { paceFor } from './rivals.ts';
+import { skillOf, skillsFor } from './rivals.ts';
 import { Run } from './run.ts';
 import { NO_INPUT } from './bike.ts';
 
@@ -45,9 +45,10 @@ describe('repos to course', () => {
     expect(c.features.some((x) => x.kind === 'gap' && x.x0 >= d!.x0 && x.x1 <= d!.x1)).toBe(false);
   });
 
-  it('a hotter repo makes a faster rival', () => {
-    const paces = [0, 2, 8, 30].map(paceFor);
-    expect(paces).toEqual([...paces].sort((a, b) => a - b));
+  it('a hotter repo makes a bolder rival', () => {
+    const nerve = [0, 2, 8, 30].map((h) => skillsFor(skillOf(h, [0, 30])).nerve!);
+    expect(nerve).toEqual([...nerve].sort((a, b) => a - b));
+    expect(new Set(nerve).size).toBe(4);
   });
 });
 
@@ -73,7 +74,7 @@ describe('run', () => {
   const course = buildCourse([view('a', 60, 1, 4), view('b', 30, 0, 9, 40), view('c', 90, 3, 1)], now);
 
   it('a crash respawns at the last checkpoint passed, not the start', () => {
-    const r = new Run(course);
+    const r = Run.solo(course);
     const cp = course.checkpoints[1]!;
     Object.assign(r.bike, { x: cp + 5 });
     r.step({ ...NO_INPUT, pedal: true });

@@ -150,6 +150,8 @@ const EXTRAS = new Set<string>(['berm', 'skinny', 'logs', 'whoops', 'bigdrop', '
 export interface Course {
   ground: Ground;
   stretches: Stretch[];
+  /** The repos that ride this course against the player, where they are not its stretches (a park trail is one stretch, ridden by the whole field). */
+  field?: ProjectView[];
   features: Feature[];
   /** The route from above: where the profile runs on the mountain. Only a 3D renderer reads it; the sim is the profile. */
   plan: Plan;

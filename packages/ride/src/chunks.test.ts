@@ -184,7 +184,7 @@ function rideExpert(chunk: (p: PathBuilder) => void, grade: number, v: number) {
   p.line(p.x + 40, p.y - 40 * grade);
   const ground = new Ground(p.xs, p.ys, p.pits, p.decks, p.rocks);
   const course = { ground, stretches: [], features: p.features, plan: null, checkpoints: [0] } as never;
-  const r = new Run(course, undefined, 2, v);
+  const r = Run.solo(course, 2, v);
   const bot = expertBot({ pumpTerrain: true, pop: true }, -grade);
   for (let i = 0; i < 120 * 20 && !r.over && r.crashes === 0; i++) r.step(bot(r));
   return r;

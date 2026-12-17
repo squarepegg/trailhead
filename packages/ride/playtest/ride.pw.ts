@@ -3,19 +3,21 @@ import { join } from 'node:path';
 import { expect, test } from '@playwright/test';
 import { keyPlan } from '../src/keyplan.ts';
 import { check, differences, replay } from '../src/replay.ts';
+import { clip } from './checks.ts';
 import { installClock } from './clock.ts';
 import { ride, shotTicks } from './rider.ts';
 
 /**
  * Every recording in `src/replays/` that a keyboard could have made (a run you saved with P, or a bot recorded with `--keys`) is ridden
  * in a real browser with real key presses, tick for tick. The browser's own recording of that ride must come out bit for bit as the
- * file says, and must replay headlessly to the same state. Screenshots every 20 s and just after each crash are attached to the report.
+ * file says, and must replay headlessly to the same state (the first 90 s of a longer one). Screenshots every 20 s and just after each crash are attached to the report.
  */
 const dir = join(import.meta.dirname, '../src/replays');
 const files = readdirSync(dir).filter((f) => f.endsWith('.json'));
 
 for (const f of files) {
-  const rec = check(JSON.parse(readFileSync(join(dir, f), 'utf8')));
+  // Long recordings are ridden for their first 90 s: a whole lap through the 3D view takes minutes.
+  const rec = clip(check(JSON.parse(readFileSync(join(dir, f), 'utf8'))), 90 * 120);
   const plan = keyPlan(rec);
   test(`rides ${f} on the keyboard`, async ({ page }, info) => {
     test.skip('reason' in plan, `not from a keyboard: ${'reason' in plan ? plan.reason : ''}`);

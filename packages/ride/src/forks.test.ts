@@ -22,7 +22,7 @@ function course(chunk: (p: PathBuilder) => void, grade = 0.18) {
 /** Rides it from 14 m before the feature at `v`, pedalling, with `ctl` on top. Returns the run, the time from the feature's zone to its end, and how much of the zone's second half was ridden on wood. */
 function ride(chunk: (p: PathBuilder) => void, v: number, ctl: (r: Run, f: Feature) => Partial<Controls> = () => ({}), grade = 0.18) {
   const { c, feature } = course(chunk, grade);
-  const r = new Run(c, undefined, feature.x0 - 14, v);
+  const r = Run.solo(c, feature.x0 - 14, v);
   const z = feature.zone!;
   let t0 = -1;
   let t1 = -1;
@@ -171,7 +171,7 @@ describe('the expert survives forks and manual pads with clean landings, on ever
         const { c, feature } = course(chunk, g);
         for (let i = 0; i <= 70; i++) {
           const v = 10 + i / 10;
-          const r = new Run(c, undefined, feature.x0 - 14, v);
+          const r = Run.solo(c, feature.x0 - 14, v);
           const bot = expertBot({ pumpTerrain: true, pop: true, tricks }, -g);
           let landings = 0;
           let unclean = 0;

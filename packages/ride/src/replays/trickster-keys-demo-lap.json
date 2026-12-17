@@ -2376,17 +2376,17 @@
   ]
  ],
  "expect": {
-  "hash": "a121f3f25100cab6",
+  "hash": "59ee9ae84301c809",
   "ticks": 49120,
   "time": 409.3333333331254,
-  "score": 232172,
+  "score": 426919,
   "crashes": 0,
   "lives": 3,
   "finished": true,
   "dead": false,
   "x": 6997.792569636758,
-  "points": 229642,
+  "points": 424839,
   "movePoints": 1380,
-  "passes": 15
+  "rank": 1
  }
 }

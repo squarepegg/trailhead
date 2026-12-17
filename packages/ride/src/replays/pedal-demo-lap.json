@@ -349,18 +349,18 @@
   ]
  ],
  "expect": {
-  "hash": "eba7d864cac3d382",
+  "hash": "f1e0f6a47a3e0126",
   "ticks": 49615,
   "time": 413.45833333312163,
-  "score": 39879,
+  "score": 64422,
   "crashes": 0,
   "lives": 3,
   "finished": true,
   "dead": false,
   "x": 6997.772669132226,
-  "points": 37679,
+  "points": 62342,
   "movePoints": 1380,
-  "passes": 4
+  "rank": 6
  },
  "require": {
   "finished": true,

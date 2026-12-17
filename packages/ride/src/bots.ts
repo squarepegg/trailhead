@@ -63,14 +63,20 @@ export interface Skills {
   pop: boolean;
   /** Whip and barspin in the air whenever there is time to finish before touchdown, and manual every pad. */
   tricks?: boolean;
+  /** Extra m/s over the speed a lip was built for that this rider lets through before braking: faster, and crashes when it is too much. */
+  nerve?: number;
+  /** With `tricks`, do them on one landing in this many (1 = every jump). Default 1. */
+  trickEvery?: number;
 }
 
 /**
  * A rider who pedals, sheds speed before a jump that would overshoot, and (by `skills`) pumps rollers, pops lips and logs, hops onto
  * forks' high lines, and manuals pads.
- * Uses only the course and the bike state. `baseSlope` overrides the run's own baseline (the sandbox has one slope). `k` is its tuning.
+ * Uses only the course and the bike state. `baseSlope` overrides the run's own baseline. `k` is its tuning; `skills.nerve` is added to its
+ * lip-speed limits (m/s), so a bold rider brakes later.
  */
 export function expertBot(skills: Skills = { pumpTerrain: true, pop: true }, baseSlope?: number, k: Tuning = EXPERT): Bot {
+  const nerve = skills.nerve ?? 0;
   let loading = false;
   let nextTrick: 'whip' | 'barspin' = 'whip';
   /** Log crests (local maxima of the ground inside a logs feature), found once. */
@@ -105,8 +111,8 @@ export function expertBot(skills: Skills = { pumpTerrain: true, pop: true }, bas
           // Settle before a jump: no pumping on the approach, shed speed if it would overshoot. A jump built for a speed is judged by
           // the speed you would reach its lip at, since the approach can be a steep roll-in.
           if (f.speed !== undefined) {
-            if (d < k.speedRange && reach(run, f.lip) > f.speed + k.overSpeed) brake = overSpeed = true;
-          } else if (b.speed > k.maxLipSpeed) brake = true;
+            if (d < k.speedRange && reach(run, f.lip) > f.speed + k.overSpeed + nerve) brake = overSpeed = true;
+          } else if (b.speed > k.maxLipSpeed + nerve) brake = true;
         }
       }
       if (f.kind === 'logs' && b.x > f.x0 - 3 && b.x < f.x1) {
@@ -131,7 +137,7 @@ export function expertBot(skills: Skills = { pumpTerrain: true, pop: true }, bas
       // over what a jump takes.
       if ((f.kind === 'bridge' || f.kind === 'logs') && b.x > f.x0 - k.settle && b.x < f.x0) {
         special = true;
-        if (b.speed > k.maxLipSpeed) brake = true;
+        if (b.speed > k.maxLipSpeed + nerve) brake = true;
       }
       if ((f.kind === 'rollers' || f.kind === 'swell') && b.x >= f.x0 && b.x < f.x1) onRollers = true;
     }
@@ -150,7 +156,7 @@ export function expertBot(skills: Skills = { pumpTerrain: true, pop: true }, bas
     // No tricks on the hop onto a fork's deck: the landing guess reads the dirt under the deck, so a trick would still be running when the
     // wheels hit the wood.
     const forkEntry = run.course.features.some((f) => f.kind === 'fork' && b.x >= f.x0 && b.x < f.zone!.x1);
-    if (skills.tricks && !forkEntry && !b.grounded && b.airTime > 0.2 && !b.jumpTricks.pose) {
+    if (skills.tricks && b.landings % (skills.trickEvery ?? 1) === 0 && !forkEntry && !b.grounded && b.airTime > 0.2 && !b.jumpTricks.pose) {
       const ttl = b.timeToLand;
       const need = nextTrick === 'whip' ? TRICK.whipTime : TRICK.barspinTime;
       // A tap is a rising edge: press only while no trick is running, then the pose shows and the press is dropped.

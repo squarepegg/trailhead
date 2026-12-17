@@ -22,7 +22,7 @@ function course(chunk: (p: PathBuilder) => void, grade = 0.18) {
 /** Rides it from 14 m before the feature at `v`. `ctl` picks the controls each tick; `watch` sees the run after each tick. */
 function ride(chunk: (p: PathBuilder) => void, v: number, ctl: (r: Run, f: Feature) => Partial<Controls> = () => ({}), watch: (r: Run, f: Feature) => void = () => {}, grade = 0.18) {
   const { c, feature } = course(chunk, grade);
-  const r = new Run(c, undefined, feature.x0 - 14, v);
+  const r = Run.solo(c, feature.x0 - 14, v);
   for (let i = 0; i < 120 * 20 && !r.over && r.crashes === 0; i++) {
     r.step({ ...NO_INPUT, ...ctl(r, feature) });
     watch(r, feature);
@@ -125,7 +125,7 @@ describe('a rock roll', () => {
 
   it('a crash on the tick you finish the face pays nothing', () => {
     const { c, feature } = course(C.rockRoll);
-    const r = new Run(c, undefined, feature.x0 - 14, 12);
+    const r = Run.solo(c, feature.x0 - 14, 12);
     const step = r.bike.step.bind(r.bike);
     // Crash the bike on the very tick it crosses the end of the face.
     r.bike.step = (ctl) => {
@@ -200,7 +200,7 @@ describe('a wallride', () => {
 
   it('once you slide off, the wall does not take you back, even when you are fast again', () => {
     const { c, feature } = course(C.wallride);
-    const r = new Run(c, undefined, feature.x0 + 4, 8);
+    const r = Run.solo(c, feature.x0 + 4, 8);
     // Slide off near its start, then pedal on under it.
     let fastUnder = 0;
     for (let i = 0; i < 120 * 6 && r.bike.x < feature.zone!.x1; i++) {
@@ -228,7 +228,7 @@ describe('the expert survives every stage (c) feature, on every section grade, a
         const { c, feature } = course(chunk, g);
         for (let i = 0; i <= 70; i++) {
           const v = 10 + i / 10;
-          const r = new Run(c, undefined, feature.x0 - 14, v);
+          const r = Run.solo(c, feature.x0 - 14, v);
           const bot = expertBot({ pumpTerrain: true, pop: true }, -g);
           for (let t = 0; t < 120 * 20 && !r.over && r.crashes === 0; t++) r.step(bot(r));
           if (r.crashes) crashes.push(`${Math.round(g * 100)}% at ${v.toFixed(1)}`);

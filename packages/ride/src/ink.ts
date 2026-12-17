@@ -454,6 +454,14 @@ export class Ink {
     return { u: { uInkAnchor: { value: new THREE.Vector3() }, uInkFreq: { value: freq }, uInkWobble: { value: wobble } }, alpha: opts.alpha ?? 1, fog: opts.fog ?? true };
   }
 
+  /** Free the line materials made for a group that is gone (a retired rival's). */
+  release(g: InkGroup): void {
+    this.#hullMats.get(g)?.dispose();
+    this.#hullMats.delete(g);
+    this.#strokeMats.get(g)?.dispose();
+    this.#strokeMats.delete(g);
+  }
+
   /** Give every mesh under `root` an inked material and (unless `userData.inkNoHull`) an outline. Once per root. */
   dress(root: THREE.Object3D, g: InkGroup): void {
     if (root.userData.inkDressed) return;

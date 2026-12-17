@@ -11,7 +11,9 @@ const PORT = 5210;
 export default defineConfig({
   testDir: 'playtest',
   testMatch: '*.pw.ts',
-  timeout: 5 * 60_000,
+  timeout: 10 * 60_000,
+  // The 3D view is the only view and draws in software WebGL: one ride uses about six cores, so more workers only slow every ride.
+  workers: process.env.CI ? 2 : 3,
   fullyParallel: true,
   forbidOnly: !!process.env.CI,
   reporter: process.env.CI ? [['list'], ['html', { open: 'never' }]] : [['list']],

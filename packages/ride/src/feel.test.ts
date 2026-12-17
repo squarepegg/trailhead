@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { chimeFreq, mix, thudGain } from './audio.ts';
 import { Bike, NO_INPUT, STEP, type Controls } from './bike.ts';
-import { bikeLength, Camera, focusY, pixelsPerMetre } from './camera.ts';
+import { Camera, focusY } from './camera.ts';
 import { FEEL } from './feel.ts';
 import { Fx, lineStrength } from './fx.ts';
 import { Ground } from './ground.ts';
@@ -68,39 +68,12 @@ describe('surface', () => {
 });
 
 describe('camera', () => {
-  it('shows the bike about bikePx long at cruise speed, smaller when fast, bigger when slow, clamped', () => {
-    const px = (speed: number) => pixelsPerMetre(speed, 900) * bikeLength();
-    expect(px(FEEL.cruiseSpeed)).toBeCloseTo(FEEL.bikePx, 5);
-    expect(px(25)).toBeLessThan(px(14));
-    expect(px(3)).toBeGreaterThan(px(14));
-    expect(px(500)).toBeCloseTo(FEEL.bikePx * (1 - FEEL.zoomRange), 5);
-    expect(px(0)).toBeLessThanOrEqual(FEEL.bikePx * (1 + FEEL.zoomRange) + 1e-9);
-    expect(pixelsPerMetre(14, 1800)).toBeGreaterThan(pixelsPerMetre(14, 900));
-  });
-
-  it('looks ahead of the bike and settles on the look-ahead point', () => {
-    const cam = new Camera();
-    const f = { x: 100, y: 0, vx: 14, vy: 0, speed: 14 };
-    cam.snap(f, 0, 900);
-    expect(cam.x).toBeCloseTo(100 + 14 * FEEL.lookAhead, 6);
-    for (let i = 0; i < 300; i++) cam.follow(1 / 60, f, 0, 900);
-    expect(cam.x).toBeCloseTo(100 + 14 * FEEL.lookAhead, 3);
-  });
-
   it('in the air follows the ground more than the rider, so a jump is seen rising and falling on screen', () => {
-    // A 1.2 m hop over flat ground: where the rider sits on screen, above the camera's aim, at the top of the arc.
+    // The top of a 1.2 m hop over flat ground: how far the rider is above the camera's aim.
     const onScreen = (airFollow: number) => {
-      const feel = { ...FEEL, airFollow };
-      const cam = new Camera();
-      cam.snap({ x: 0, y: 0, vx: 14, vy: 0, speed: 14, grounded: true }, 0, 900, feel);
-      let top = 0;
-      for (let t = 0; t <= 1; t += 1 / 120) {
-        const vy = 4.85 - 9.81 * t;
-        const y = Math.max(0, 4.85 * t - 4.905 * t * t);
-        cam.follow(1 / 120, { x: 14 * t, y, vx: 14, vy, speed: 14, grounded: y <= 0 }, 0, 900, feel);
-        top = Math.max(top, y - cam.y);
-      }
-      return top;
+      const t = 4.85 / 9.81;
+      const y = 4.85 * t - 4.905 * t * t;
+      return y - focusY({ x: 14 * t, y, vx: 14, vy: 0, speed: 14, grounded: false }, 0, { ...FEEL, airFollow });
     };
     expect(focusY({ x: 0, y: 2, vx: 0, vy: 0, speed: 0, grounded: false }, 0)).toBeCloseTo(2 * (1 - FEEL.airFollow), 9);
     expect(focusY({ x: 0, y: 2, vx: 0, vy: 0, speed: 0, grounded: true }, 0)).toBeCloseTo(2, 9);
@@ -110,18 +83,18 @@ describe('camera', () => {
 
   it('does not shake at rest, shakes on a kick, then calms down', () => {
     const cam = new Camera();
-    cam.follow(0.1, { x: 0, y: 0, vx: 0, vy: 0, speed: 0 }, 0, 900);
+    cam.follow(0.1);
     expect(Math.hypot(cam.shake(0).x, cam.shake(0).y)).toBe(0);
     cam.kick(0.8);
     let peak = 0;
     for (let i = 0; i < 20; i++) {
-      cam.follow(1 / 60, { x: 0, y: 0, vx: 0, vy: 0, speed: 0 }, 0, 900);
+      cam.follow(1 / 60);
       const s = cam.shake(0);
       peak = Math.max(peak, Math.hypot(s.x, s.y));
     }
     expect(peak).toBeGreaterThan(1);
     expect(peak).toBeLessThanOrEqual(FEEL.shakeTrauma * 2 + 1e-9);
-    for (let i = 0; i < 120; i++) cam.follow(1 / 60, { x: 0, y: 0, vx: 0, vy: 0, speed: 0 }, 0, 900);
+    for (let i = 0; i < 120; i++) cam.follow(1 / 60);
     expect(cam.trauma).toBe(0);
     expect(Math.hypot(cam.shake(0).x, cam.shake(0).y)).toBe(0);
   });

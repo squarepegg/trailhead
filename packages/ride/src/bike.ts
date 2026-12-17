@@ -69,6 +69,17 @@ export interface Tuning {
   cleanAngle: number;
   /** Air shorter than this is a hop: not graded. */
   minAir: number;
+  /** Flow charge per distinct trick in a clean landing, and per flip. Riding alone never charges it. */
+  flowTrick: number;
+  flowFlip: number;
+  /** Flow lost per second (the meter empties on its own in 1 / this seconds). */
+  flowDecay: number;
+  /** Seconds of braking that drain a full meter. */
+  flowBrakeTime: number;
+  /** A full flow meter multiplies every landing by 1 + this. */
+  flowBonus: number;
+  /** Points per metre of height over the ground at the top of a jump (only clean landings pay). */
+  heightPts: number;
 }
 
 export const TUNING: Tuning = {
@@ -108,6 +119,12 @@ export const TUNING: Tuning = {
   landingAssist: 1,
   cleanAngle: 0.6,
   minAir: 0.6,
+  flowTrick: 0.3,
+  flowFlip: 0.4,
+  flowDecay: 0.04,
+  flowBrakeTime: 1.5,
+  flowBonus: 1,
+  heightPts: 10,
 };
 
 export const STEP = 1 / 120;
@@ -141,6 +158,8 @@ export interface Landing {
   /** Distinct air tricks completed in this jump, and what they were worth before the combo multiplier. */
   tricks: TrickId[];
   trickPoints: number;
+  /** Highest the bike got over the ground in this jump (m). */
+  height: number;
   /** Where the wheels touched down. */
   x: number;
   /** Touched down on a table's deck, short of the knuckle: never clean, however square the bike was. */
@@ -183,6 +202,8 @@ export class Bike {
   clean = 0;
   sketchy = 0;
   combo = 0;
+  /** 0 to 1: charged by tricks and flips landed clean, drained by braking and slowness, emptied by a sloppy landing or a crash. */
+  flow = 0;
   points = 0;
   /**
    * Whether a clean landing at x pays points and builds the combo. The run turns it off over roots and rock gardens: they are not jumps,
@@ -202,6 +223,7 @@ export class Bike {
   #strokeAmp = 0;
   #pending: { at: number; landing: Landing } | null = null;
   #wasAir = false;
+  #peak = 0;
   #approach = 0;
   /** The air tricks of the jump in progress (pose to draw, whether landing now would botch). */
   readonly jumpTricks = new TrickTracker();
@@ -288,7 +310,7 @@ export class Bike {
   }
 
   get multiplier(): number {
-    return 1 + Math.min(this.combo, 5);
+    return (1 + Math.min(this.combo, 5)) * (1 + this.tuning.flowBonus * this.flow);
   }
 
   /**
@@ -298,7 +320,7 @@ export class Bike {
    */
   fork(ground: Ground): Bike {
     const b = new Bike(ground, this.tuning, this.x, 0);
-    const pub = ['x', 'y', 'angle', 'vx', 'vy', 'w', 'spinRear', 'spinFront', 'rearOn', 'frontOn', 'crashed', 'crashCause', 'ext', 'time', 'airTime', 'airRot', 'last', 'landings', 'flips', 'clean', 'sketchy', 'combo', 'points', 'totalAir', 'impact', 'impactSeq'] as const;
+    const pub = ['x', 'y', 'angle', 'vx', 'vy', 'w', 'spinRear', 'spinFront', 'rearOn', 'frontOn', 'crashed', 'crashCause', 'ext', 'time', 'airTime', 'airRot', 'last', 'landings', 'flips', 'clean', 'sketchy', 'combo', 'flow', 'points', 'totalAir', 'impact', 'impactSeq'] as const;
     for (const k of pub) (b as unknown as Record<string, unknown>)[k] = this[k];
     b.#extVel = this.#extVel;
     b.#pushTo = this.#pushTo;
@@ -309,6 +331,7 @@ export class Bike {
     // Its own copy: a pending landing is still marked (cased, points) before it counts.
     b.#pending = this.#pending && { at: this.#pending.at, landing: { ...this.#pending.landing } };
     b.#wasAir = this.#wasAir;
+    b.#peak = this.#peak;
     b.#approach = this.#approach;
     b.#offWall = this.#offWall;
     b.#manualTime = this.#manualTime;
@@ -323,10 +346,10 @@ export class Bike {
   /** Every value of the bike's state, private ones included, into `d`: what replays compare tick by tick (`replay.ts`). */
   digest(d: Digest): Digest {
     for (const n of [this.x, this.y, this.angle, this.vx, this.vy, this.w, this.spinRear, this.spinFront, this.ext, this.time, this.airTime, this.airRot]) d.num(n);
-    for (const n of [this.landings, this.flips, this.clean, this.sketchy, this.combo, this.points, this.totalAir, this.impact, this.impactSeq]) d.num(n);
+    for (const n of [this.landings, this.flips, this.clean, this.sketchy, this.combo, this.flow, this.points, this.totalAir, this.impact, this.impactSeq]) d.num(n);
     d.bool(this.rearOn).bool(this.frontOn).bool(this.crashed).str(this.crashCause).json(this.last);
     d.num(this.#extVel).num(this.#pushTo ?? NaN).num(this.#loadVel).bool(this.#wasHeld).num(this.#strokeLeft).num(this.#strokeAmp);
-    d.json(this.#pending).bool(this.#wasAir).num(this.#approach).bool(this.#offWall).num(this.#manualTime).bool(this.#inManual).num(this.#rearSurf);
+    d.json(this.#pending).bool(this.#wasAir).num(this.#peak).num(this.#approach).bool(this.#offWall).num(this.#manualTime).bool(this.#inManual).num(this.#rearSurf);
     d.num(this.#touch.length);
     for (const n of this.#touch) d.num(n);
     d.bool(this.#down[0]).bool(this.#down[1]);
@@ -355,6 +378,8 @@ export class Bike {
     this.#strokeLeft = 0;
     this.jumpTricks.reset();
     this.combo = 0;
+    this.flow = 0;
+    this.#peak = 0;
     this.#pending = null;
     this.airRot = 0;
     this.airTime = 0;
@@ -374,6 +399,8 @@ export class Bike {
     const dt = STEP / SUBSTEPS;
     for (let i = 0; i < SUBSTEPS; i++) this.#sub(c, dt);
     this.time += STEP;
+    const t = this.tuning;
+    this.flow = Math.max(0, this.flow - STEP * (t.flowDecay + (c.brake && this.grounded ? 1 / t.flowBrakeTime : 0)));
     this.#strokeLeft = Math.max(0, this.#strokeLeft - STEP);
     this.#manualTime = c.lean === -1 && this.rearOn ? this.#manualTime + STEP : 0;
     if (!this.rearOn || this.frontOn) this.#inManual = false;
@@ -544,6 +571,7 @@ export class Bike {
     if (!this.grounded) {
       this.airTime += STEP;
       this.#wasAir = true;
+      this.#peak = Math.max(this.#peak, this.y - this.ground.height(this.x));
       // A wheel that only grazed something and left again in this step did not land: keep only the touches of the step that lands.
       this.#touch = [];
       this.#down = [false, false];
@@ -570,10 +598,11 @@ export class Bike {
         const flips = Math.floor(Math.abs(this.airRot) / TAU + 0.2);
         // Cased if any wheel that touched down came down on a deck.
         const cased = this.#touch.some((x) => this.ground.casedAt(x));
-        this.#pending = { at: this.time + 0.4, landing: { clean: misalign < t.cleanAngle && trick.botched !== 'tap' && !cased, misalign, airTime: this.airTime, flips, points: 0, tricks: trick.names, trickPoints: trick.points, x: this.x, ...(cased ? { cased } : {}) } };
+        this.#pending = { at: this.time + 0.4, landing: { clean: misalign < t.cleanAngle && trick.botched !== 'tap' && !cased, misalign, airTime: this.airTime, flips, points: 0, tricks: trick.names, trickPoints: trick.points, height: this.#peak, x: this.x, ...(cased ? { cased } : {}) } };
       }
       this.airTime = 0;
       this.airRot = 0;
+      this.#peak = 0;
     } else {
       this.#approach = 0;
       // The second wheel of a landing still waiting to count comes down on a deck: that cases it too.
@@ -598,13 +627,15 @@ export class Bike {
         this.clean++;
         this.flips += l.flips;
       } else if (l.clean) {
-        l.points = Math.round((20 + l.flips * 150 + l.airTime * 40 + l.trickPoints) * this.multiplier);
+        l.points = Math.round((20 + l.flips * 150 + l.airTime * 40 + l.height * this.tuning.heightPts + l.trickPoints) * this.multiplier);
         this.points += l.points;
         this.combo++;
+        this.flow = Math.min(1, this.flow + l.tricks.length * this.tuning.flowTrick + l.flips * this.tuning.flowFlip);
         this.clean++;
         this.flips += l.flips;
       } else {
         this.combo = 0;
+        this.flow = 0;
         this.sketchy++;
       }
       this.last = l;
