@@ -1,7 +1,7 @@
 /**
  * `?tune`: one slider per tunable, editing the live objects (TUNING, FEEL, ...) under a heading each, plus a button per action
  * (keys pressed inside the panel stay in it, so an action such as "rebuild course" needs a button).
- * A section holding any negative value (an offset, such as SECTION_GRADE) gets sliders that run as far below 0 as above it.
+ * A section holding any negative value (an offset) gets sliders that run as far below 0 as above it.
  * `onChange` hears every slider move (the section's object, the key, the new value): the recorder logs it so a replay moves it too.
  */
 export function mountTune(sections: Record<string, object>, actions: Record<string, () => void> = {}, onChange?: (section: object, key: string, value: number) => void): void {

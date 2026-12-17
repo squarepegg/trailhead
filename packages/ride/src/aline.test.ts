@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { Bike, NO_INPUT, TUNING, type Tuning } from './bike.ts';
-import { aLineRun, aLineSets, LIMITS, LINE, LineBuilder, MIN_LIP } from './aline.ts';
+import { aLineRun, aLineSets, LIMITS, LINE, LINE_JUMPS, LineBuilder, MIN_LIP } from './aline.ts';
 import { Ground, PathBuilder } from './ground.ts';
 
 /** A hot, fresh A-Line (three sets: tables, step-downs, a rock roll and a skinny) after 20 m on an 18% run. */
@@ -19,7 +19,7 @@ function ride(v: number, tuning: Partial<Tuning> = {}) {
   let air = 0;
   let from = 0;
   let impact = 0;
-  for (let t = 0; b.x < g.length - 5 && !b.crashed && t < 120 * 120; t++) {
+  for (let t = 0; b.x < g.length - 5 && !b.crashed && t < 120 * 240; t++) {
     b.step({ ...NO_INPUT, pedal: true });
     if (!b.grounded) {
       if (air === 0) from = b.x;
@@ -34,14 +34,19 @@ function ride(v: number, tuning: Partial<Tuning> = {}) {
 }
 
 describe('an A-Line run is a real downhill line', () => {
-  it('builds the sets it is given, a berm between sets, and is the same every time', () => {
-    expect(run.jumps).toEqual(aLineSets(3, true, true).flat());
+  it('builds the sets it is given, a berm and rollers between sets, a speed berm wherever it comes in too fast, and is the same every time', () => {
+    const sets = aLineSets(3, true, true);
+    expect(run.jumps).toEqual(sets.flat());
     const kinds = p.features.filter((f) => f.kind !== 'steep').map((f) => f.kind);
-    expect(kinds).toEqual(aLineSets(3, true, true).flatMap((set, i) => (i > 0 ? ['berm', ...set] : set)));
+    expect(kinds.filter((k) => (LINE_JUMPS as readonly string[]).includes(k))).toEqual(sets.flat());
+    // Between sets: a berm, then the rollers. Before any jump: at most one berm (a speed berm), never two in a row.
+    const between = kinds.map((k, i) => (k === 'rollers' && kinds[i - 1] !== 'rollers' ? kinds[i - 1] : null)).filter((k) => k !== null);
+    expect(between).toEqual(sets.slice(1).map(() => 'berm'));
+    expect(kinds.some((k, i) => k === 'berm' && kinds[i + 1] === 'berm')).toBe(false);
     expect(build().p.ys).toEqual(p.ys);
   });
 
-  it('is steep for real: a 55% roll-in, 33 degree kick-ups, and an average grade of 18 to 30%', () => {
+  it('is steep for real: a 55% roll-in, 33 degree kick-ups, and an average grade of 18 to 45%', () => {
     let down = 0;
     for (let x = 20; x < run.jumpsAt; x += 0.5) down = Math.min(down, g.slope(x));
     expect(down).toBeCloseTo(-LINE.rollIn, 1);
@@ -52,11 +57,11 @@ describe('an A-Line run is a real downhill line', () => {
       const slope = d ? (d.ys[n]! - d.ys[n - 1]!) / (d.xs[n]! - d.xs[n - 1]!) : g.slope(f.lip! - 0.2);
       expect(slope, f.kind).toBeGreaterThan(0.6);
     }
-    // The game's air drag is about twice a real rider's, and every landing runs long and deep enough for riders 2.5 m/s over the
-    // reference, so the line drops more than A-Line's 11%.
+    // The game's air drag is about twice a real rider's, the line runs down its own fall line between features, and every landing
+    // runs long and deep enough for riders 2.5 m/s over the reference, so the line drops more than A-Line's 11%: about 40% here.
     const avg = (g.height(20) - g.height(run.runOutAt)) / (run.runOutAt - 20);
     expect(avg).toBeGreaterThan(0.18);
-    expect(avg).toBeLessThan(0.3);
+    expect(avg).toBeLessThan(0.45);
   });
 
   it('draws each landing under the slow end of its speed window, rounded off the deck, and never steeper than maxLand', () => {
@@ -99,8 +104,9 @@ describe('an A-Line run is a real downhill line', () => {
         expect(c.crashed, at).toBe(false);
         expect(c.last?.cased, at).toBeUndefined();
         expect(c.last?.clean, at).toBe(true);
-        // The reference lands at about 4.5 m/s into the slope; the window's ends at most about 9 (a bail is 12.5).
-        expect(impact, at).toBeLessThan(dv === 0 ? 5 : 9.5);
+        // The reference lands at about 5 to 7 m/s into the slope (faster lips fly further and land harder); the window's ends at most
+        // about 9 (a bail is 12.5).
+        expect(impact, at).toBeLessThan(dv === 0 ? 7 : 9.5);
       }
       while (!b.grounded) b.step(pedal);
     }
@@ -139,7 +145,7 @@ describe('an A-Line run is a real downhill line', () => {
     expect(r.b.clean).toBe(r.airs.length);
     expect(r.airs.length).toBeLessThanOrEqual(run.jumps.length + 1);
     expect(r.b.sketchy).toBe(0);
-    expect(r.impact).toBeLessThan(5);
+    expect(r.impact).toBeLessThan(7);
   });
 
   it('a rider off the reference (entering at 6 to 14 m/s, or with air drag 17% either way) still gets down without a crash', () => {
@@ -198,10 +204,12 @@ describe('LINE tuning from ?tune', () => {
   }, 120_000);
 
   it('sizes the kick-up with the reference rider’s gravity, not the default', () => {
-    // At 6 m/s² the rise falls inside its limits, and differs from what 9.81 would give by most of a metre.
-    const gravity = 6;
-    const p = new PathBuilder(-0.18);
-    p.line(20, -20 * 0.18);
+    // At 8 m/s² the rise over the fall line falls inside its limits, and differs from what 9.81 would give by over half a metre. A kick-up
+    // of rise h curving from the fall line f up to the lip slope l climbs h (l + f) / (l - f) above where it started.
+    const gravity = 8;
+    const fall = -LINE.fall;
+    const p = new PathBuilder(fall);
+    p.line(20, 20 * fall);
     const L = new LineBuilder(p, 12, { ...TUNING, gravity });
     L.rollIn();
     L.jump('table');
@@ -209,9 +217,11 @@ describe('LINE tuning from ?tune', () => {
     const ground = new Ground(p.xs, p.ys, p.pits, p.decks, p.rocks);
     const b = new Bike(ground, { ...TUNING, gravity }, 16, 12);
     while (b.x < k.x0) b.step({ ...NO_INPUT, pedal: true });
-    const want = (b.speed ** 2 - LINE.lipSpeed ** 2) / (2 * gravity);
-    expect(want).toBeGreaterThan(LINE.minRise);
+    const lift = (LINE.lip + fall) / (LINE.lip - fall);
+    const want = (b.speed ** 2 - LINE.lipSpeed ** 2) / (2 * gravity) / lift;
+    expect(want).toBeGreaterThan(Math.max(LINE.minRise, (LINE.minKick * (LINE.lip - fall)) / 2));
     expect(want).toBeLessThan(LINE.maxRise);
-    expect(ground.height(k.lip!) - ground.height(k.x0)).toBeCloseTo(want, 0);
+    const rise = ground.height(k.lip!) - (ground.height(k.x0) + fall * (k.lip! - k.x0));
+    expect(rise).toBeCloseTo(want, 0);
   });
 });

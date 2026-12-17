@@ -1,5 +1,6 @@
 import { Demo, hash32, type ProjectView } from '@viz/core';
-import { LINE, LineBuilder, type Line, type LineJump } from './aline.ts';
+import { type LineJump } from './aline.ts';
+import { PARK_LINE, ParkLineBuilder, type ParkLine } from './parkline.ts';
 import * as C from './chunks.ts';
 import { DEMO_NOW, MAP, type Course, type Section, type SectionKind, type Stretch } from './course.ts';
 import { Bike, NO_INPUT, TUNING } from './bike.ts';
@@ -33,8 +34,8 @@ export interface Trail {
   /** What riding it is about, for the chooser. */
   about: string;
   real: RealTrail;
-  /** `LINE` values for this trail's jumps (the rest are `LINE`'s). */
-  line: Partial<Line>;
+  /** `PARK_LINE` values for this trail's jumps (the rest are `PARK_LINE`'s). */
+  line: Partial<ParkLine>;
   /**
    * Whether the line's reference rider brakes (before a kick-up it comes into too fast, and to each tech feature's `limit`). Without, a
    * jump that comes in fast gets a flat run-up to shed speed: forgiving, a blue. With, the trail stays steep and speed is the rider's job.
@@ -54,17 +55,17 @@ export const GATE_SPEED = 12;
 /** Draws a trail: a line builder for its jumps and faces, and tech features drawn straight onto the path. */
 export class TrailBuilder {
   readonly p: PathBuilder;
-  readonly L: LineBuilder;
+  readonly L: ParkLineBuilder;
   readonly sections: (Section & { label: string })[] = [];
   /** Slope the cursor is on (rise over run; downhill is negative). */
   m: number;
   readonly #seed: number;
   #n = 0;
 
-  constructor(p: PathBuilder, line: Line, brake: boolean, seed: number) {
+  constructor(p: PathBuilder, line: ParkLine, brake: boolean, seed: number) {
     this.p = p;
     this.m = p.slope;
-    this.L = new LineBuilder(p, GATE_SPEED, undefined, line, { brake });
+    this.L = new ParkLineBuilder(p, GATE_SPEED, undefined, line, { brake });
     this.#seed = seed;
   }
 
@@ -97,14 +98,14 @@ export class TrailBuilder {
     this.m = 0;
   }
 
-  /** The line's roll-in: over the crest and down `LINE.rollIn` into the first compression. */
+  /** The line's roll-in: over the crest and down `PARK_LINE.rollIn` into the first compression. */
   rollIn(): void {
     this.p.slope = this.m;
     this.L.rollIn();
     this.m = 0;
   }
 
-  /** One of the line's measured jumps (`LineBuilder.jump`), from the bottom of a compression. */
+  /** One of the line's measured jumps (`ParkLineBuilder.jump`), from the bottom of a compression. */
   jump(...kinds: LineJump[]): void {
     for (const k of kinds) {
       this.bottom();
@@ -442,7 +443,7 @@ export const TRAILS: readonly Trail[] = [
         t.bridge(14, 1, -0.35);
       });
       t.section('tech', 'Lower roots', () => {
-        t.go(-0.28, 4, 4);
+        t.go(-0.25, 10, 4);
         t.roots(30, 0.22, 2);
         t.chute(-0.4, 12);
         t.go(-0.2, 10, 6);
@@ -549,7 +550,7 @@ export const TRAILS: readonly Trail[] = [
         t.go(-0.15, 8, 6);
       });
       t.section('tech', 'Lower garden', () => {
-        t.go(-0.4, 3, 4);
+        t.go(-0.27, 14, 4);
         t.garden(8, 0.5, 1.2, 3);
         t.go(-0.3, 6, 4);
         t.roots(30, 0.25, 1.8);
@@ -595,7 +596,7 @@ export function buildTrail(trail: Trail): Course {
   p.ys = [60 * 0.08];
   p.line(0, 0);
   p.line(20, -20 * 0.08);
-  const t = new TrailBuilder(p, { ...LINE, ...trail.line }, trail.brake, hash32(trail.id));
+  const t = new TrailBuilder(p, { ...PARK_LINE, ...trail.line }, trail.brake, hash32(trail.id));
   const x0 = p.x;
   trail.build(t);
   t.section('finish', 'Run-out', () => {

@@ -114,6 +114,43 @@ the engine check, which is all CI runs on Firefox and WebKit for a pull request:
 all of it WebKit drawing the 3D view. Run the playtest workflow by hand with `full` ticked to run all of it. Screenshots and the HTML
 report land in `packages/ride/playwright-report/` and `test-results/` when `CI` is set.
 
+## The bot ladder sweep
+
+```sh
+pnpm --filter @viz/ride sweep           # about 1 minute; prints one line if nothing changed from the baseline
+pnpm --filter @viz/ride sweep:update    # after a deliberate physics or course change: store the new baseline
+```
+
+`sweep/run.ts` rides every bot in `BOTS`, and all eight skill sets of `expertBot` (`skills/pump+pop+tricks`, ...), down every park trail and the repo course as the demo repos stand now, 10 days on and 120 days on (`demo+0d`, `demo+10d`, `demo+120d`), plus 60 seeded random `playerBot` players per park trail and 12 per repo course (`--demo-n`) (how early they
+brake, how much over-speed they accept, when they hold and release pump), and writes one JSON line per ride to `sweep/out/sweep.jsonl`
+(git-ignored). It also rides 40 "fuzzed experts" per park trail and 4 per repo course (`--expert-n`): the `expertBot` with every number in `EXPERT` scaled by its own random factor (with every skill on, tricks included, so none is inert) in 0.7 to 1.3, to find a tuned value that only works in a narrow band. `report.md` blames the numbers whose factor differs most between the experts that failed and the ones that rode clean (reliable only with many failures: try `--expert-n 150`). `sweep/report.ts` summarises it and compares it with `sweep/baseline.json`, printing only what changed: a bot that now
+crashes or no longer finishes, a time, top speed, airtime or score moved more than 2 %, a different best combo, sketchy count or set of clean trick landings, fuzzed players or experts that crash or finish less, or more of them
+beating the `player` bot's time. Exit 1 on any difference. The full tables are in `sweep/out/report.md`, with the fastest clean fuzzed
+player's settings per trail. `--n`, `--trail` and `--shard i/n` (then pass every shard's file to `report.ts`) are in the header of
+`run.ts`. It runs the headless sim only, so it needs no browser and is not part of `pnpm test`. `sweep/ladder.ts` also asserts the skill ladder on every trail: `expert` must out-score `coast` and `trickster` out-score `player`, whatever the
+baseline says. Breaks the game has today go in `KNOWN_BREAKS` (empty now); a new break fails, and a listed break that no longer breaks fails until it is
+removed. The rungs also say a skill never costs points (`skills/tricks` and `skills/pop` against `skills/none`). `EXEMPT` lists rungs that do not apply on a trail, with the reason (Duffman has nothing to trick).
+
+The Ride sweep workflow runs it on every
+pull request and fails on any difference from the baseline; its artifact has the full tables.
+
+## Real-time perf soak
+
+```sh
+pnpm --filter @viz/ride perf                     # builds, then rides every trail 30 s each (about 6 minutes)
+SOAK_SECONDS=60 SOAK_TRAIL=crabapple pnpm --filter @viz/ride perf     # one trail ('demo' is the repo course), longer
+```
+
+`perf/soak.pw.ts` serves a production build (`vite preview`) and rides each park trail and the repo course in Chromium on the keyboard
+with the expert's key plan, pressed by synthetic key events inside the page (`perf/hook.ts`, so no test round trips) and restarted
+when a run ends. Unlike `playtest`, the clock is the real one. After a 5 s warm-up it measures for `SOAK_SECONDS`: the gaps between
+animation frames, how long the game's own frame callback runs (the headroom, since a display caps the gaps at 16.7 ms), main-thread long
+tasks, the sim's ticks per second against real time (a slow frame slows the sim), page errors, and the JS heap after a forced GC at
+the start and the end (growth means a leak). It fails over `perf/budget.json`: `local` thresholds, or the `ci` ones when
+`CI` is set (set from what the GitHub runner gives, which is as smooth as a laptop GPU for this game; loosen them if the runner pool gets noisier); any page error fails. Results go to `perf/out/perf.jsonl` and
+`perf/out/perf.md` (git-ignored). The Ride perf soak workflow runs it nightly and on demand and uploads both, and shows the table on
+the run's summary. It is not part of `pnpm test` or the PR checks.
+
 ## 6. The ink look
 
 Open `/?demo&view=3d&look=ink`, or press **K** in the game to toggle it (it switches to the 2.5D view). Check the browser console for

@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { Bike, NO_INPUT, TUNING } from './bike.ts';
 import { expertBot } from './bots.ts';
 import * as C from './chunks.ts';
-import { GRADE, SECTION_GRADE } from './course.ts';
+import { GRADE } from './course.ts';
 import { Ground, PathBuilder } from './ground.ts';
 import { Run } from './run.ts';
 
@@ -50,12 +50,17 @@ const FAIR: [string, (p: PathBuilder) => void, number[]][] = [
   ['fork', C.fork, [8, 10, 12, 14, 16, 18, 20]],
 ];
 
-/** Every baseline a course can use: the old fixed one, and each run grade with each section's offset (8% to 23% today). */
-const GRADES = [...new Set([-C.S0, ...Object.values(GRADE).flatMap((g) => [g, ...Object.values(SECTION_GRADE).map((o) => Math.round((g + o) * 1000) / 1000)])])].sort((a, b) => a - b);
+/** The grades the chunks were designed on (8% to 23%: the section grades of the courses built from them). */
+const DESIGN = [0.08, 0.1, 0.12, 0.14, 0.16, 0.18, 0.2, 0.21, 0.23];
+/** Chunks a line places on its fall line (`course.ts`): they must also be fair on the fall line of every run that places them. */
+const PLACED = new Set(['bridge', 'whoops', 'logs', 'wallride', 'manualPad (rock)', 'fork']);
+const FALL_LINES = [GRADE.tech, GRADE.woods, GRADE.dormant];
+const GRADES = [...new Set([-C.S0, ...DESIGN, ...FALL_LINES])].sort((a, b) => a - b);
 
-describe('every chunk is fair to a rider who does nothing, on every section grade', () => {
+describe('every chunk is fair to a rider who does nothing, on every grade it is built on', () => {
   for (const g of GRADES) {
     for (const [name, chunk, speeds] of FAIR) {
+      if (!DESIGN.includes(g) && g !== -C.S0 && !PLACED.has(name)) continue;
       it(`${name} on a ${Math.round(g * 100)}% run at ${speeds.join(', ')} m/s: no crash, no sketchy landing, finishes`, () => {
         for (const v of speeds) {
           const { b, ground } = ride(chunk, v, -g);

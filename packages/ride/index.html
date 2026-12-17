@@ -10,11 +10,15 @@
       /* The 2.5D view puts its WebGL canvas behind this one, which then carries only the HUD. */
       #c { position: relative; z-index: 1; }
       #tune { position: fixed; top: 8px; right: 8px; background: #fffc; padding: 8px; font-size: 12px; max-height: 95vh; overflow: auto; }
+      /* The way back to the dashboard: bottom right, clear of the HUD lines the canvas draws. */
+      #home { position: fixed; right: 12px; bottom: 8px; z-index: 2; padding: 4px 9px; border-radius: 5px; color: #fff; background: #0b1026b3; font-size: 12px; text-decoration: none; }
+      #home:hover { background: #0b1026e6; }
       #tune label { display: grid; grid-template-columns: 90px 120px 44px; gap: 4px; align-items: center; }
     </style>
   </head>
   <body>
     <canvas id="c"></canvas>
+    <a id="home" href="../" title="Back to the dashboard: every repo on the mountain">⛰ back to the mountain</a>
     <script type="module" src="/src/main.ts"></script>
   </body>
 </html>

@@ -1,0 +1,40 @@
+name: Ride sweep
+
+# Rides every bot and 60 seeded fuzzed players down every park trail in the headless sim (packages/ride/sweep, about 15 s, no browser)
+# and fails if the result differs from packages/ride/sweep/baseline.json. After a deliberate physics or course change, run
+# `pnpm --filter @viz/ride sweep:update` and commit the new baseline. It has no path filter on purpose: a required check whose workflow
+# is skipped by a filter stays pending forever and blocks PRs that touch only other files.
+on:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: sweep-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  sweep:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm --filter @viz/ride sweep
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: sweep
+          path: |
+            packages/ride/sweep/out/report.md
+            packages/ride/sweep/out/sweep.jsonl
+          retention-days: 14

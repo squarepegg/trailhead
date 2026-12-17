@@ -17,8 +17,8 @@ export interface Rival {
 }
 
 export const RIVAL = {
-  /** Nerve (`Skills.nerve`, m/s over a lip's design speed it lets through before braking) runs from `nerveMin` at skill 0 to `nerveMax` at skill 1. Bots at -4 finish 16% slower than at 0; at 6 they crash; below -4 they stall. */
-  nerveMin: -2,
+  /** Nerve (`Skills.nerve`, m/s over a lip's design speed it lets through before braking) runs from `nerveMin` at skill 0 to `nerveMax` at skill 1. On the steep one-line course, bots below -1 stall at a lip and crash back to a checkpoint for ever; at 6 they crash. */
+  nerveMin: -1,
   nerveMax: 3,
   /** Skill from which a rival also pumps terrain and pops lips and logs. */
   proFrom: 0.25,

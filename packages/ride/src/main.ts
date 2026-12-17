@@ -1,11 +1,12 @@
-import { Demo, fetchGithubProjects, buildViews, type ProjectView } from '@viz/core';
+import { appBase, Demo, fetchGithubProjects, buildViews, sameRepos, type ProjectView } from '@viz/core';
 import { Sound } from './audio.ts';
 import { TUNING, type Controls } from './bike.ts';
 import { Camera } from './camera.ts';
 import { LINE } from './aline.ts';
+import { PARK_LINE } from './parkline.ts';
 import { ROLL, SHAPE } from './chunks.ts';
 import { WALL } from './ground.ts';
-import { buildCourse, DEMO_NOW, GRADE, gradeAt, SECTION_GRADE, type Course } from './course.ts';
+import { buildCourse, DEMO_NOW, GRADE, gradeAt, lapWith, stretchOf, type Course } from './course.ts';
 import { FEEL } from './feel.ts';
 import { Fx } from './fx.ts';
 import { drawOverlay, type View } from './render.ts';
@@ -22,6 +23,8 @@ import { changed, TUNABLES } from './tunables.ts';
 
 
 const params = new URLSearchParams(location.search);
+// The link back to the dashboard, showing the same repos (the game is served under it at `ride/`).
+(document.getElementById('home') as HTMLAnchorElement).href = appBase('web', import.meta.env.DEV, location) + sameRepos(params);
 const BEST_KEY = 'trailhead.ride2.best';
 const MUTE_KEY = 'trailhead.ride2.mute';
 /** A finished run's card ignores key presses for this long so a mashed key does not skip it. */
@@ -36,7 +39,7 @@ interface Built {
   now: number;
   tune: Recording['course']['tune'];
   why: string;
-  /** Start point (m): the page's `?at=` unless the course came from a recording. */
+  /** Start point (m): the page's `?at=` unless the course came from a recording or `?repo=` names the stretch to start on. */
   at?: number;
   /** The bike park trail it is, if it is one. */
   trail?: string;
@@ -70,7 +73,7 @@ const view: View = { ctx, W: 0, H: 0, run: null as unknown as Run, best, status,
 const tunableName = new Map<object, string>(Object.entries(TUNABLES).map(([name, t]) => [t, name]));
 if (params.has('tune')) {
   mountTune(
-    { TUNING, FEEL, 'GRADE (run)': GRADE, 'SECTION_GRADE (offset on the run)': SECTION_GRADE, 'SHAPE (step-ups, step-downs, rock rolls, walls, manual pads, forks; rebuild)': SHAPE, 'ROLL (rollers on steep runs; rebuild)': ROLL, 'LINE (A-Line runs: roll-in, lips, landings; rebuild)': LINE, 'WALL (stick)': WALL, 'MOVES (points)': MOVES },
+    { TUNING, FEEL, 'GRADE (fall line of a run; rebuild)': GRADE, 'SHAPE (step-ups, step-downs, rock rolls, walls, manual pads, forks; rebuild)': SHAPE, 'ROLL (rollers on steep runs; rebuild)': ROLL, 'LINE (every run: fall line, roll-in, lips, landings, berms, rollers; rebuild)': LINE, 'PARK_LINE (the bike park trails: jumps, landings, berms; rebuild)': PARK_LINE, 'WALL (stick)': WALL, 'MOVES (points)': MOVES },
     { 'rebuild course (R)': () => start(true) },
     // A slider moved mid-run changes the sim from the next tick: the recording logs it so a replay does the same.
     (section, key, value) => {
@@ -122,6 +125,19 @@ function make(views: ProjectView[], now: number, why: string): Built {
   return { course: buildCourse(views, now), views, now, tune: changed(), why };
 }
 
+/**
+ * A lap for the page's `?repo=` (the dashboard links each rider here): that repo plus the most recently touched others, starting at the
+ * top of its stretch unless `?at=` says otherwise. Without `?repo=`, the usual lap of the most recently touched repos.
+ */
+function makeLap(views: ProjectView[], now: number, why: string): Built {
+  const repo = params.get('repo');
+  if (!repo) return make(views, now, why);
+  const b = make(lapWith(views, repo), now, why);
+  const s = stretchOf(b.course, repo);
+  if (!s) return { ...b, why: `${why} · no repo called ${repo}` };
+  return { ...b, why: `${why} · ${s.view.name}`, ...(params.has('at') ? {} : { at: s.x0 + 2 }) };
+}
+
 /** A bike park trail, built from its recipe (and the tunables changed now). */
 function makeTrail(t: Trail): Built {
   return { course: buildTrail(t), views: [], now: DEMO_NOW, tune: changed(), why: `bike park · ${t.name} · ?trail=${t.id}`, trail: t.id };
@@ -139,8 +155,8 @@ function pickTrail(t: Trail): void {
 }
 
 async function load(): Promise<void> {
-  // The bike park, unless the page asks for repos (`?demo`, `?user=`): `?trail=<id>` picks the trail, A-Line if none.
-  if (!params.has('demo') && !params.has('user')) {
+  // The bike park, unless the page asks for repos (`?demo`, `?user=`, `?repo=`): `?trail=<id>` picks the trail, A-Line if none.
+  if (!params.has('demo') && !params.has('user') && !params.has('repo')) {
     pickTrail(trailById(params.get('trail')) ?? trailById('a-line')!);
     const url = params.get('replay');
     if (url) await loadReplay(url);
@@ -149,7 +165,7 @@ async function load(): Promise<void> {
   const demo = () => {
     // The simulated repos on a fixed clock: the same demo course on every load.
     const views = new Demo(DEMO_NOW).snapshot(DEMO_NOW);
-    rebuild = () => make(views, DEMO_NOW, 'simulated repos');
+    rebuild = () => makeLap(views, DEMO_NOW, 'simulated repos');
     apply(rebuild());
   };
   if (params.has('demo')) demo();
@@ -159,11 +175,12 @@ async function load(): Promise<void> {
       // One clock reading for the views and the course (and every rebuild), so the course is a function of what a recording stores.
       const now = Date.now();
       const views: ProjectView[] = buildViews(await fetchGithubProjects(user), now);
-      rebuild = () => make(views, now, `live · github.com/${user}`);
+      rebuild = () => makeLap(views, now, `live · github.com/${user}`);
       apply(rebuild());
     } catch {
       demo();
-      if (!pending) status = 'github unavailable, showing simulated repos';
+      const repo = params.get('repo');
+      if (!pending) status = `github unavailable, showing simulated repos${repo ? ` · ${repo} not loaded` : ''}`;
     }
   }
   const url = params.get('replay');
@@ -299,7 +316,8 @@ function start(force = false): void {
 
 const GAME_KEYS = new Set(['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space', 'KeyW', 'KeyA', 'KeyS', 'KeyD', 'KeyR', 'KeyM', 'Enter', 'KeyZ', 'KeyX', 'KeyC']);
 addEventListener('keydown', (e) => {
-  if ((e.target as Element).closest?.('#tune')) return;
+  // Keys on the slider panel and the link back to the dashboard (Tab, then Enter follows it) are theirs, not the game's.
+  if ((e.target as Element).closest?.('#tune, #home')) return;
   // P saves a recording of the run, O opens one to watch, Esc stops watching.
   if (e.code === 'KeyP' && !e.repeat && !playback) return save();
   if (e.code === 'KeyO' && !e.repeat) return openFile();

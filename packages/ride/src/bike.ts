@@ -205,6 +205,11 @@ export class Bike {
   /** 0 to 1: charged by tricks and flips landed clean, drained by braking and slowness, emptied by a sloppy landing or a crash. */
   flow = 0;
   points = 0;
+  /**
+   * Whether a clean landing at x pays points and builds the combo. The run turns it off over roots and rock gardens: they are not jumps,
+   * and bouncing off them is a mistake the trail already punishes, not a trick. Derived from the course, so not hashed.
+   */
+  pays: (x: number) => boolean = () => true;
   totalAir = 0;
   /** Normal speed (m/s) of the last touchdown, and a counter so audio and effects notice a new one. Every touchdown counts, hops included. */
   impact = 0;
@@ -618,7 +623,10 @@ export class Bike {
       this.#pending = null;
       const l = p.landing;
       this.totalAir += l.airTime;
-      if (l.clean) {
+      if (l.clean && !this.pays(l.x)) {
+        this.clean++;
+        this.flips += l.flips;
+      } else if (l.clean) {
         l.points = Math.round((20 + l.flips * 150 + l.airTime * 40 + l.height * this.tuning.heightPts + l.trickPoints) * this.multiplier);
         this.points += l.points;
         this.combo++;

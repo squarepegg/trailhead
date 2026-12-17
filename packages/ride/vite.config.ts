@@ -17,6 +17,7 @@ function build(): string {
 export default defineConfig({
   base: './',
   define: { __BUILD__: JSON.stringify(build()) },
+  server: { port: 5200, strictPort: true },
   build: { target: 'es2022', rollupOptions: { input: { main: 'index.html' } } },
   test: { setupFiles: ['src/test-setup.ts'] },
 });
