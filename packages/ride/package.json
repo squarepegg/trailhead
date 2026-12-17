@@ -9,6 +9,7 @@
     "test": "vitest run",
     "replay": "node src/replay-cli.ts",
     "playtest": "playwright test",
+    "playtest:pr": "playwright test engine.pw.ts park.pw.ts -g \"replays|page's own Math|overshot|Duffman\"",
     "sweep": "node sweep/run.ts && node sweep/report.ts",
     "sweep:update": "node sweep/run.ts && node sweep/report.ts --update",
     "perf": "vite build && playwright test -c perf/playwright.config.ts"

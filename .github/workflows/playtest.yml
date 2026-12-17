@@ -9,7 +9,7 @@ on:
   workflow_dispatch:
     inputs:
       full:
-        description: 'Run every playtest on Firefox and WebKit, not just engine.pw.ts (about 30 minutes)'
+        description: 'Run the whole suite on Chromium, and every playtest on Firefox and WebKit, not just the quick set (hours: the 3D view draws in software on a runner)'
         type: boolean
         default: false
 
@@ -21,9 +21,12 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  # The game is drawn in 3D, in software GL on a runner: one ride takes 6 to 10 minutes, so the whole suite (42 rides) does not fit in
+  # a pull request. Pull requests run `playtest:pr`: every recording replayed in the page against Node, the overshoot message check
+  # and one whole lap on the keyboard (Duffman). `full` runs everything.
   chromium:
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: ${{ inputs.full && 240 || 30 }}
     steps:
       - uses: actions/checkout@v4
       - uses: pnpm/action-setup@v4
@@ -35,7 +38,7 @@ jobs:
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       - run: pnpm --filter @viz/ride exec playwright install --with-deps --only-shell chromium
-      - run: pnpm --filter @viz/ride playtest
+      - run: pnpm --filter @viz/ride ${{ inputs.full && 'playtest' || 'playtest:pr' }}
         env:
           CI: '1'
       - if: always()
