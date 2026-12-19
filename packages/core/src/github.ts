@@ -117,7 +117,21 @@ export interface LoadOptions {
  * (docs/TRAIL-CONDITIONS.md). The repo list and events always go out and are counted; a health check is skipped when it would take the
  * rolling hour past the cap, and cached health is shown meanwhile.
  */
-export async function loadGithub(user: string, options: LoadOptions = {}): Promise<ProjectInput[]> {
+/** The status line for repos kept from an earlier load: "github unavailable, showing data from 12 min ago". */
+export function keptNote(keptAt: number, now: number): string {
+  const min = Math.max(0, Math.round((now - keptAt) / 60_000));
+  const age = min < 1 ? 'just now' : min < 90 ? `${min} min ago` : `${Math.round(min / 60)} h ago`;
+  return `github unavailable, showing data from ${age}`;
+}
+
+/** What `loadGithub` got: the repos, and when GitHub refused, the time of the last good list they are from. */
+export interface GithubLoad {
+  inputs: ProjectInput[];
+  /** Set when GitHub refused (or the page is backing off) and `inputs` are the last good list, kept from then. */
+  keptAt?: number;
+}
+
+export async function loadGithub(user: string, options: LoadOptions = {}): Promise<GithubLoad> {
   const fetchFn = options.fetch ?? fetch;
   const clock = options.clock ?? Date.now;
   const storage = durable(options.storage);
@@ -137,10 +151,13 @@ export async function loadGithub(user: string, options: LoadOptions = {}): Promi
     const kept = readInputs(storage, user, clock());
     if (!kept) throw err;
     const cache = readHealthCache(storage);
-    return kept.map((p) => {
-      const h = cache.get(p.url!);
-      return h ? { ...p, health: h } : p;
-    });
+    return {
+      keptAt: kept.at,
+      inputs: kept.inputs.map((p) => {
+        const h = cache.get(p.url!);
+        return h ? { ...p, health: h } : p;
+      }),
+    };
   }
   // The repo list and events go out every load whatever the budget says. Health may only use what they leave in any hour, or a burst of
   // checks now plus the loads still to come this hour would pass the cap (GitHub allows 60).
@@ -166,10 +183,12 @@ export async function loadGithub(user: string, options: LoadOptions = {}): Promi
   }));
   const checked = await refreshHealth(targets, recent, readHealthCache(storage), fetchFn, spend, clock);
   writeHealthCache(storage, checked);
-  return inputs.map((p) => {
-    const h = checked.get(p.url!);
-    return h ? { ...p, health: h } : p;
-  });
+  return {
+    inputs: inputs.map((p) => {
+      const h = checked.get(p.url!);
+      return h ? { ...p, health: h } : p;
+    }),
+  };
 }
 
 /** The last good repo list for a user is kept this long, for when GitHub refuses. */
@@ -184,11 +203,11 @@ function writeInputs(storage: StorageLike, user: string, inputs: readonly Projec
   }
 }
 
-function readInputs(storage: StorageLike, user: string, now: number): ProjectInput[] | null {
+function readInputs(storage: StorageLike, user: string, now: number): { at: number; inputs: ProjectInput[] } | null {
   try {
     const raw = JSON.parse(storage.getItem(inputsKey(user)) ?? 'null') as { at?: unknown; inputs?: unknown } | null;
     if (!raw || typeof raw.at !== 'number' || now - raw.at > KEEP_INPUTS_MS || !Array.isArray(raw.inputs)) return null;
-    return raw.inputs as ProjectInput[];
+    return { at: raw.at, inputs: raw.inputs as ProjectInput[] };
   } catch {
     return null;
   }

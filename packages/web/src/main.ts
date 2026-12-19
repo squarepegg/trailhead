@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { appBase, buildViews, Demo, loadGithub, rideQuery, type ProjectInput, type ProjectView, type Stage as StageName, type StorageLike } from '@viz/core';
+import { appBase, buildViews, Demo, keptNote, loadGithub, rideQuery, type ProjectInput, type ProjectView, type Stage as StageName, type StorageLike } from '@viz/core';
 import { conditionCounts, decorationOf, SHOWN } from './condition.ts';
 import { connectLive } from './live.ts';
 import { loadAssets } from './assets.ts';
@@ -365,8 +365,8 @@ function startGithub(user: string): void {
   const refresh = (): void => {
     loadGithub(user, { storage: storage(), everyMs: 5 * 60_000 })
       .then((next) => {
-        inputs = next;
-        status = `live · github.com/${user}`;
+        inputs = next.inputs;
+        status = next.keptAt === undefined ? `live · github.com/${user}` : `${keptNote(next.keptAt, Date.now())} · github.com/${user}`;
         render();
       })
       .catch(() => {

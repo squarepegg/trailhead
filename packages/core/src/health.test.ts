@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { conditionOf, type Health } from './condition.ts';
-import { loadGithub, type FetchLike } from './github.ts';
+import { keptNote, loadGithub, type FetchLike } from './github.ts';
 import {
   Budget,
   ciFromRuns,
@@ -22,6 +22,7 @@ import { DAY_MS } from './trail.ts';
 const NOW = Date.UTC(2026, 11, 19, 12);
 const iso = (t: number) => new Date(t).toISOString();
 const MIN = 60_000;
+const HOUR_MS = 60 * MIN;
 
 const run = (workflow: number, name: string, conclusion: string | null, extra: Record<string, unknown> = {}) => ({
   workflow_id: workflow,
@@ -262,7 +263,7 @@ describe('loadGithub', () => {
       pulls: (repo) => (repo === 'r1' ? [{ number: 7, draft: false, user: { login: 'nic', type: 'User' } }] : []),
     });
     const storage = memoryStorage();
-    const inputs = await loadGithub('me', { fetch: gh.fetch, storage, clock: gh.now });
+    const { inputs } = await loadGithub('me', { fetch: gh.fetch, storage, clock: gh.now });
     const condition = (name: string) => conditionOf(inputs.find((p) => p.name === name)!.health, NOW);
     expect(condition('r0')).toBe('closed');
     expect(condition('r1')).toBe('building');
@@ -305,7 +306,9 @@ describe('loadGithub', () => {
       return gh.fetch(url, init);
     };
     gh.set(NOW + 5 * MIN);
-    const inputs = await loadGithub('me', { fetch: counting, storage, clock: gh.now });
+    const { inputs, keptAt } = await loadGithub('me', { fetch: counting, storage, clock: gh.now });
+    expect(keptAt).toBe(NOW);
+    expect(keptNote(keptAt!, gh.now())).toBe('github unavailable, showing data from 5 min ago');
     expect(sent).toBe(0);
     expect(inputs.map((p) => p.name)).toContain('r0');
     expect(conditionOf(inputs.find((p) => p.name === 'r0')!.health, gh.now())).toBe('closed');
@@ -319,7 +322,8 @@ describe('loadGithub', () => {
     await loadGithub('me', { fetch: gh.fetch, storage, clock: gh.now });
     gh.set(NOW + 40 * MIN);
     const refusing: FetchLike = async (url, init) => (url.includes('/repos/me/') ? { ok: false, status: 500, json: async () => ({}) } : gh.fetch(url, init));
-    const inputs = await loadGithub('me', { fetch: refusing, storage, clock: gh.now });
+    const { inputs, keptAt } = await loadGithub('me', { fetch: refusing, storage, clock: gh.now });
+    expect(keptAt).toBeUndefined();
     expect(conditionOf(inputs.find((p) => p.name === 'r0')!.health, gh.now())).toBe('closed');
   });
 
@@ -347,9 +351,32 @@ describe('loadGithub', () => {
   }
 });
 
-const HOUR_MS = 60 * MIN;
-
 describe('refreshHealth', () => {
+  const t = { fullName: 'me/a', defaultBranch: 'main', pushedAt: NOW - DAY_MS, lastTouched: NOW - DAY_MS, url: 'https://github.com/me/a' };
+  const releaseEvent = (tag: string, at: number) => ({
+    type: 'ReleaseEvent', created_at: iso(at), repo: { name: 'me/a' }, payload: { action: 'published', release: { tag_name: tag, published_at: iso(at) } },
+  });
+
+  it('reads the releases list once a day even when the events feed shows a release, so a deleted one ends race day', async () => {
+    const urls: string[] = [];
+    const fetch: FetchLike = async (url) => {
+      urls.push(url);
+      return { ok: true, status: 200, json: async () => (url.includes('/releases') ? [] : url.includes('/actions/') ? { workflow_runs: [] } : url.includes('/branches/') ? { commit: { sha: 's' } } : []) };
+    };
+    const cache = new Map<string, Health>([[t.url, { pushedAt: t.pushedAt, release: { tag: 'v2', at: NOW - 2 * HOUR_MS }, releaseCheckedAt: NOW - 2 * DAY_MS }]]);
+    const out = await refreshHealth([t], [releaseEvent('v2', NOW - 2 * HOUR_MS)], cache, fetch, new Budget(), () => NOW);
+    expect(urls.some((u) => u.includes('/releases'))).toBe(true);
+    expect(conditionOf(out.get(t.url), NOW)).toBe('open');
+  });
+
+  it('ignores a release event from before the list was last read', async () => {
+    const cache = new Map<string, Health>([[t.url, { pushedAt: t.pushedAt, releaseCheckedAt: NOW - HOUR_MS, checkedAt: NOW - MIN }]]);
+    const deleted = await refreshHealth([t], [releaseEvent('v2', NOW - 2 * HOUR_MS)], cache, async () => ({ ok: false, status: 500, json: async () => ({}) }), new Budget(), () => NOW);
+    expect(deleted.get(t.url)?.release).toBeUndefined();
+    const fresh = await refreshHealth([t], [releaseEvent('v3', NOW - MIN)], cache, async () => ({ ok: false, status: 500, json: async () => ({}) }), new Budget(), () => NOW);
+    expect(fresh.get(t.url)?.release?.tag).toBe('v3');
+  });
+
   it('keeps the cached health of repos it wasn\'t asked about, such as another user\'s', async () => {
     const other: Health = { pushedAt: NOW - DAY_MS, ci: { state: 'failed', failed: ['build'], sha: 'x', at: NOW - MIN } };
     const out = await refreshHealth([], [], new Map([['https://github.com/them/x', other]]), async () => ({ ok: true, status: 200, json: async () => [] }), new Budget(), () => NOW);

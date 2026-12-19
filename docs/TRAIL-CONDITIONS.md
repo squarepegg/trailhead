@@ -76,7 +76,9 @@ All unauthenticated and public-only, like the rest of the app. Checked by hand a
 2. Open PRs: `GET /repos/{o}/{r}/pulls?state=open&per_page=100`, count those with `draft: false`. One page is enough: the count only
    needs to be "one or more" for the condition and is capped at the run's jump count for drawing, so a full page is recorded as 100+
    and the `Link: rel="next"` pages are not fetched. Avoid the search API (10 requests a minute unauthenticated).
-3. Release, only when the events feed has no `ReleaseEvent` for the repo: `GET /repos/{o}/{r}/releases?per_page=1`.
+3. Release, once a day per checked repo: `GET /repos/{o}/{r}/releases?per_page=1`. Its answer replaces the cached release, so a deleted
+   release stops being race day; a `ReleaseEvent` in the feed adds a newer release between checks, and one older than the last check is
+   ignored.
 
 So usually two requests per repo (runs and pulls), at most four.
 
@@ -230,7 +232,9 @@ Nic answered all seven open questions with the suggested option on 2026-12-19.
 
 - `packages/core/src/condition.ts`: `Condition`, `Health`, `conditionOf`, `mergeHealth`, and `conditionText` for signs and labels.
 - `packages/core/src/health.ts`: the parsers (runs, branch, pulls, releases, and the events feed's pushes, releases and PRs), the rolling
-  `Budget` with its 403/429 backoff, the `localStorage` cache, and `refreshHealth`. `loadGithub` in `github.ts` puts them together.
+  `Budget` with its 403/429 backoff (nothing is sent while backing off), the `localStorage` cache (in memory when the page has none),
+  and `refreshHealth`. `loadGithub` in `github.ts` puts them together; while GitHub refuses, it returns the last good repo list (kept a
+  day) with its cached health, and both apps say the data is from then.
 - `Demo` has a repo in every condition on its fixed clock: on the repo lap laceup is race day, synth-lab and recipe-bot are under
   construction, brain is closed (CI: build); quiet repos such as cli-tools are overgrown (ride them with `?demo&repo=cli-tools`). Health is drawn from no random numbers, so the demo's repos and
   every course built from them are unchanged.

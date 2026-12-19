@@ -8,7 +8,7 @@ export const HEALTH = {
   repos: 6,
   /** How often each of them is checked. */
   everyMs: 30 * 60_000,
-  /** The releases list is asked for at most this often per repo; the events feed catches recent releases. */
+  /** The releases list is asked for once this often per checked repo; the events feed catches new releases between. */
   releaseEveryMs: DAY_MS,
   /** Calls in a rolling hour that a health check may take the page to. GitHub allows 60 unauthenticated. */
   cap: 50,
@@ -359,8 +359,11 @@ export async function refreshHealth(
   const quiet = (t: HealthTarget) => t.pushedAt === null || now - t.pushedAt >= CONDITIONS.quietDays * DAY_MS;
   for (const t of targets) {
     const update: HealthUpdate = { pushedAt: t.pushedAt };
+    // A release event from before the releases list was last read adds nothing: the list already answered, and it may have said that
+    // release was deleted.
     const release = releaseFromEvents(events, t.fullName);
-    if (release) update.release = release;
+    const listed = cache.get(t.url)?.releaseCheckedAt;
+    if (release && (listed === undefined || release.at > listed)) update.release = release;
     if (quiet(t)) {
       update.openPrs = openPrsFromEvents(events, t.fullName);
       update.checkedAt = now;
@@ -384,7 +387,8 @@ export async function refreshHealth(
     const previous = out.get(t.url)!;
     const pushed = headFromEvents(events, t.fullName, t.defaultBranch);
     const needsBranch = !pushed || (t.pushedAt !== null && pushed.at < t.pushedAt - HEALTH.pushSlackMs);
-    const needsRelease = !releaseFromEvents(events, t.fullName) && (!previous.releaseCheckedAt || now - previous.releaseCheckedAt >= HEALTH.releaseEveryMs);
+    // Once a day whatever the events say, so a deleted release stops being race day.
+    const needsRelease = !previous.releaseCheckedAt || now - previous.releaseCheckedAt >= HEALTH.releaseEveryMs;
     const calls = 2 + (needsBranch ? 1 : 0) + (needsRelease ? 1 : 0);
     // Reserve the whole repo's calls up front, so parallel checks can't overshoot the cap between them.
     if (!budget.allows(calls, now)) break;
