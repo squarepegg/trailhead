@@ -15,6 +15,59 @@ What a rider *does* on the loop tells you its state:
 - **Dormant repos** ride slower, and busy ones faster.
 - A rider starts the page where its data puts it in the park (new ones climbing, idle ones at the pub), then keeps going.
 
+### Downhill bike park
+
+Run `pnpm --filter @viz/ride dev` and open `http://localhost:5200`. Start with **Meadow Run** for pumping, **Crank It Up** for small tables or **B-Line** for corners. Try **A-Line Rush** for a black-diamond race, **Dirt Merchant** for gaps, **Deadfall** for roots and rock, or **The Gauntlet** for the pro line. All seven are open from day one.
+
+Pick a trail with **1–7**, then **Enter** for the lift or **Space** to drop straight in. **Esc** returns to the village. In **Ride setup**, switch on steering, brake or landing help independently. **Practice** removes rivals and life limits, retries immediately at checkpoints and lets you rewind three seconds with **Backspace**. Choose **Conditions** for anything from dry hardpack to slick roots after rain or a descent by handlebar light.
+
+Race a personal ghost with the same bike build, conditions and assists. Finish to earn bronze, go crash-free for silver, and complete the trail's skill challenge on a crash-free run for gold. Check **Medals and goals** for hints to secret lines. Practice, mid-trail starts and modified physics don't count. Progress stays in this browser. **V** cycles unlocked rider kits. Garage paint and clothing are cosmetic; bike shop builds change handling.
+
+**A/D** carves left/right on dirt. Brake early with **S** or **↓**, steer through the turn and countersteer to catch a slide. Ride high on the outside bank and hold **Space** to grip harder through the turn, then release as it opens up for speed. In the air, A/D swings the rear wheel out. Release before touchdown to straighten up or lose your drive. **←/→** pitch the bike. **F** swaps chase and helmet cameras.
+
+Hold **Space** to crouch. The blue bar under DRIVE shows how low you are. Release on a roller’s backside, a berm exit or the **gold stripes** in a trough to pump for speed. Stay low past the stripes and release up the ramp to jump instead. Hold over the crest to scrub. On flat dirt, release for a bunny hop. **W / ↑** work the same way on dirt.
+
+On **A-Line Rush** (`?trail=a-line-rush`), pop up the face to clear the tall-flag jumps. Match the downslope for extra drive; coming up short or landing too deep costs speed and breaks the chain. Tap Z, X or C in the air for extra points and speed, but an unfinished trick costs momentum. Space tucks in the air. **R** restarts. Race position is by distance, not points.
+
+### Mountain village
+
+Open **Mountain village** on the trail board. All seven regular races stay open. Finish a full race and use **Copy ghost link** to challenge a friend on the same bike and settings. The link carries controls, not account or repository data.
+
+- **Ride from summit** opens the continuous mountain. Steer off the marked trail, cross to another line, or push back up. **WASD / arrows** ride, **Shift** pushes, **Space** jumps, **P** pins a spot, **R** retries and **M** opens your map. At the bottom, **E** boards the chair. Start there with **Explore the village** to session the pump track, skatepark, dirt jumps and practice landings.
+- **Marked routes** keeps the original downhill handling and rewind. Steer through forks to pick the next trail. Look for tyre tracks without signs. **Enter** stops and resumes, **K** pins the current instant, **R** returns to it, **Shift+K** clears it. **Backspace** rewinds three seconds. Restart without a pin to ride the leg again with its braking ruts.
+- **Signature trails** takes you across the hanging bridges of The Cathedral, the industrial Quarry, Avalanche’s snowy ridges, The Waterworks, Last Light and The Underground.
+- **Riding school** lets you watch a local, then try the same exercise. **Line analysis** shows where you braked, compressed and released, with slow-motion mistakes and a distance-matched ghost when available.
+- **Race series** adds mass starts, dual slalom, eliminator, enduro, pursuit, teams and knockout brackets. The field adapts to your results. These events have their own standings, separate from the seven regular races.
+- **GitHub mountain** surveys a public repository. Commits extend the track, recent merged PRs add tables, contributors ride with you and a release opens a cup. Refresh a saved survey to update it. Old recordings keep the course they were ridden on, including public project and rider names.
+- **Bike shop** has downhill, enduro, dirt jumper, hardtail and freeride frames. Adjust suspension, tyres, brakes and geometry. Service your parts at the **Repair stand**, or use the always-serviced stock loaner.
+- **Race office** runs three-stage championships (resets Monday UTC), seasonal races and single-life hardcore descents. See your rivals, stamps and sponsor equipment challenges at the **Clubhouse**.
+- **Freestyle** offers five Best Trick attempts, judged Slopestyle, untimed Style Jam and Game of BIKE. Land different moves for originality. Approach rails and skinnies straight, then tap A/D to balance.
+- **Trail builder** lets you sculpt dirt, set jumps and turns, add wooden features, rails and scenery, and test from a selected feature. **Esc** returns to the draft. Save versions locally or share a playable link. **Community trails** opens received designs without auto-saving them. Use **Submit for public review on GitHub** for a public listing. The curated collection changes only with a reviewed site update.
+- **Photo & film** keeps a local photo roll and lets you trim, preview and export a silent replay clip in browsers with canvas recording support. **P** saves a recording during a ride; **Shift+P** saves it at the finish, where **P** practises a section.
+
+**I** freezes a downhill ride outside live rooms for a free-camera photo. Change the lens, focus, exposure and time of day. Visit the **Newsstand** after a personal best or a close finish to save a print before you reload.
+
+On downhill rides, **U/N** shifts weight forward/back and **H/J** left/right. Tap **G** for a power stroke; watch the pedals on rough ground. With a standard gamepad use the left stick to steer and pitch, right stick to shift weight, triggers for individual brakes, A to pump and B to brake. LB spins, RB whips, X/Y barspin and kick. D-pad up/down/right holds a pose, left powers a stroke. Vibration depends on controller and browser support.
+
+**E / B** work the front and rear brakes separately. Feather the rear to balance a manual. In flight they move the bike under the rider. Lean forward and release just before a crest to pre-jump. Countersteer and compress for a foot save.
+
+In the air, hold **Z** with **A/D** for a progressive whip, then countersteer to catch it. **C + A/D** picks a foot; **C + S** lifts both. Hold **W / T / Y** for a no-hander, tabletop or superman, tweak with A/D and release early. Tap **Q** for a 180 into fakie (reversed steering) or twice for a 360.
+
+Combine a bank with **Q** for a cork, steer while flipping for an off-axis rotation or change directly between held poses. Land into a manual to connect jumps. Open the **Trick book** to name landed combinations.
+
+### Invite-only multiplayer
+
+Build and run the game and its room server together (Node 24):
+
+```sh
+pnpm --filter @viz/ride build
+pnpm --filter @viz/ride rooms
+```
+
+Open `http://127.0.0.1:5201/` → **Mountain village → Ride together**. Create a room and share its private invite with up to seven other people. Open the link in another browser to join as a rider or watch trackside. Ride party laps, follow the leader, match tricks, play BIKE, build a trail together or run a race weekend. Results are self-reported. Rooms live in memory until everyone leaves. Keep invite links private.
+
+The default server is loopback only. For friends on a trusted LAN, set `ROOMS_HOST=0.0.0.0` and `ROOMS_ORIGIN=http://<your-LAN-IP>:5201` and open that exact address. For remote use, put the service behind HTTPS, set `ROOMS_ORIGIN` to the public origin, and disable proxy buffering on `/rooms/join` so live updates arrive immediately. The static site and Vite alone don't host rooms. The room server serves only the ride build, not the repository dashboard or collector.
+
 ## Run
 
 ```sh

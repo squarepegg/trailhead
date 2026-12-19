@@ -1,0 +1,30 @@
+.tl-analysis { font-size: 14px; font-variant-numeric: tabular-nums; }
+.tl-analysis .tl-race { text-transform: uppercase; color: #156452; letter-spacing: .05em; }
+.tl-analysis .tl-station, .tl-analysis .tl-lines section > div, .tl-analysis .tl-transport, .tl-analysis .tl-cuts, .tl-analysis .tl-splits {
+  display: flex; flex-wrap: wrap; gap: 6px; align-items: center;
+}
+.tl-analysis .tl-station, .tl-analysis .tl-lines section > div { justify-content: space-between; padding: 6px 10px; }
+.tl-analysis .tl-station { background: #ffdc89; border-radius: 7px; font-weight: 850; }
+.tl-analysis .tl-lines { display: grid; grid-template-columns: repeat(2, minmax(0,1fr)); gap: 8px; margin: 8px 0; }
+.tl-analysis .tl-lines section { background: var(--ink); color: var(--paper); border-radius: 8px; overflow: hidden; }
+.tl-analysis .tl-lines strong { color: #ffac6d; }
+.tl-analysis .tl-lines section + section strong { color: #7debfd; }
+.tl-analysis .tl-lines aside { background: #d6eddf; border-radius: 8px; padding: 18px; align-content: center; }
+.tl-analysis .tl-lines aside strong { color: var(--ink); font: italic 950 22px var(--title); text-transform: uppercase; }
+.tl-analysis .tl-lines canvas { width: 100%; }
+.tl-analysis .tl-lines section small { padding: 6px 10px; }
+.tl-analysis select, .tl-analysis button { padding: 5px 9px; min-height: 38px; }
+.tl-analysis .tl-lines select { margin: 0 6px 6px; width: calc(100% - 12px); color: var(--ink); font-size: 13px; }
+.tl-analysis .tl-transport { padding: 8px 0; }
+.tl-analysis .tl-transport button { min-width: 70px; }
+.tl-analysis .tl-transport input { flex: 1; height: 34px; padding: 0; margin: 0; border: 0; cursor: ew-resize; touch-action: none; }
+.tl-analysis .tl-cuts, .tl-analysis .tl-splits { border-top: 1px solid var(--line); padding-top: 10px; margin-top: 5px; }
+.tl-analysis .tl-cuts small, .tl-analysis .tl-splits small { flex-basis: 100%; }
+.tl-analysis .tl-cuts select, .tl-analysis .tl-splits select { flex: 1 1 210px; }
+.tl-analysis .tl-splits:empty { display: none; }
+@media(max-width: 580px) {
+  .tl-analysis .tl-lines { grid-template-columns: 1fr; }
+  .tl-analysis .tl-lines aside { padding: 9px; }
+  .tl-analysis .tl-lines aside p { margin: 3px 0; }
+  .tl-analysis .tl-transport { position: sticky; bottom: 0; background: var(--paper); }
+}

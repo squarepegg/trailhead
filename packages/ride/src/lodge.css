@@ -1,0 +1,299 @@
+.lodge {
+  --ink: #152e33;
+  --paper: #fffbed;
+  --muted: #536565;
+  --orange: #ff893c;
+  --line: #d6d6bf;
+  --edge: clamp(22px, 3.7vw, 76px);
+  --gutter: clamp(16px, 1.6vw, 28px);
+  --title: 'Arial Black', 'Helvetica Neue', system-ui, sans-serif;
+  position: fixed;
+  inset: 0;
+  isolation: isolate;
+  width: 100%; height: 100%; max-width: none; max-height: none;
+  padding: 0 var(--edge) clamp(16px, 3.3vh, 42px);
+  margin: 0;
+  border: 0;
+  overflow: hidden;
+  color: var(--ink);
+  background: var(--sky);
+  font: 600 15px/1.35 system-ui, sans-serif;
+  touch-action: pan-y pinch-zoom;
+  overscroll-behavior: contain;
+  grid-template-columns: minmax(0, 1fr) clamp(338px, 28vw, 432px);
+  grid-template-rows: clamp(76px, 11vh, 119px) minmax(0, 1fr);
+  column-gap: var(--edge);
+}
+.lodge[open] { display: grid; }
+.lodge, .lodge * { box-sizing: border-box; }
+.lodge::backdrop { background: var(--ink); }
+.lodge button, .lodge a {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  font: inherit;
+  font-weight: 800;
+  text-align: left;
+  color: inherit;
+  background: none;
+  border: 0;
+  border-radius: 6px;
+  padding: 0;
+  cursor: pointer;
+  transition: background-color .14s, color .14s, box-shadow .14s, transform .14s;
+  touch-action: manipulation;
+}
+.lodge button:disabled { cursor: default; }
+.lodge :is(button, a):focus-visible { outline: 3px solid #166cc5; outline-offset: -3px; }
+.lodge :is(button, a):active:not(:disabled) { transform: translateY(2px); }
+.lodge .symbol { width: 20px; height: 20px; flex-shrink: 0; fill: none; stroke: currentColor; stroke-width: 2.25; stroke-linecap: round; stroke-linejoin: round; }
+.lodge .jersey { width: 38px; flex: none; }
+.lodge h1, .lodge h2, .lodge h3 { margin: 0; font-family: var(--title); font-weight: 1000; font-style: italic; letter-spacing: -.045em; line-height: 1.05; text-transform: uppercase; }
+.lodge h2 { font-size: clamp(23px, 2.1vw, 32px); }
+.lodge h3 { display: flex; align-items: center; gap: 10px; margin: 1.1em 0 .5em; font-size: 17px; letter-spacing: -.025em; }
+.lodge p { margin: .6em 0; }
+.lodge small { display: block; font-size: 12px; }
+.lodge kbd { font: 800 11px system-ui; border: 1px solid; border-bottom-width: 2px; border-radius: 4px; padding: 1px 5px; }
+.lodge header { z-index: 2; grid-column: 1 / -1; display: flex; align-items: center; justify-content: space-between; }
+.lodge .wordmark { display: flex; align-items: center; gap: 11px; color: var(--ink); font: italic 1000 clamp(23px, 2vw, 38px)/1 var(--title); text-transform: uppercase; letter-spacing: -.06em; }
+.lodge .wordmark svg { width: 2.1em; filter: drop-shadow(0 2px var(--ink)); }
+.lodge .wordmark small { margin: .4em 0 0 .32em; font: 900 .4em/1 system-ui; letter-spacing: .49em; }
+.lodge nav { display: flex; align-items: center; gap: 9px; }
+.lodge nav :is(button, a) { padding: 0 15px; min-width: 42px; min-height: 42px; font-size: 14px; background: var(--paper); border: 2px solid var(--ink); box-shadow: 0 2px var(--ink); }
+.lodge nav .jersey { width: 24px; }
+.lodge nav a { padding: 0; }
+
+/* The map fits inside the clear space between the masthead and the trail caption.
+   Its landscape bleeds behind both, and beyond the borders of the pass. */
+.lodge .scene { display: flex; flex-direction: column; min-height: 0; }
+.lodge .terrain { flex: 1; display: grid; place-items: center; container-type: size; }
+.lodge .map { position: relative; width: min(100cqw, 166.6667cqh); aspect-ratio: 1100 / 660; }
+.lodge .panorama { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; pointer-events: none; }
+.lodge .markers button {
+  position: absolute;
+  width: clamp(31px, 2.95vw, 51px);
+  aspect-ratio: 1;
+  translate: -50% -50%;
+  border-radius: 50%;
+  border: 3px solid var(--ink);
+  background: var(--paper);
+  box-shadow: 0 3px var(--ink);
+  font: italic 1000 clamp(16px, 1.4vw, 25px) var(--title);
+}
+.lodge .markers .picked { color: var(--paper); background: var(--ink); border-color: var(--orange); scale: 1.23; box-shadow: 0 0 0 2px var(--paper), 0 4px var(--ink); }
+.lodge .caption { position: relative; padding: clamp(14px, 2.8vh, 38px) 0 clamp(3px, 1.2vh, 22px); color: var(--paper); text-shadow: 0 2px 2px #0b292f; }
+.lodge .caption::before { content: ''; position: absolute; inset: -66px -100vw -100vh; pointer-events: none; background: linear-gradient(#102c3300, #112e33e8 128px, var(--ink) 360px); }
+.lodge .caption > * { position: relative; }
+.lodge .caption h1 { margin: .09em 0; font-size: clamp(39px, 5.25vw, 100px); text-wrap: balance; }
+.lodge .caption p { font-size: clamp(14px, 1.13vw, 20px); max-width: 60ch; margin: .3em 0; }
+.lodge .eyebrow, .lodge .objective b { font-size: 12px; font-weight: 900; letter-spacing: .13em; text-transform: uppercase; color: #ffc375; }
+.lodge .eyebrow { display: flex; align-items: center; gap: 10px; }
+.lodge .objective { display: flex; align-items: center; align-self: start; gap: 7px; margin: .85em 0 0; font-size: clamp(14px, 1.1vw, 19px); }
+.lodge .objective .symbol { color: #ffc375; }
+.lodge .objective b { margin-right: .4em; }
+.lodge .caption .hint { color: #9de4d6; font-size: 14px; }
+.lodge .grade { display: inline-flex; flex: none; width: 27px; height: 21px; align-items: center; justify-content: center; border-radius: 3px; background: var(--paper); }
+.lodge .grade::before, .lodge .double-black::after { content: ''; width: 13px; height: 13px; background: #192729; }
+.lodge .green::before { border-radius: 50%; background: #2d9847; width: 15px; height: 15px; }
+.lodge .blue::before { background: #266cc8; }
+.lodge .black::before { rotate: 45deg; }
+.lodge .double-black { gap: 4px; }
+.lodge .double-black::before, .lodge .double-black::after { width: 9px; height: 9px; rotate: 45deg; }
+.lodge .pro::before { width: 21px; border-radius: 50%; background: #ec731c; }
+
+/* Paper lift pass */
+.lodge .pass {
+  position: relative;
+  align-self: center;
+  display: flex;
+  flex-direction: column;
+  max-height: 100%;
+  min-height: 0;
+  outline: 0;
+  border: 3px solid var(--ink);
+  border-radius: 13px;
+  background: var(--paper);
+  box-shadow: 0 6px var(--ink), 0 16px 32px #0b282f3b;
+  overflow: hidden;
+}
+.lodge .sheet { min-height: 0; overflow: auto; overscroll-behavior: contain; padding: var(--gutter); scrollbar-width: thin; scrollbar-color: #6a9189 transparent; }
+.lodge .board-title { display: flex; align-items: center; justify-content: space-between; margin-bottom: 12px; }
+.lodge .board-title button { gap: 5px; background: #f3e8ca; font-size: 13px; padding: 8px; }
+.lodge .bulletin { width: 100%; justify-content: start; gap: 8px; margin: 0 0 8px; padding: 8px 10px; background: #f7d49b; font-size: 14px; }
+.lodge .bulletin > :last-child { margin-left: auto; }
+.lodge .dispatch { width: 100%; justify-content: space-between; margin: 12px 0; padding: 14px; color: var(--paper); background: var(--ink); font-size: 14px; }
+.lodge .dispatch span { display: grid; gap: 4px; }
+.lodge .dispatch small { color: #ffc375; text-transform: uppercase; letter-spacing: .08em; }
+.lodge .dispatch strong { font: italic 1000 22px/1.15 var(--title); letter-spacing: -.04em; }
+.lodge .dispatch b { color: #a8eed9; }
+.lodge .dispatch:hover { background: #225158; }
+.lodge .bio { font-size: 14px; }
+.lodge .bio i { display: inline-block; width: .8em; height: .8em; margin-right: 7px; border-radius: 50%; }
+.lodge [title="Trail crown"] { display: flex; color: #ba660a; }
+.lodge [aria-pressed=true] [title="Trail crown"] { color: #ffc375; }
+.lodge th [data-drill] { padding: 4px 0; font-size: 13px; text-decoration: underline; text-underline-offset: 3px; color: #116954; }
+.lodge table + small { color: var(--muted); margin-top: 8px; }
+.lodge .sheet > h2 { margin-bottom: .5em; }
+.lodge .ranges { display: grid; grid-template-columns: 1fr 1.3fr 1fr; gap: 3px; margin: 3px 0 6px; padding: 3px; border-radius: 8px; background: #e2eee1; }
+.lodge .ranges button { min-height: 38px; font-size: 13px; line-height: 1.15; text-align: center; text-wrap: balance; }
+.lodge .ranges [aria-pressed=true] { color: var(--paper); background: #126159; }
+.lodge .modes { display: grid; grid-template-columns: 1fr 1fr 1.35fr; gap: 3px; margin-bottom: 6px; }
+.lodge .modes button { min-height: 34px; gap: 4px; font-size: 13px; background: #f3e8ca; }
+.lodge .modes .symbol { width: 14px; height: 14px; stroke-width: 3; }
+.lodge .modes [aria-pressed=true] { color: var(--paper); background: var(--ink); }
+.lodge .modes [aria-pressed=true]:focus-visible { outline-color: #ffc375; }
+.lodge .modes small { grid-column: 1 / -1; text-align: center; color: var(--muted); }
+.lodge .trails { display: grid; gap: 2px; }
+.lodge .trails button { display: flex; min-height: clamp(41px, 6vh, 64px); padding: 0 10px; gap: clamp(4px, .56vw, 10px); font-size: clamp(14px, 1.12vw, 19px); font-weight: 850; letter-spacing: -.025em; }
+.lodge .trails button > span:not(.grade) { flex: 1; }
+.lodge .trails button > small { width: 1em; font-weight: 900; color: var(--muted); }
+.lodge .trails span small { font-weight: 650; letter-spacing: 0; color: var(--muted); }
+.lodge .trails time { font-variant-numeric: tabular-nums; font-size: .75em; }
+.lodge .trails button[aria-pressed=true] { background: var(--ink); color: var(--paper); box-shadow: inset 4px 0 var(--orange); }
+.lodge .trails button[aria-pressed=true] small { color: #ffc375; }
+.lodge .settings { display: grid; grid-template-columns: 1fr 1fr; gap: 7px; border-top: 2px solid var(--line); margin-top: 12px; padding-top: 14px; }
+.lodge .settings button { background: #e2eee1; gap: 7px; justify-content: start; padding: 10px; font-size: clamp(13px, .98vw, 16px); line-height: 1.2; }
+.lodge .settings .symbol { color: #28776b; }
+.lodge .settings small { color: #3f605d; font-weight: 900; font-size: 10px; letter-spacing: .06em; text-transform: uppercase; margin-bottom: 2px; }
+.lodge footer { display: grid; flex: none; position: relative; gap: 4px; padding: clamp(13px, 2.15vh, 24px) var(--gutter) 8px; background: #f4efd9; border-top: 2px dashed #c0c3ae; }
+.lodge footer::before, .lodge footer::after { content: ''; position: absolute; top: -11px; width: 20px; height: 20px; background: var(--ink); border-radius: 50%; }
+.lodge footer::before { left: -12px; }
+.lodge footer::after { right: -12px; }
+.lodge footer > div { display: flex; }
+.lodge footer button { flex: 1; min-height: 42px; font-size: 14px; }
+.lodge footer .primary { gap: 10px; min-height: clamp(46px, 6.7vh, 66px); margin-bottom: 4px; border: 2px solid var(--ink); box-shadow: 0 3px var(--ink); background: var(--orange); font: italic 1000 clamp(18px, 1.45vw, 26px) var(--title); text-transform: uppercase; letter-spacing: -.025em; }
+.lodge .primary .symbol { width: 24px; height: 24px; }
+.lodge .primary kbd { text-transform: none; letter-spacing: normal; }
+.lodge .choice { width: 100%; gap: 11px; padding: clamp(9px, 1.5vh, 17px) 8px; }
+.lodge .choice span { flex: 1; }
+.lodge .choice small { color: var(--muted); font-weight: 600; font-size: 13px; margin-top: 2px; }
+.lodge .choice[aria-pressed=true] { background: #d2ebd9; }
+.lodge .choice[aria-pressed=false]:not(:disabled) .symbol { visibility: hidden; }
+.lodge .choice:disabled { color: var(--muted); }
+.lodge .choice:disabled .jersey { opacity: .6; }
+.lodge .toggle { display: flex; width: 38px; height: 22px; border-radius: 11px; padding: 3px; background: #687976; }
+.lodge .toggle::before { content: ''; border-radius: 50%; width: 16px; background: var(--paper); }
+.lodge [aria-pressed=true] .toggle { justify-content: end; background: #137466; }
+.lodge .note { background: #f8e8c8; padding: .65em .75em; border-left: 4px solid var(--orange); font-size: 14px; }
+.lodge .guide { display: grid; grid-template-columns: max-content auto; gap: 9px 12px; margin: 12px 0 0; font-size: 14px; }
+.lodge dt { font-weight: 900; color: #126159; }
+.lodge dd { margin: 0; }
+.lodge .goals { margin: 1em 0; list-style: none; padding: 0; }
+.lodge .goals li { display: flex; align-items: center; gap: 7px; font-size: 14px; margin-top: 6px; }
+.lodge .medal { display: inline-block; flex-shrink: 0; width: 16px; height: 16px; border-radius: 50%; background: var(--metal); border: 2px solid var(--ink); box-shadow: inset 0 0 0 2px #fff6, 0 0 0 1px var(--paper); }
+.lodge .gold { --metal: #ffba10; }
+.lodge .silver { --metal: #98b9c7; }
+.lodge .bronze { --metal: #bd6333; }
+.lodge .result-time { display: flex; align-items: center; justify-content: space-between; gap: 8px; font: italic 1000 clamp(32px, 2.9vw, 51px)/1 var(--title); letter-spacing: -.045em; }
+.lodge .result-time b { font: 900 13px system-ui; color: #126159; letter-spacing: normal; text-transform: uppercase; }
+.lodge table { width: 100%; margin-top: 1em; border-collapse: collapse; font-size: 13px; font-variant-numeric: tabular-nums; }
+.lodge td, .lodge th { padding: .5em .1em; text-align: right; white-space: nowrap; border-top: 1px solid var(--line); }
+.lodge th:first-child { text-align: left; white-space: normal; overflow-wrap: anywhere; }
+.lodge .ahead { color: #116954; }
+.lodge .behind { color: #a13f24; }
+
+/* Mood inks shared by the large illustration and the small condition prints. */
+.lodge, .lodge [data-sky=bluebird] {
+  --sky: #57b9d0; --horizon: #ffe7aa; --sun: #fff5ac; --far: #86b6bd; --snow: #fffce6;
+  --ridge: #478799; --mist: #fff9db61; --wood: #23786d; --pine: #103e43;
+  --grass: #b8d76d; --slope: #5caa68; --water: #57d5da; --sand: #ffbd68;
+}
+.lodge[data-sky=golden], .lodge [data-sky=golden] {
+  --sky: #efa25f; --horizon: #ffe8a2; --sun: #fff3ba; --far: #dc9670; --snow: #fff2cb; --ridge: #986666;
+  --wood: #417264; --pine: #273e40; --grass: #f2c767; --slope: #a28743; --water: #91c3b1;
+}
+.lodge[data-sky=overcast], .lodge [data-sky=overcast] {
+  --sky: #a1b6bd; --horizon: #e0e7d7; --sun: #e0e8da; --far: #88a6ac; --snow: #e8ece6; --ridge: #4c747c;
+  --mist: #dee5d8b0; --wood: #356c60; --grass: #95b878; --slope: #68956c; --sand: #ceac75;
+}
+.lodge[data-sky=rain], .lodge [data-sky=rain] {
+  --sky: #7292a3; --horizon: #c3d8d6; --sun: #bed0d0; --far: #749398; --snow: #b6d0d4; --ridge: #506579;
+  --mist: #e3ebea91; --wood: #1a5952; --pine: #11343b; --grass: #76ad71; --slope: #377957; --water: #83b8cb; --sand: #b38761;
+}
+.lodge[data-sky=dusk], .lodge [data-sky=dusk] {
+  --sky: #65639b; --horizon: #f59977; --sun: #ffbd76; --far: #967897; --snow: #f8cfbb; --ridge: #535b85;
+  --mist: #c388ae8c; --wood: #35566b; --pine: #1b2941; --grass: #879782; --slope: #4c747c; --sand: #be8969; --water: #7ca3bd;
+}
+.lodge[data-sky=night], .lodge [data-sky=night] {
+  --sky: #131a3e; --horizon: #344871; --sun: #e9efed; --far: #384977; --snow: #97b4cf; --ridge: #202f54;
+  --mist: #7181ab55; --wood: #183759; --pine: #101831; --grass: #39637c; --slope: #294c66; --sand: #6d7287; --water: #5b8db1;
+}
+.lodge .forecast { width: 51px; height: 40px; border-radius: 4px; overflow: hidden; background: radial-gradient(circle at 70% 42%, var(--sun) 15%, transparent 17%), linear-gradient(var(--sky), var(--horizon)); }
+.lodge .forecast::before { content: ''; display: block; width: 100%; height: 100%; clip-path: polygon(0 87%, 35% 27%, 68% 75%, 90% 56%, 100% 65%, 100% 100%, 0 100%); background: linear-gradient(165deg, var(--snow) 45%, var(--ridge) 46%, var(--wood) 70%); }
+.lodge:is([data-sky=night], [data-sky=dusk]) .wordmark { color: var(--paper); }
+.lodge:not([data-sky=night]) .stars, .lodge[data-sky=night] .clouds { display: none; }
+.lodge:is([data-sky=rain], [data-sky=overcast]) .clouds { scale: 1 2.8; opacity: .93; }
+.lodge .clouds { animation: lodge-clouds 25s ease-in-out infinite alternate; }
+.lodge .cable { animation: lodge-cable 12s ease-in-out infinite alternate; }
+.lodge:not([data-page=trails]) :is(.markers, .map-lines),
+.lodge:not([data-page=lift]) .ascent,
+.lodge:not([data-page=summit]) .summit-art,
+.lodge:not([data-page=finish]) .corral-art { display: none; }
+.lodge[data-page=lift] .ascending-chair { animation: lodge-climb 4.2s ease-in-out both; }
+.lodge .ascent-bar { height: 8px; background: var(--line); }
+.lodge .ascent-bar::before { display: block; content: ''; width: 100%; height: 100%; transform-origin: left; background: var(--orange); animation: lodge-progress 4.2s ease-in-out both; }
+@keyframes lodge-clouds { to { transform: translateX(-82px); } }
+@keyframes lodge-cable { to { transform: translate(57px, -31.62px); } }
+@keyframes lodge-climb { from { transform: translate(-64px, 35px); } to { transform: translate(631px, -349px); } }
+@keyframes lodge-progress { from { transform: scaleX(0); } }
+@media (prefers-reduced-motion: reduce) {
+  .lodge * { animation: none !important; transition: none !important; }
+}
+@media (hover: hover) {
+  .lodge :is(button, a):not(:disabled, [aria-pressed=true], .dispatch):hover { background-color: #f4ddad; color: var(--ink); }
+  .lodge footer .primary:not(:disabled):hover { background-color: #ffac55; }
+  .lodge .markers button:hover { scale: 1.16; }
+}
+@media (max-height: 740px) and (min-width: 801px) {
+  .lodge { --gutter: 13px; grid-template-rows: 68px minmax(0, 1fr); padding-bottom: 16px; }
+  .lodge .board-title { margin-bottom: 4px; }
+  .lodge .trails button { min-height: 36px; }
+  .lodge .ranges { margin: 0 0 3px; }
+  .lodge .trails span small { font-size: 11px; }
+  .lodge .bulletin { margin-bottom: 4px; padding-block: 5px; }
+  .lodge .settings { padding-top: 9px; margin-top: 6px; }
+  .lodge .settings button { padding: 8px; }
+  .lodge footer { padding-top: 11px; padding-bottom: 3px; }
+  .lodge .caption h1 { font-size: clamp(34px, 4.6vw, 58px); }
+  .lodge .caption { padding: 10px 0 6px; }
+  .lodge .objective { margin-top: .45em; }
+}
+@media (max-width: 800px), (max-height: 520px) {
+  .lodge { --edge: clamp(11px, 3.2vw, 22px); --gutter: 14px; overflow-y: auto; overflow-x: clip; grid-template-columns: 100%; grid-template-rows: 63px max-content max-content; align-content: start; padding-bottom: max(15px, env(safe-area-inset-bottom)); }
+  .lodge { background: var(--ink); }
+  .lodge .scene { display: block; margin: -63px calc(-1 * var(--edge)) 0; padding: 63px var(--edge) 0; overflow: clip; background: var(--sky); }
+  .lodge .terrain { width: 100%; height: min(52vw, 315px); }
+  .lodge .wordmark { font-size: clamp(16px, 4.7vw, 25px); gap: 4px; }
+  .lodge .wordmark small { letter-spacing: .35em; font-size: .49em; }
+  .lodge .wordmark svg { width: 1.95em; }
+  .lodge nav { gap: 4px; }
+  .lodge nav :is(button, a) { font-size: 12px; min-height: 36px; min-width: 36px; padding: 0 7px; border-width: 1.5px; gap: 4px; }
+  .lodge nav .jersey { width: 19px; }
+  .lodge .markers button { width: clamp(25px, 6.7vw, 35px); font-size: 14px; border-width: 2px; }
+  .lodge .caption { padding: 9px 4px 13px; }
+  .lodge .caption::before { inset: -30px -10vw -12px; background: linear-gradient(#102c3300, #112e33ec 55px, var(--ink) 100%); }
+  .lodge .caption h1 { font-size: clamp(30px, 7.8vw, 46px); }
+  .lodge .caption :is(p, .objective, .hint) { font-size: 13px; line-height: 1.32; }
+  .lodge .objective { margin-top: 6px; }
+  .lodge .objective b, .lodge .eyebrow { font-size: 10px; }
+  .lodge .pass { align-self: start; max-height: none; overflow: visible; border-width: 2px; border-radius: 9px; }
+  .lodge .sheet { flex-shrink: 0; overflow: visible; }
+  .lodge .ranges button, .lodge .modes button { min-height: 42px; }
+  .lodge .trails button { min-height: 42px; padding: 0 8px; font-size: 15px; gap: 7px; }
+  .lodge .board-title { margin-bottom: 5px; }
+  .lodge .settings { margin-top: 8px; padding-top: 10px; }
+  .lodge footer { position: sticky; bottom: 0; border-radius: 0 0 7px 7px; padding: 10px 12px max(6px, env(safe-area-inset-bottom)); box-shadow: 0 8px var(--ink); }
+  .lodge footer .primary { min-height: 44px; }
+  .lodge[data-page=trails] footer, .lodge[data-page=lift] footer { grid-template-columns: 1.15fr 1fr; gap: 8px; }
+  .lodge[data-page=trails] footer kbd, .lodge[data-page=lift] footer kbd { display: none; }
+  .lodge footer .primary { gap: 6px; font-size: 17px; }
+  .lodge:is([data-page=setup], [data-page=conditions], [data-page=kit], [data-page=today], [data-page=goals]) .terrain { height: min(23vw, 130px); }
+  .lodge:is([data-page=setup], [data-page=conditions], [data-page=kit], [data-page=today], [data-page=goals]) .caption { display: none; }
+}
+@media (max-width: 395px) {
+  .lodge nav .jersey, .lodge .wordmark svg { display: none; }
+  .lodge .settings button { padding: 8px 6px; gap: 4px; }
+  .lodge .trails button { padding: 0 5px; gap: 5px; font-size: 14px; }
+  .lodge .primary .symbol { width: 19px; }
+}

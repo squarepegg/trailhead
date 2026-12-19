@@ -7,6 +7,7 @@ import { tricksFromKeys } from './tricks.ts';
  * screen faster than the 120 Hz sim) cannot swallow a tap.
  */
 export class Keys {
+  steering = false;
   readonly held = new Set<string>();
   readonly #pressed = new Set<string>();
 
@@ -30,17 +31,31 @@ export class Keys {
 
   /** The controls for the next tick, without using up the taps: for sound and effects. */
   peek(): Controls {
-    const left = this.held.has('ArrowLeft') || this.held.has('KeyA');
-    const right = this.held.has('ArrowRight') || this.held.has('KeyD');
-    return {
+    const a = this.held.has('KeyA');
+    const d = this.held.has('KeyD');
+    const left = this.held.has('ArrowLeft') || (!this.steering && a);
+    const right = this.held.has('ArrowRight') || (!this.steering && d);
+    const c: Controls = {
       // Pedalling is automatic: it was tiring busywork that competed with pumping.
       pedal: true,
-      pump: this.held.has('Space'),
+      pump: this.held.has('Space') || (this.steering && this.#pressed.has('Space')),
       brake: this.held.has('ArrowDown') || this.held.has('KeyS'),
       lean: left === right ? 0 : left ? -1 : 1,
       stroke: 0,
-      tricks: tricksFromKeys(new Set([...this.held, ...this.#pressed])),
+      tricks: tricksFromKeys(new Set([...this.held, ...this.#pressed]), this.steering),
     };
+    if (this.steering) {
+      if (a !== d) c.steer = a ? -1 : 1;
+      if (this.held.has('KeyE') || this.#pressed.has('KeyE')) c.front = true;
+      if (this.held.has('KeyB') || this.#pressed.has('KeyB')) c.rear = true;
+      if (this.held.has('KeyQ') || this.#pressed.has('KeyQ')) c.spin = true;
+      if (this.held.has('KeyG') || this.#pressed.has('KeyG')) c.power = true;
+      const x = Number(this.held.has('KeyJ')) - Number(this.held.has('KeyH'));
+      const y = Number(this.held.has('KeyU')) - Number(this.held.has('KeyN'));
+      if (x) c.bodyX = x;
+      if (y) c.bodyY = y;
+    }
+    return c;
   }
 
   /** The controls for this tick: call once per sim tick. Taps are used up. */

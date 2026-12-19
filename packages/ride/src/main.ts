@@ -1,6 +1,33 @@
 import { appBase, Demo, fetchGithubProjects, buildViews, sameRepos, type ProjectView } from '@viz/core';
 import { Sound } from './audio.ts';
-import { TUNING, type Controls } from './bike.ts';
+import { STEP, TUNING, type Controls } from './bike.ts';
+import { assist, preferences } from './assist.ts';
+import { Lodge } from './lodge.ts';
+import { runIn, ticket, type Ticket } from './agenda.ts';
+import { GATE_COUNT } from './lines.ts';
+import { DEFAULT_RIDE, raceClock, type Finish, type LodgeState, type RideOptions } from './mountain.ts';
+import { Lap, Passport, Ghost } from './passport.ts';
+import { Village } from './village.ts';
+import { rideInput, vibrateRide } from './gamepad.ts';
+import { rememberRace } from './analysis.ts';
+import { rememberStyle } from './style-book.ts';
+import { leagueFinish, leagueHint } from './league.ts';
+import { livingFinish, livingHint } from './living.ts';
+import { schoolFinish, schoolHint } from './school.ts';
+import { capturePress, hasPress, pressFinish } from './press.ts';
+import { openPhoto } from './lens-photo.ts';
+import './lens-photo.css';
+import { exitRoomRide, receiveRoom, roomFinish, roomFrame, roomHint, roomKey, roomSpectating } from './rooms.ts';
+import { isContest, type Activity } from './activity.ts';
+import { activityCourse } from './drop.ts';
+import { challengeLink, MAX_GHOST_TICKS, readChallenge, type Challenge } from './challenge.ts';
+import { customStart } from './blueprint.ts';
+import { receiveTrail } from './editor.ts';
+import { Festival } from './festivals.ts';
+import { nextLeg, routeHint } from './traverse.ts';
+import { careerFinish, careerHint } from './career.ts';
+import { readSetup, wearBike } from './workshop.ts';
+import { connectStudio, photograph } from './studio.ts';
 import { Camera } from './camera.ts';
 import { LINE } from './aline.ts';
 import { PARK_LINE } from './parkline.ts';
@@ -11,22 +38,50 @@ import { FEEL } from './feel.ts';
 import { Fx } from './fx.ts';
 import { drawOverlay, type View } from './render.ts';
 import { Scene3D } from './render3d.ts';
+import { badge, KITS, type RiderId } from './rider-kit.ts';
 import { CRASH_TEXT, Run } from './run.ts';
 import { TRICK_LABEL } from './tricks.ts';
 import { MOVE_LABEL, MOVES } from './moves.ts';
 import { mountTune } from './tune.ts';
 import { FixedStep, Keys } from './input.ts';
 import { check, differences, Playback, Recorder, type Recording } from './replay.ts';
-import { buildTrail, trailById, TRAILS, type Trail } from './park.ts';
+import { buildTrail, HIGH_ROAD, RIDES, trailById, TRAILS, type Trail } from './park.ts';
+import { A_LINE_RUSH, RUSH } from './rush.ts';
 import { keyPlan } from './keyplan.ts';
-import { changed, TUNABLES } from './tunables.ts';
+import { changed, set, TUNABLES, type Overrides } from './tunables.ts';
 
 
+// An invitation never launches a URL-supplied replay, repo fetch or tuning session.
+if (location.hash.startsWith('#room=')) history.replaceState(null, '', location.pathname + location.hash);
 const params = new URLSearchParams(location.search);
 // The link back to the dashboard, showing the same repos (the game is served under it at `ride/`).
-(document.getElementById('home') as HTMLAnchorElement).href = appBase('web', import.meta.env.DEV, location) + sameRepos(params);
+const home = document.querySelector<HTMLAnchorElement>('#home')!;
+home.href = appBase('web', import.meta.env.DEV, location) + sameRepos(params);
 const BEST_KEY = 'trailhead.ride2.best';
 const MUTE_KEY = 'trailhead.ride2.mute';
+const RIDER_KEY = 'trailhead.ride2.rider';
+const OPTIONS_KEY = 'trailhead.ride2.options';
+const passport = new Passport(localStorage);
+let options: RideOptions = { ...preferences(localStorage.getItem(OPTIONS_KEY)), setup: readSetup() };
+let friend: Challenge | undefined;
+let festival: Festival | undefined;
+let stopped = false;
+let pin: { ride: NonNullable<typeof recording>; built: Built; ticks: number } | undefined;
+let boardTrail = RIDES[0]!;
+let activityResult = '';
+let lap: Lap | undefined;
+let ghost: Ghost | undefined;
+let result: Finish | undefined;
+let tape: Recording | undefined;
+let highlight: Recording | undefined;
+// One-off entries never overwrite the rider's saved weather, assists or mode.
+let entry: Ticket | undefined;
+let drill: number | undefined;
+let normalOptions = options;
+let slow = false;
+let cleanFilm = false;
+const HELMET_KEY = 'trailhead.ride2.helmet';
+let helmet = localStorage.getItem(HELMET_KEY) === '1';
 /** A finished run's card ignores key presses for this long so a mashed key does not skip it. */
 const CARD_LOCK_MS = 350;
 const canvas = document.querySelector<HTMLCanvasElement>('#c')!;
@@ -41,6 +96,8 @@ interface Built {
   why: string;
   /** Start point (m): the page's `?at=` unless the course came from a recording or `?repo=` names the stretch to start on. */
   at?: number;
+  speed?: number;
+  initialRuts?: number[];
   /** The bike park trail it is, if it is one. */
   trail?: string;
 }
@@ -59,7 +116,9 @@ const clock = new FixedStep();
 let recording: { recorder: Recorder; run: Run } | null = null;
 let recorded: { recorder: Recorder; run: Run } | null = null;
 /** Watching a recording instead of riding: the run and course are the playback's own. */
-let playback: { p: Playback; name: string; told: boolean } | null = null;
+let playback: { p: Playback; name: string; told: boolean; returnTo?: string; origin: Recording } | null = null;
+let beforeHeat: Overrides | undefined;
+let inPhoto = false;
 let overAt = 0;
 let seenLandings = 0;
 let seenCrash = 0;
@@ -73,8 +132,8 @@ const view: View = { ctx, W: 0, H: 0, run: null as unknown as Run, best, status,
 const tunableName = new Map<object, string>(Object.entries(TUNABLES).map(([name, t]) => [t, name]));
 if (params.has('tune')) {
   mountTune(
-    { TUNING, FEEL, 'GRADE (fall line of a run; rebuild)': GRADE, 'SHAPE (step-ups, step-downs, rock rolls, walls, manual pads, forks; rebuild)': SHAPE, 'ROLL (rollers on steep runs; rebuild)': ROLL, 'LINE (every run: fall line, roll-in, lips, landings, berms, rollers; rebuild)': LINE, 'PARK_LINE (the bike park trails: jumps, landings, berms; rebuild)': PARK_LINE, 'WALL (stick)': WALL, 'MOVES (points)': MOVES },
-    { 'rebuild course (R)': () => start(true) },
+    { TUNING, FEEL, RUSH, 'GRADE (fall line of a run; rebuild)': GRADE, 'SHAPE (step-ups, step-downs, rock rolls, walls, manual pads, forks; rebuild)': SHAPE, 'ROLL (rollers on steep runs; rebuild)': ROLL, 'LINE (every run: fall line, roll-in, lips, landings, berms, rollers; rebuild)': LINE, 'PARK_LINE (the bike park trails: jumps, landings, berms; rebuild)': PARK_LINE, 'WALL (stick)': WALL, 'MOVES (points)': MOVES },
+    { 'rebuild course (R)': restart },
     // A slider moved mid-run changes the sim from the next tick: the recording logs it so a replay does the same.
     (section, key, value) => {
       if (!playback && phase === 'run') recording?.recorder.tune(tunableName.get(section) ?? '?', key, value);
@@ -98,11 +157,330 @@ function startScene(): Scene3D {
   }
 }
 const scene3d = startScene();
+function latestRide() {
+  const live = recording?.recorder.ticks ? recording : recorded;
+  return live?.recorder.recording(live.run);
+}
+connectStudio(scene3d, latestRide);
+const desk = new Village(village, a => {
+  festival = isContest(a.kind) ? new Festival(a.kind) : undefined;
+  launch(a);
+}, latestRide, () => highlight, (rec, page) => {
+  sound.unlock();
+  play(rec, page === 'school' ? 'local demonstration' : 'village screening', page);
+});
+
+function launch(a: Activity, speed = 12) {
+  sound.unlock();
+  lodge.hide();
+  entry = drill = friend = undefined;
+  const casual = a.kind === 'custom' || a.kind === 'freeride';
+  const stock = a.kind === 'weekly' || a.kind === 'season' || a.kind === 'league' || a.kind === 'school' || a.kind === 'room' || a.kind === 'living';
+  options = { ...DEFAULT_RIDE, ghost: false, condition: a.condition ?? (stock ? 'bluebird' : normalOptions.condition),
+    line: casual && normalOptions.line, brake: casual && normalOptions.brake, landing: casual && normalOptions.landing,
+    setup: stock ? undefined : readSetup() };
+  if (a.kind === 'room' && params.has('tune')) {
+    beforeHeat = changed();
+    document.getElementById('tune')!.inert = true;
+    set();
+  }
+  const course = activityCourse(a);
+  pending = rebuild = null;
+  built = { course, at: a.kind === 'custom' ? customStart(course) : 2, speed, views: [], now: DEMO_NOW, tune: changed(),
+    trail: course.trail!.id, why: course.trail!.name };
+  status = built.why;
+  start(true);
+}
+
+function openDesk(page: string) {
+  lodge.hide();
+  keys.clear();
+  sound.update(null, 0, false);
+  desk.show(page);
+}
+
+function activityPage(a: Activity): string {
+  switch (a.kind) {
+    case 'school': case 'signature': case 'league': case 'living': case 'freeride': return a.kind;
+    case 'custom': return 'editor';
+    case 'room': return 'rooms';
+    default: return isContest(a.kind) ? 'festivals' : 'career';
+  }
+}
+
+function activityHint(r: Run, a: Activity): string | undefined {
+  switch (a.kind) {
+    case 'room': return playback ? undefined : roomHint(r);
+    case 'league': return leagueHint(r);
+    case 'school': return schoolHint(r);
+    case 'living': return livingHint(r);
+    case 'signature': return undefined; // The starting arch already names the trail.
+    case 'freeride': return routeHint(r);
+    case 'custom': return 'Backspace rewind · Esc edit';
+    default: return isContest(a.kind) ? festival?.objective : careerHint(a);
+  }
+}
+
+function leaveHeat() {
+  exitRoomRide();
+  if (beforeHeat) {
+    set(beforeHeat);
+    beforeHeat = undefined;
+    document.getElementById('tune')!.inert = false;
+  }
+  phase = 'ready';
+  openDesk('rooms');
+}
+
+function activityReceipt(a: Activity) {
+  const buttons: [string, () => void][] = [];
+  if (a.kind === 'freeride') {
+    buttons.push(['Take the chair', () => desk.ride({ kind: 'freeride', trail: 'summit' })]);
+    if (pin) buttons.push(['Return to pin', () => { desk.hide(); phase = 'run'; restart(); }]);
+  }
+  else if (a.kind === 'custom') buttons.push(['Revise trail', () => desk.show('editor')], ['Ride again', () => desk.ride(a)]);
+  else if (a.kind === 'school') buttons.push(['Try again', () => desk.ride(a)], ['Riding school', () => desk.show('school')]);
+  else if (a.kind === 'signature') buttons.push(['Ride again', () => desk.ride(a)], ['Signature trails', () => desk.show('signature')]);
+  else if (a.kind === 'league') buttons.push(['Race series', () => desk.show('league')]);
+  else if (a.kind === 'living') buttons.push(['GitHub mountain', () => desk.show('living')], ['Ride again', () => desk.ride(a)]);
+  else if (festival) {
+    if (!festival.done) buttons.push(['Next attempt', () => { desk.hide(); launch(a); }]);
+    else buttons.push(['Play again', () => desk.ride(a)]);
+    buttons.push(['Freestyle', () => desk.show('festivals')]);
+  } else buttons.push(['Race office', () => desk.show('career')]);
+  if (tape?.ticks) buttons.push(['Film replay', () => play(tape!, 'last lap')], ['Line analysis', () => desk.show('analysis')]);
+  if (run!.freestyle.total) buttons.push(['Trick book', () => desk.show('style')]);
+  if (run!.over && run!.rivals.length && hasPress()) buttons.push(['Photo finish', () => desk.show('press')]);
+  buttons.push(['Photo & film studio', () => desk.show('studio')]);
+  desk.message(a.kind === 'freeride' ? 'Back at the village' : run!.course.trail!.name, activityResult, buttons);
+}
+
+function finishActivity(r: Run, rec: Recording, a: Activity) {
+  const next = nextLeg(r);
+  if (next) {
+    const mark = pin;
+    launch(next, Math.min(22, Math.max(8, r.bike.speed)));
+    pin = mark;
+    return;
+  }
+  keys.clear();
+  sound.update(null, 0, false);
+  const eligible = !rec.tuneEvents?.length && !Object.keys(rec.run.tune).length && !Object.keys(rec.course.tune).length;
+  if (festival) activityResult = festival.finish(r);
+  else if (a.kind === 'signature') activityResult = `${r.dead ? 'DNF' : r.bike.time.toFixed(2) + ' s'} · ${r.bike.clean} clean landings · ${r.freestyle.total} style`;
+  else if (a.kind === 'custom') activityResult = 'Test ride finished. Change the line or take another lap.';
+  else if (a.kind === 'freeride') activityResult = 'The chair is running. Take a different fork on the next descent.';
+  else {
+    const report = !eligible ? 'Modified physics · unranked' :
+      a.kind === 'league' ? leagueFinish(r) : a.kind === 'school' ? schoolFinish(r) :
+      a.kind === 'living' ? livingFinish(r) : careerFinish(r, options);
+    activityResult = a.kind === 'league' || a.kind === 'living' ? report :
+      `${r.dead ? 'DNF' : `${r.bike.time.toFixed(2)} s`} · ${r.crashes} crashes\n${report}`;
+  }
+  activityReceipt(a);
+}
+
+async function share(button: HTMLButtonElement) {
+  if (!tape) return;
+  let url: string;
+  try {
+    url = challengeLink(tape, options, location.href);
+  } catch (error) {
+    button.textContent = String(error);
+    return;
+  }
+  try {
+    await navigator.clipboard.writeText(url);
+    button.textContent = 'Ghost link copied';
+  } catch {
+    const box = document.createElement('input');
+    box.readOnly = true;
+    box.value = url;
+    box.setAttribute('aria-label', 'Ghost link');
+    button.replaceWith(box);
+    box.select();
+  }
+}
+
+function sharedRide() {
+  const hash = location.hash;
+  if (!hash.startsWith('#ghost=') && !hash.startsWith('#trail=') && !hash.startsWith('#room=')) return false;
+  history.replaceState(null, '', location.pathname + location.search);
+  if (receiveRoom(hash)) {
+    openDesk('rooms');
+    return true;
+  }
+  if (receiveTrail(hash)) {
+    openDesk('gallery');
+    return true;
+  }
+  try {
+    const match = readChallenge(hash);
+    const difficulty = match.trail.wild ? ` · ${match.options.difficulty}` : '';
+    desk.message(`Race a friend · ${match.trail.name}`, `${raceClock(match.ticks * STEP)} · ${match.options.condition}${difficulty}. Same bike and assists. Follow the cyan rider.`, [
+      ['Race ghost', () => {
+        desk.hide();
+        friend = match;
+        options = { ...match.options, friend: true };
+        params.delete('at');
+        pickTrail(match.trail);
+        dropIn();
+      }],
+    ]);
+  } catch {
+    desk.message('Ghost unavailable', 'This link is incomplete or from another physics version.', []);
+  }
+  return true;
+}
+
+// A kit belongs to this browser, not the run or its recording.
+const picker = document.querySelector<HTMLElement>('#riders')!;
+const previousRider = localStorage.getItem(RIDER_KEY);
+let rider: RiderId = passport.kits().find(id => id === previousRider) ?? 'local';
+scene3d.rider.wear(rider);
+scene3d.rider.repaint();
+const riderButtons = new Map<RiderId, HTMLButtonElement>();
+function chooseRider(id: RiderId): void {
+  if (id === rider) return;
+  rider = id;
+  scene3d.rider.wear(id);
+  for (const [key, button] of riderButtons) button.setAttribute('aria-pressed', String(key === id));
+  localStorage.setItem(RIDER_KEY, id);
+}
+
+function addRiderButton(id: RiderId): void {
+  const button = document.createElement('button');
+  const icon = document.createElement('canvas');
+  icon.width = icon.height = 64;
+  const brush = icon.getContext('2d')!;
+  brush.translate(32, 32);
+  brush.scale(0.64, 0.64);
+  badge(brush, id);
+  button.append(icon, KITS[id].name);
+  button.setAttribute('aria-pressed', String(rider === id));
+  button.onclick = () => {
+    chooseRider(id);
+    button.blur(); // Space should pump, not press the button again.
+  };
+  picker.append(button);
+  riderButtons.set(id, button);
+}
+for (const id of passport.kits()) addRiderButton(id);
+
+function lodgeState(): LodgeState {
+  const date = Date.now();
+  const day = new Date(date).toISOString().slice(0, 10);
+  return { trails: passport.cards(options), selected: built!.trail!, options, kits: passport.kits(), gear: rider, finish: result,
+    date, dailyDone: localStorage.getItem('trailhead.daily') === day, eventDone: localStorage.getItem('trailhead.event') === day };
+}
+
+function dropIn(spaceHeld = false): void {
+  sound.unlock();
+  if (!friend && !entry) options = { ...options, setup: readSetup() };
+  lodge.hide();
+  // The lodge consumed the keydown. Carry the hold, not a tap, into the run.
+  if (spaceHeld) keys.down('Space');
+  start(true);
+}
+
+const lodge = new Lodge({
+  desk: openDesk,
+  share,
+  select(id, settings) {
+    result = tape = undefined;
+    normalOptions = options = settings;
+    localStorage.setItem(OPTIONS_KEY, JSON.stringify(settings));
+    if (id !== built?.trail || needsDifficultyChange()) pickTrail(trailById(id)!);
+    return lodgeState();
+  },
+  wear: chooseRider,
+  paint: () => scene3d.rider.repaint(),
+  board: resetEntry,
+  practice(index) {
+    drill = index;
+    entry = friend = undefined;
+    options = { ...options, practice: true, party: false, friend: false };
+    dropIn();
+  },
+  special(kind) {
+    const pass = ticket(kind, Date.now());
+    entry = pass;
+    drill = undefined;
+    options = { ...DEFAULT_RIDE, condition: pass.condition, event: pass.event, daily: kind === 'daily', ghost: false };
+    params.delete('at');
+    pickTrail(pass.trail);
+    dropIn();
+  },
+  start: dropIn,
+  retry: dropIn,
+  replay() {
+    if (!tape) return;
+    sound.unlock();
+    play(tape, 'last lap');
+  },
+  classic() {
+    lodge.hide();
+    pickTrail(trailById('a-line')!);
+  },
+});
+
+function needsDifficultyChange(): boolean {
+  const wild = built?.course.trail?.wild;
+  return !!wild && (wild.difficulty ?? 'simulation') !== options.difficulty;
+}
+
+function resetEntry(): LodgeState {
+  drill = entry = result = tape = festival = friend = undefined;
+  pin = undefined;
+  stopped = false;
+  options = normalOptions = { ...normalOptions, setup: readSetup() };
+  if (built?.course.activity || built?.course.event || needsDifficultyChange()) pickTrail(boardTrail);
+  return lodgeState();
+}
+
+function village(): void {
+  phase = 'ready';
+  result = tape = undefined;
+  keys.clear();
+  sound.update(null, 0, false);
+  lodge.show(resetEntry());
+}
+
+function resetGhost(r: Run, at: number): void {
+  ghost = !r.activity && r.rush && !r.party && !r.event && r.section === undefined && at === 2 && !params.has('tune')
+    ? friend ? new Ghost(r.course, { inputs: friend.inputs, setup: friend.options.setup }, friend.options) : passport.ghost(r.course, options)
+    : undefined;
+  view.ghost = ghost?.run;
+}
+
+function rewind(ticks = Math.round(3 / STEP)): void {
+  if (!recording || playback || phase !== 'run' || !recording.run.practice) return;
+  const at = startAt(built!);
+  lap = new Lap(recording.run.course, at);
+  const before = recording.recorder.ticks;
+  recording = recording.recorder.rewind(recording.run, ticks, r => lap!.tick(r));
+  run = recording.run;
+  watch(run);
+  resetGhost(run, at);
+  if (ghost) for (let i = 0; i < recording.recorder.ticks; i++) ghost.step();
+  clock.reset();
+  keys.forget();
+  toasts.push({ text: `REWIND  −${((before - recording.recorder.ticks) * STEP).toFixed(1)} s`, age: 0, color: '#2a6a9a' });
+}
+
+function startAt(b: Built): number {
+  return drill !== undefined ? runIn(b.course, drill) : b.at ?? Number(params.get('at') ?? 2);
+}
 
 /** A fresh run: camera, effects, event counters and its recorder start from it. */
 function newRun(b: Built): Run {
-  const at = b.at ?? Number(params.get('at') ?? 2);
-  const r = new Run(b.course, TUNING, at);
+  const at = startAt(b);
+  stopped = false;
+  pin = undefined;
+  const r = new Run(b.course, TUNING, at, b.speed, true, { ...options, initialRuts: b.initialRuts, section: drill });
+  result = tape = undefined;
+  lap = r.rush ? new Lap(r.course, at) : undefined;
+  resetGhost(r, at);
   if (recording && recording.recorder.ticks > 0) recorded = recording;
   const course: Recording['course'] = { now: b.now, views: b.views, tune: b.tune };
   if (b.trail) course.trail = b.trail;
@@ -115,10 +493,16 @@ function newRun(b: Built): Run {
 
 /** Point the camera, effects and event counters at `r`. */
 function watch(r: Run): void {
-  const c = r.course;
+  sound.watch(r);
+  keys.steering = !!r.rush;
+  picker.style.display = r.rush ? 'none' : '';
+  picker.classList.toggle('low', r.course.trail === HIGH_ROAD);
   camera.snap();
-  view.fx = new Fx(r.bike);
-  seenLandings = seenCrash = seenMoves = 0;
+  toasts.length = 0;
+  view.fx = new Fx(r.bike, r.rush);
+  seenLandings = r.bike.landings;
+  seenCrash = r.crashSeq;
+  seenMoves = r.moves.seq;
   seenImpact = r.bike.impactSeq;
 }
 
@@ -153,26 +537,35 @@ function makeLap(views: ProjectView[], now: number, why: string): Built {
 
 /** A bike park trail, built from its recipe (and the tunables changed now). */
 function makeTrail(t: Trail): Built {
-  return { course: buildTrail(t), views: [], now: DEMO_NOW, tune: changed(), why: `bike park · ${t.name} · ?trail=${t.id}`, trail: t.id };
+  return { course: buildTrail(t, options.event, options.difficulty), views: [], now: DEMO_NOW, tune: changed(), why: `bike park · ${t.name} · ?trail=${t.id}`, trail: t.id };
 }
 
 /** Ride a park trail: what the number keys do on the start and end cards. Keeps the page's address in step so a reload rides it again. */
 function pickTrail(t: Trail): void {
+  if (t.downhill && !entry && !friend) boardTrail = t;
   rebuild = () => makeTrail(t);
   view.park = { trails: TRAILS, current: t.id };
   const url = new URL(location.href);
   url.searchParams.set('trail', t.id);
+  if (built && built.trail !== t.id) {
+    params.delete('at');
+    url.searchParams.delete('at');
+  }
   history.replaceState(null, '', url);
   if (phase === 'over') phase = 'ready';
   apply(rebuild());
 }
 
 async function load(): Promise<void> {
-  // The bike park, unless the page asks for repos (`?demo`, `?user=`, `?repo=`): `?trail=<id>` picks the trail, A-Line if none.
+  // A direct trail link keeps its selection. Repos and classic park links
+  // bypass the lodge, as do tuning and jump-to-distance tools.
   if (!params.has('demo') && !params.has('user') && !params.has('repo')) {
-    pickTrail(trailById(params.get('trail')) ?? trailById('a-line')!);
+    const trail = trailById(params.get('trail')) ?? boardTrail;
+    pickTrail(trail);
+    if (sharedRide()) return;
     const url = params.get('replay');
     if (url) await loadReplay(url);
+    else if (trail.downhill && !params.has('tune') && !params.has('at')) village();
     return;
   }
   const demo = () => {
@@ -201,10 +594,12 @@ async function load(): Promise<void> {
 }
 
 async function loadReplay(url: string): Promise<void> {
+  const target = run;
   try {
     const res = await fetch(url);
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
-    play(await res.json(), url.split('/').pop() ?? url);
+    const json = await res.json();
+    if (run === target && !desk.visible && !lodge.visible && phase === 'ready') play(json, url.split('/').pop() ?? url);
   } catch (e) {
     status = `could not load the replay ${url}: ${e instanceof Error ? e.message : String(e)}`;
   }
@@ -233,18 +628,35 @@ function save(): void {
 }
 
 /** Watch a recording: its course, its tunables, its controls. Esc goes back to riding. */
-function play(json: unknown, name: string): void {
+function play(json: unknown, name: string, returnTo?: string): void {
+  if (inPhoto || (!playback && phase === 'run' && run?.activity?.kind === 'room')) return;
+  // Replacing or restarting a film must not change where Esc or the final frame takes us.
+  const origin = playback?.origin;
+  returnTo ??= playback?.returnTo;
   // Put the rider's tunables back first: a new playback keeps what it finds as the values to restore when it closes.
   playback?.p.close();
+  desk.hide();
   let p: Playback;
   try {
     p = new Playback(check(json));
   } catch (e) {
     stopPlayback();
     status = `${name}: ${e instanceof Error ? e.message : String(e)}`;
+    if (!origin && returnTo) {
+      const page = returnTo;
+      desk.message('Recording unavailable', status, [['Go back', () => desk.show(page)]]);
+    }
     return;
   }
-  playback = { p, name, told: false };
+  stopped = false;
+  playback = { p, name, told: false, returnTo, origin: origin ?? p.rec };
+  view.film = p.run.rush && !(returnTo === 'school' && p.rec === playback.origin) ? 'auto' : undefined;
+  home.hidden = !!view.film;
+  slow = cleanFilm = false;
+  keys.clear();
+  lodge.hide();
+  view.ghost = undefined;
+  ghost = undefined;
   run = p.run;
   watch(run);
   clock.reset();
@@ -255,8 +667,35 @@ function play(json: unknown, name: string): void {
 /** Stop watching and go back to the course you were riding. */
 function stopPlayback(): void {
   if (!playback) return;
+  const returning = playback.origin === tape;
+  const { returnTo, origin } = playback;
   playback.p.close();
   playback = null;
+  view.film = undefined;
+  home.hidden = false;
+  if (returnTo) {
+    phase = 'ready';
+    run = recording?.run ?? null;
+    if (run) watch(run);
+    sound.update(null, 0, false);
+    const demo = origin.run.activity;
+    if (returnTo === 'school' && demo?.kind === 'school') {
+      desk.message('Your turn', 'Try the same line with the same bike.', [
+        ['Try it now', () => desk.ride(demo)], ['Watch again', () => desk.watch(origin, returnTo)],
+        ['Riding school', () => desk.show(returnTo)],
+      ]);
+    } else desk.show(returnTo);
+    return;
+  }
+  if (returning && (result || recording?.run.activity)) {
+    phase = 'over';
+    run = recording!.run;
+    watch(run);
+    sound.update(null, 0, false);
+    if (run.activity) activityReceipt(run.activity);
+    else lodge.show(lodgeState());
+    return;
+  }
   if (pending) {
     built = pending;
     pending = null;
@@ -265,13 +704,14 @@ function stopPlayback(): void {
   if (built) {
     status = built.why;
     run = newRun(built);
+    if (run.rush) village();
   }
 }
 
 /** Where a playback is, and once it ends, whether it came out as recorded. */
 function playbackStatus(): string {
   const { p, name } = playback!;
-  const head = `REPLAY ${name} · ${(p.tick / 120).toFixed(1)} / ${(p.rec.ticks / 120).toFixed(1)} s · R restart · Esc back to riding`;
+  const head = `REPLAY ${name} · ${raceClock(p.tick * STEP)} / ${raceClock(p.rec.ticks * STEP)} · R restart · Esc back to riding`;
   if (!p.done) return head;
   const diff = differences(p.outcome(), p.rec);
   if (!playback!.told) {
@@ -293,17 +733,46 @@ function openFile(): void {
 }
 
 async function readRecording(f: File): Promise<void> {
+  const target = run;
   try {
-    play(JSON.parse(await f.text()), f.name);
+    const text = await f.text();
+    if (run === target && !desk.visible) play(JSON.parse(text), f.name);
   } catch (e) {
     status = `${f.name}: ${e instanceof Error ? e.message : String(e)}`;
   }
 }
 
+/** All restart gestures obey the same entry rules, including the tuning panel. */
+function restart(): void {
+  const a = !playback && phase === 'run' ? run?.activity : undefined;
+  if (inPhoto || a?.kind === 'hardcore' || a?.kind === 'room' || a?.kind === 'league') return;
+  if (a && festival) {
+    phase = 'over';
+    tape = recording!.recorder.recording(run!);
+    if (tape.ticks) rememberRace(tape, ghost);
+    rememberStyle(run!);
+    finishActivity(run!, tape, a);
+    return;
+  }
+  if (a?.kind === 'custom' || a?.kind === 'freeride') {
+    stopped = false;
+    if (pin) {
+      built = pin.built;
+      status = built.why;
+      recording = pin.ride;
+      tape = undefined;
+      rewind(recording.recorder.ticks - pin.ticks);
+      return;
+    }
+    built!.initialRuts = run!.rush!.handling.ruts.snapshot();
+  }
+  start(true);
+}
+
 /** Start a run; `force` (the R key) also abandons one in progress. In a playback, R plays it again from the start. */
 function start(force = false): void {
   if (playback) {
-    if (force) play(playback.p.rec, playback.name);
+    if (force) play(playback.p.rec, playback.name, playback.returnTo);
     return;
   }
   if (phase === 'run' && !force) return;
@@ -327,14 +796,107 @@ function start(force = false): void {
   phase = 'run';
 }
 
-const GAME_KEYS = new Set(['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space', 'KeyW', 'KeyA', 'KeyS', 'KeyD', 'KeyR', 'KeyM', 'Enter', 'KeyZ', 'KeyX', 'KeyC']);
+const GAME_KEYS = ['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space', 'KeyW', 'KeyA', 'KeyS', 'KeyD', 'KeyR', 'KeyM', 'Enter', 'KeyZ', 'KeyX', 'KeyC', 'KeyE', 'KeyB', 'KeyQ', 'KeyT', 'KeyY', 'KeyU', 'KeyH', 'KeyN', 'KeyJ', 'KeyG'];
 addEventListener('keydown', (e) => {
-  // Keys on the slider panel and the link back to the dashboard (Tab, then Enter follows it) are theirs, not the game's.
-  if ((e.target as Element).closest?.('#tune, #home')) return;
-  // P saves a recording of the run, O opens one to watch, Esc stops watching.
+  if (e.defaultPrevented || e.metaKey || e.ctrlKey || e.altKey) return;
+  if (inPhoto) return;
+  if (desk.visible) {
+    if (desk.exploring && e.code === 'Escape') {
+      e.preventDefault();
+      desk.show('hub');
+    }
+    return;
+  }
+  if (phase === 'run' && !playback && run?.activity?.kind === 'room') {
+    if (e.code === 'Escape') {
+      e.preventDefault();
+      return leaveHeat();
+    }
+    if (roomKey(e) || e.code === 'KeyO' || e.code === 'KeyP' || e.code === 'KeyI') {
+      e.preventDefault();
+      return;
+    }
+  }
+  if (phase === 'run' && !playback && run?.activity) {
+    const a = run.activity;
+    if (a.kind === 'custom' || a.kind === 'freeride') {
+      if (e.code === 'Enter' || e.code === 'KeyK') {
+        e.preventDefault();
+        if (e.repeat) return;
+        if (e.code === 'Enter') {
+          stopped = !stopped;
+          if (stopped) sound.update(null, 0, false);
+          keys.clear();
+          keys.forget();
+        } else {
+          pin = e.shiftKey ? undefined : { ride: recording!, built: built!, ticks: recording!.recorder.ticks };
+          toasts.push({ text: pin ? 'PIN SET · R TO RETURN' : 'PIN CLEARED', age: 0, color: '#2a7a3b' });
+        }
+        return;
+      }
+    }
+  }
   if (e.code === 'KeyP' && !e.repeat && !playback) return save();
   if (e.code === 'KeyO' && !e.repeat) return openFile();
-  if (e.code === 'Escape') return stopPlayback();
+  if (lodge.visible) return;
+  if (playback && view.film && ['KeyF', 'KeyS', 'KeyH'].includes(e.code)) {
+    e.preventDefault();
+    if (e.repeat) return;
+    if (e.code === 'KeyS') slow = !slow;
+    else if (e.code === 'KeyH') cleanFilm = !cleanFilm;
+    else view.film = view.film === 'auto' ? 'trackside' : view.film === 'trackside' ? 'chase' : 'auto';
+    return;
+  }
+  if (e.code === 'Backspace' && run?.practice && !playback) {
+    e.preventDefault();
+    if (!e.repeat) rewind();
+    return;
+  }
+  // Keys on the slider panel and the link back to the dashboard (Tab, then Enter follows it) are theirs, not the game's.
+  if ((e.target as Element).closest?.('#tune, #home')) return;
+  if ((e.target as Element).closest?.('#riders') && (e.code === 'Space' || e.code === 'Enter')) return;
+  if (e.code === 'KeyI' && !playback && phase === 'run' && run?.rush && view.run === run && !e.repeat) {
+    e.preventDefault();
+    keys.clear();
+    sound.update(null, 0, false);
+    keys.forget();
+    inPhoto = true;
+    openPhoto(scene3d, view, () => {
+      inPhoto = false;
+      keys.clear();
+      last = performance.now();
+    });
+    return;
+  }
+  if (e.code === 'KeyF' && run?.rush && !e.metaKey && !e.ctrlKey && !e.altKey) {
+    if (!e.repeat) {
+      helmet = !helmet;
+      localStorage.setItem(HELMET_KEY, helmet ? '1' : '0');
+    }
+    return;
+  }
+  if (e.code === 'KeyV' && !e.metaKey && !e.ctrlKey && !e.altKey) {
+    if (!e.repeat) {
+      const kits = [...riderButtons.keys()];
+      chooseRider(kits[(kits.indexOf(rider) + 1) % kits.length]!);
+    }
+    return;
+  }
+  if (e.code === 'Escape') {
+    // Don't let the same key cancel the results dialog we just restored.
+    e.preventDefault();
+    if (playback) stopPlayback();
+    else if (run?.activity) {
+      phase = 'ready';
+      openDesk(activityPage(run.activity));
+    } else if (run?.rush) village();
+    return;
+  }
+  if ((e.code === 'KeyH' || e.code === 'Digit0') && view.park && !playback && phase !== 'run') {
+    pickTrail(e.code === 'Digit0' ? A_LINE_RUSH : HIGH_ROAD);
+    if (e.code === 'Digit0') village();
+    return;
+  }
   // In the park, a number picks a trail on the start or end card.
   const n = /^Digit([1-9])$/.exec(e.code);
   if (n && view.park && !playback && phase !== 'run') {
@@ -345,14 +907,16 @@ addEventListener('keydown', (e) => {
     }
     return;
   }
-  if (!GAME_KEYS.has(e.code)) return;
+  if (!GAME_KEYS.includes(e.code)) return;
   e.preventDefault();
   if (!playback) keys.down(e.code);
   sound.unlock();
   if (e.code === 'KeyM') {
     sound.setMuted(!sound.muted);
     localStorage.setItem(MUTE_KEY, sound.muted ? '1' : '0');
-  } else if (e.code === 'KeyR') start(true);
+  } else if (e.code === 'KeyR') {
+    if (!e.repeat) restart();
+  }
   else if (e.code === 'ArrowUp' || e.code === 'KeyW' || e.code === 'Space' || e.code === 'Enter') start();
 });
 addEventListener('keyup', (e) => keys.up(e.code));
@@ -361,6 +925,7 @@ addEventListener('blur', () => keys.clear());
 addEventListener('dragover', (e) => e.preventDefault());
 addEventListener('drop', (e) => {
   e.preventDefault();
+  if (desk.visible || inPhoto || (run?.activity?.kind === 'room' && !playback)) return;
   const f = e.dataTransfer?.files[0];
   if (f) void readRecording(f);
 });
@@ -376,31 +941,67 @@ resize();
 
 let last = performance.now();
 function frame(now: number): void {
-  const dt = Math.min(0.1, (now - last) / 1000);
+  // A queued frame can predate initialization or the return from photo mode.
+  const dt = Math.max(0, Math.min(0.1, (now - last) / 1000));
   last = now;
-  if (run) {
-    if (phase === 'run') {
+  if (run && !inPhoto && !lodge.visible && !desk.visible) {
+    const { bike: b, rush } = run;
+    const liveRoom = !playback && run.activity?.kind === 'room' && phase === 'run';
+    const spectator = liveRoom && roomSpectating(run);
+    let finishCard = false;
+    const slowWhip = view.film === 'auto' && rush && !b.grounded && (Math.abs(rush.whip) > 0.32 || b.jumpTricks.pose);
+    const pace = stopped ? 0 : liveRoom ? 1 : view.film ? (slow || slowWhip ? 0.35 : 1) : phase === 'run' ? view.fx.pace(dt) : 1;
+    const elapsed = dt * pace;
+    let brake = false;
+    if (spectator && !roomFrame(run)) {
+      leaveHeat();
+      requestAnimationFrame(frame);
+      return;
+    }
+    if (phase === 'run' && !spectator) {
       // Fixed-step sim: however the frames fall, each tick is one STEP with that tick's controls, recorded as it goes.
-      const ticks = clock.ticks(dt);
+      const ticks = clock.ticks(elapsed);
       for (let i = 0; i < ticks && !run.over; i++) {
-        if (playback) playback.p.step();
-        else recording!.recorder.step(run, keys.take());
+        if (playback) {
+          if (!playback.p.step()) break;
+        } else {
+          const discovered = rush?.secret;
+          const line = rush?.completedLine;
+          const miss = rush?.failedLine;
+          const gates = rush?.gates;
+          const input = keys.take();
+          recording!.recorder.step(run, assist(run, rush ? rideInput(input) : input, options));
+          lap?.tick(run);
+          ghost?.step();
+          if (rush?.completedLine && line !== rush.completedLine) toasts.push({ text: rush.completedLine.toUpperCase(), age: 0, color: '#2a7a3b' });
+          if (rush?.failedLine && miss !== rush.failedLine) toasts.push({ text: `${rush.failedLine.toUpperCase()} · MISSED`, age: 0, color: '#b36b00' });
+          if (rush && gates !== rush.gates) toasts.push({ text: `GATE ${rush.gates} / ${GATE_COUNT}`, age: 0, color: '#2a7a3b' });
+          if (rush?.secret && !discovered) toasts.push({ text: `${run.course.trail!.secret!.name.toUpperCase()} · FOUND`, age: 0, color: '#2a7a3b' });
+        }
       }
+      if (liveRoom && !roomFrame(run)) {
+        leaveHeat();
+        requestAnimationFrame(frame);
+        return;
+      }
+      if (ticks && rush && !playback) vibrateRide(run);
       if (playback) status = playbackStatus();
-      const b = run.bike;
-      view.fx.update(dt, b, nextControls().brake);
+      brake = !rush && nextControls().brake;
+      view.fx.update(elapsed, b, brake, FEEL, run.rivals);
       if (b.impactSeq !== seenImpact) {
         seenImpact = b.impactSeq;
-        if (b.impact >= FEEL.landMin) {
-          sound.thud(b.impact, b.surface);
+        if (!rush?.wipeout && b.impact >= FEEL.landMin) {
+          sound.thud(b.impact, b.surface, !!rush);
           camera.kick(b.impact * FEEL.shakeLanding);
         }
       }
       if (b.landings !== seenLandings && b.last) {
         seenLandings = b.landings;
         const l = b.last;
-        if (l.clean) sound.chime(b.combo);
-        toasts.push(l.clean ? { text: `${l.tricks.map((t) => TRICK_LABEL[t]).join(' + ')}${l.tricks.length ? ' · ' : ''}${l.flips ? `${l.flips} FLIP${l.flips > 1 ? 'S' : ''} · ` : ''}CLEAN +${l.points}`, age: 0, color: '#2a7a3b' } : { text: l.cased ? 'CASED IT' : 'SKETCHY', age: 0, color: '#b36b00' });
+        if (l.clean && !rush) sound.chime(b.combo);
+        const result = run.rush?.lastSkip ? 'HIGH LINE' : run.rush?.chain ? 'DRIVE' : 'CLEAN';
+        const miss = rush ? rush.lastMiss ?? 'SKETCHY · SPEED LOST' : l.cased ? 'CASED IT' : 'SKETCHY';
+        toasts.push(l.clean ? { text: `${l.tricks.map((t) => TRICK_LABEL[t]).join(' + ')}${l.tricks.length ? ' · ' : ''}${l.flips ? `${l.flips} FLIP${l.flips > 1 ? 'S' : ''} · ` : ''}${result} +${l.points}`, age: 0, color: '#2a7a3b' } : { text: miss, age: 0, color: '#b36b00' });
       }
       if (run.moves.seq !== seenMoves && run.moves.last) {
         seenMoves = run.moves.seq;
@@ -408,26 +1009,72 @@ function frame(now: number): void {
       }
       if (run.crashSeq !== seenCrash) {
         seenCrash = run.crashSeq;
-        toasts.push({ text: `${CRASH_TEXT[run.lastCrash ?? 'head']} · ${run.lives} ${run.lives === 1 ? 'life' : 'lives'} left`, age: 0, color: '#c33' });
-        sound.crash();
+        if (rush) {
+          toasts.length = 0;
+          if (run.practice) toasts.push({ text: `${CRASH_TEXT[run.lastCrash!]} · RETRY`, age: 0, color: '#c33' });
+        }
+        else toasts.push({ text: `${CRASH_TEXT[run.lastCrash ?? 'head']} · ${run.lives} ${run.lives === 1 ? 'life' : 'lives'} left`, age: 0, color: '#c33' });
+        sound.crash(!!rush);
         camera.kick(FEEL.shakeCrash);
       }
-      if (run.over) {
+      if (run.over || playback?.p.done) {
         phase = 'over';
         overAt = performance.now();
-        if (!playback && run.score > best) {
+        if (!playback && rush) {
+          if (liveRoom) {
+            roomFinish(run);
+            leaveHeat();
+            requestAnimationFrame(frame);
+            return;
+          }
+          tape = recording!.recorder.recording(run);
+          rememberRace(tape, ghost);
+          rememberStyle(run);
+          if (!friend) wearBike(run);
+          finishCard = true;
+          if (!run.activity) {
+            result = passport.finish(run, lap!, tape, options);
+            if (result.personalBest) highlight = tape;
+            if (!result.exhibition) {
+              result.share = !run.dead && tape.ticks <= MAX_GHOST_TICKS;
+              result.career = careerFinish(run, options);
+            }
+            if (friend) {
+              const gap = (tape.ticks - friend.ticks) * STEP;
+              result.session = run.dead ? 'Friend challenge · DNF' : `Friend challenge · ${gap === 0 ? 'Dead heat' : `${Math.abs(gap).toFixed(2)} s ${gap < 0 ? 'ahead' : 'behind'}`}`;
+            }
+            if (entry) {
+              const passed = !run.dead && !tape.tuneEvents?.length && !Object.keys(tape.run.tune).length &&
+                !Object.keys(tape.course.tune).length && tape.run.at === 2 && entry.passed(run);
+              if (passed) localStorage.setItem(`trailhead.${entry.kind}`, entry.day);
+              const gates = run.event === 'race' ? ` · ${rush.gates}/${GATE_COUNT} gates` : '';
+              result.session = `${entry.title} · ${passed ? 'Complete' : entry.goal}${gates}`;
+            } else if (drill !== undefined) result.session = `Section practice · ${run.course.stretches[0]!.sections[drill]!.label}`;
+            else if (run.party) result.session = 'Party lap · Crew back at the village';
+            for (const id of result.unlocked) addRiderButton(id);
+            keys.clear();
+          }
+        } else if (playback && (playback.returnTo || playback.origin === tape)) {
+          stopPlayback();
+          requestAnimationFrame(frame);
+          return;
+        }
+        if (!playback && !run.rush && run.score > best) {
           best = run.score;
           localStorage.setItem(BEST_KEY, String(best));
         }
       }
     }
-    const b = run.bike;
-    sound.update(phase === 'run' ? { speed: b.speed, surface: b.surface, brake: nextControls().brake } : { speed: 0, surface: 'air', brake: false });
+    const speed = b.speed;
+    if (phase === 'run' && !stopped && !spectator) sound.update(run, speed, brake, rush && scene3d.course === run.course ? scene3d.rushTrees : undefined, view.film ? undefined : view.fx);
+    else sound.update(null, 0, false);
     camera.follow(dt);
-    const shake = camera.shake(b.speed);
+    // Keep landing trauma, but lose the ground buzz as soon as the tyres lift.
+    const buzz = !rush ? speed : b.grounded && !rush.wipeout && phase === 'run' ? speed * (1 + rush.rough + 0.6 * rush.slip) : 0;
+    const shake = camera.shake(buzz);
     view.shakeX = shake.x;
     view.shakeY = shake.y;
-    view.time += dt;
+    view.time += elapsed;
     for (const t of toasts) t.age += dt;
     while (toasts.length && toasts[0]!.age > 1.6) toasts.shift();
     view.W = innerWidth;
@@ -436,11 +1083,32 @@ function frame(now: number): void {
     view.best = best;
     view.status = status;
     view.phase = phase;
+    view.spectator = spectator;
+    view.helmet = !!rush && helmet && !view.film && !spectator;
+    view.slow = pace < 1;
+    view.cleanFilm = cleanFilm;
+    view.objective = stopped ? 'Stopped · K pin here · Shift+K clear · R return · Enter resume' :
+      run.activity ? activityHint(run, run.activity) :
+      friend ? `Friend ghost · ${raceClock(friend.ticks * STEP)}` : entry?.goal;
+    view.replay = !!playback;
+    view.assisted = !playback && (options.line || options.brake || options.landing);
     if (scene3d.course !== run.course) scene3d.load(run.course);
     scene3d.render(view);
+    if (finishCard) {
+      capturePress(scene3d, view);
+      pressFinish(run, !!result?.personalBest);
+      if (run.activity) finishActivity(run, tape!, run.activity);
+      else {
+        result!.press = hasPress();
+        lodge.show(lodgeState());
+      }
+      requestAnimationFrame(frame);
+      return;
+    }
+    if (!playback && !liveRoom && !stopped && phase === 'run' && rush) photograph(run);
     drawOverlay(view);
     // The trail chooser fills the start and end cards: no names floating over it.
-    if (!view.park || phase === 'run') scene3d.drawLabels(ctx);
+    if (!spectator && !view.film && (!view.park || phase === 'run')) scene3d.drawLabels(ctx);
   }
   requestAnimationFrame(frame);
 }
@@ -467,10 +1135,18 @@ Object.assign(window, {
       const plan = keyPlan(rec);
       if ('reason' in plan) throw new Error(`cannot ride this recording from the keyboard: ${plan.reason}`);
       stopPlayback();
+      lodge.hide();
+      entry = undefined;
+      drill = rec.run.section;
+      desk.hide();
+      festival = friend = undefined;
+      options = { ...DEFAULT_RIDE, difficulty: rec.course.difficulty ?? 'simulation', condition: rec.run.condition ?? 'bluebird',
+        practice: rec.run.practice ?? false, party: rec.run.party, event: rec.run.event, setup: rec.run.setup };
       pending = null;
       // A park trail's recording names its trail (`check` has made sure it is one); anything else rides the repos it was built from.
       const t = trailById(rec.course.trail);
-      built = { ...(t ? makeTrail(t) : make(rec.course.views, rec.course.now, rec.source)), at: rec.run.at };
+      const ride = rec.run.activity ? { course: activityCourse(rec.run.activity), ...rec.course, why: rec.source } : t ? makeTrail(t) : make(rec.course.views, rec.course.now, rec.source);
+      built = { ...ride, at: rec.run.at, speed: rec.run.speed, initialRuts: rec.run.initialRuts };
       rebuild = null;
       status = built.why;
       run = newRun(built);
