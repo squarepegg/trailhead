@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import type { Desk } from './activity.ts';
 import { buildBase } from './base-park.ts';
+import { controller } from './gamepad.ts';
 import { type FieldNotes, rangeMap } from './range-map.ts';
 import { makeLocals, makeRider } from './range-rider.ts';
 import { makeScenery } from './range-scenery.ts';
@@ -159,7 +160,7 @@ export function openRange(parent: HTMLElement, start: 'base' | 'summit', desk: D
   }
   const buttons = ['Space', 'KeyR', 'KeyE', 'KeyP', '', '', '', '', 'KeyM', 'Escape'];
   function input() {
-    const pad = navigator.getGamepads?.().find(p => p?.connected);
+    const pad = controller();
     if (gamepad !== !!pad) {
       gamepad = !!pad;
       keysHelp.textContent = gamepad ? 'Stick steer · RT ride · LT brake · LB push · A jump · RB style · X use · Y pin · B retry · View map' : keyboard;
@@ -261,6 +262,6 @@ export function openRange(parent: HTMLElement, start: 'base' | 'summit', desk: D
     park.dispose?.();
     disposeScene(scene, renderer);
     ui.remove();
-    notes.save(localStorage);
+    notes.save();
   };
 }

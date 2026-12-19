@@ -180,6 +180,15 @@ function gates(profile: Passport, times: number[], speed = 10, options: RideOpti
   return profile.finish(run, lap, record(2, run.course.trail!.id).recording(run), options);
 }
 
+it('does not replace a personal ghost with a faster rolling start or a worn trail', () => {
+  const profile = new Passport(storage());
+  const first = gates(profile, sections.map(() => 10));
+  for (const run of [new Run(hill, TUNING, 2, 14), new Run(hill, TUNING, 2, 12, true, { initialRuts: [4, 0, 2] })]) {
+    expect(gates(profile, sections.map(() => 5), 10, DEFAULT_RIDE, run)).toMatchObject({ exhibition: true, personalBest: false });
+  }
+  expect(gates(profile, sections.map(() => 11)).previous).toBe(first.time);
+});
+
 it('keeps legacy long ghosts in Simulation and isolates assisted bests, not short laps', () => {
   const store = storage(), trail = trailById('fern-gully')!;
   const legacy = { time: 123, inputs: [[1, 20]], splits: [] };
@@ -343,6 +352,18 @@ it('times only the requested drill after the checkpoint run-in, including the fi
     expect(drill.splits.map(s => s.index)).toEqual([section]);
     expect(drill.splits[0]!.delta).toBeUndefined();
   }
+});
+
+it('awards the crown when the last rival ahead runs out of lives', () => {
+  const run = new Run(hill);
+  const leader = run.rivals.at(-1)!;
+  run.bike.x = leader.x - 1;
+  expect(run.rank).toBe(2);
+  leader.run.lives = 0;
+  leader.run.over = true;
+  expect(run.rank).toBe(1);
+  const finish = gates(new Passport(storage()), sections.map(() => 10), 10, DEFAULT_RIDE, run);
+  expect(finish).toMatchObject({ rank: 1, crown: true });
 });
 
 it('awards a trail crown once, only for beating the full field without help', () => {

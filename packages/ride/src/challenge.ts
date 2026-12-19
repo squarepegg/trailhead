@@ -33,10 +33,15 @@ function pack(value: number): string {
   return out + String.fromCharCode(value);
 }
 
+/** Both shared and personal ghosts start at the gate on fresh dirt. */
+export function isGhostStart(run: Recording['run']): boolean {
+  return run.at === 2 && (run.speed === undefined || run.speed === 12) && !run.initialRuts?.length;
+}
+
 export function challengeLink(rec: Recording, settings: RideOptions, page: string): string {
   const { run, course } = rec;
   const trail = trailById(course.trail);
-  if (!rec.expect?.finished || !trail?.downhill || run.at !== 2 || run.activity || run.practice || run.party || run.event ||
+  if (!rec.expect?.finished || !trail?.downhill || !isGhostStart(run) || run.activity || run.practice || run.party || run.event ||
       rec.strokes?.length || rec.tuneEvents?.length || Object.keys(run.tune).length || Object.keys(course.tune).length || rec.ticks > MAX_GHOST_TICKS) {
     throw new Error('Finish a full park race to share a ghost.');
   }

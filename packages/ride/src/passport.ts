@@ -1,4 +1,5 @@
 import { STEP, TUNING, type Controls } from './bike.ts';
+import { isGhostStart } from './challenge.ts';
 import type { Course, SectionKind } from './course.ts';
 import { hypot } from './fmath.ts';
 import { RIDES } from './park.ts';
@@ -320,7 +321,7 @@ export class Passport {
   finish(run: Run, lap: Lap, rec: Recording, options: RideOptions): Finish {
     const { id, wild } = run.course.trail!;
     const exhibition = !!run.activity || run.practice || run.party || !!run.event || options.practice || !!options.party || !!options.event || !!options.daily || !!options.friend ||
-      rec.run.at !== 2 || !!rec.tuneEvents?.length || !!Object.keys(rec.course.tune).length || !!Object.keys(rec.run.tune).length;
+      !isGhostStart(rec.run) || !!rec.tuneEvents?.length || !!Object.keys(rec.course.tune).length || !!Object.keys(rec.run.tune).length;
     const key = category(id, options, wild?.difficulty);
     const before = exhibition ? null : this.#best(key, options, true);
     const report = lap.report(run, before);

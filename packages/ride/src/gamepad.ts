@@ -4,11 +4,11 @@ import type { Run } from './run.ts';
 let pad: Gamepad | undefined;
 let blocked = false;
 
-function controller(): Gamepad | undefined {
+export function controller(mapping?: GamepadMappingType): Gamepad | undefined {
   if (blocked || !globalThis.navigator?.getGamepads) return;
   try {
     for (const p of navigator.getGamepads()) {
-      if (p?.connected && p.mapping === 'standard') return p;
+      if (p?.connected && (mapping === undefined || p.mapping === mapping)) return p;
     }
   } catch (e) {
     // Embedding pages may disable gamepads via Permissions Policy.
@@ -25,7 +25,7 @@ function axis(v = 0, dead = 0.13): number {
 
 /** Merge a standard pad into this tick's fresh Keys.take(). Keys take priority per axis. */
 export function rideInput(c: Controls): Controls {
-  pad = controller();
+  pad = controller('standard');
   if (!pad) return c;
   if (c === NO_INPUT) c = { ...c };
   const { axes, buttons } = pad;

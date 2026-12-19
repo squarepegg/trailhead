@@ -22,10 +22,15 @@ export class FieldNotes {
         && p.y >= -10 && p.y < 120 && p.speed >= 0 && p.speed <= 19) this.pins.push(p);
     }
   }
-  save(storage: Pick<Storage, 'setItem'>) {
+  save(storage?: Pick<Storage, 'setItem'>) {
     if (!this.dirty) return;
-    storage.setItem(key, JSON.stringify({ cells: [...this.cells], pins: this.pins, secrets: [...this.secrets] }));
-    this.dirty = false;
+    try {
+      (storage ?? localStorage).setItem(key, JSON.stringify({ cells: [...this.cells], pins: this.pins, secrets: [...this.secrets] }));
+      this.dirty = false;
+    } catch (e) {
+      // Keep unsaved notes available for the next periodic save or exit.
+      if (!(e instanceof DOMException)) throw e;
+    }
   }
   visit(x: number, z: number) {
     const id = Math.round((z - TOP) / step) * columns + Math.round((x + EDGE) / step);
@@ -48,7 +53,11 @@ export class FieldNotes {
 }
 
 export function rangeMap(canvas: HTMLCanvasElement, ride: RangeRide) {
-  const notes = new FieldNotes(localStorage.getItem(key));
+  let raw = null;
+  try { raw = localStorage.getItem(key); } catch (e) {
+    if (!(e instanceof DOMException)) throw e;
+  }
+  const notes = new FieldNotes(raw);
   const brush = canvas.getContext('2d')!;
   const plan = document.createElement('canvas');
   plan.width = (EDGE * 2 + 24) * 2; plan.height = (BOTTOM - TOP + 28) * 2;
@@ -120,7 +129,7 @@ export function rangeMap(canvas: HTMLCanvasElement, ride: RangeRide) {
         lastLarge = large;
       }
       if (notes.dirty && (large || seconds - lastSave >= 1)) {
-        paint(); notes.save(localStorage); lastSave = seconds;
+        paint(); notes.save(); lastSave = seconds;
       }
       const cx = large ? 0 : 70 - X(ride.x), cz = large ? 0 : 70 - Z(ride.z);
       brush.setTransform(2, 0, 0, 2, 0, 0);

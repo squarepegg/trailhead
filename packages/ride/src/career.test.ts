@@ -79,6 +79,19 @@ it('counts individual head-to-head results in rank order and only unlocks equipm
   expect(sponsorUnlocked('storm')).toBe(false);
 });
 
+it('counts a win against an eliminated rider but a loss against an earlier finisher', () => {
+  const run = atFinish(40);
+  const eliminated = run.rivals[0]!, finisher = run.rivals[1]!;
+  eliminated.run.lives = 0;
+  eliminated.run.over = finisher.run.over = true;
+  finisher.x = run.finishX;
+  careerFinish(run, DEFAULT_RIDE);
+  expect(run.rank).toBe(2);
+  const results = loadCareer().rivals;
+  expect(results[eliminated.name]).toEqual({ wins: 1, losses: 0 });
+  expect(results[finisher.name]).toEqual({ wins: 0, losses: 1 });
+});
+
 it('requires three distinct seasons rather than three finishes', () => {
   for (const time of [35, 34, 36]) {
     const race = atFinish(time, { kind: 'season', season: 'spring', trail: 'crank-it-up-rush', condition: 'rain' });

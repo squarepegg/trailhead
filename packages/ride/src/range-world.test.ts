@@ -64,6 +64,21 @@ it('takes the chair uphill above the jump line, and can push uphill instead', ()
   expect(ride.ground).toBe(true);
 });
 
+it.each(['QuotaExceededError', 'SecurityError'])('keeps pins and discoveries through a failed save (%s)', name => {
+  const notes = new FieldNotes(null);
+  const hidden = lines[marked]!;
+  notes.visit(hidden.x(-300), -300);
+  notes.pin(rideAt('summit'));
+  notes.save({ setItem() { throw new DOMException('Storage unavailable', name); } });
+  expect(notes.pins[0]!.z).toBeLessThan(0);
+  expect(notes.secrets.has(marked)).toBe(true);
+  let raw = '';
+  notes.save({ setItem: (_, data) => { raw = data; } });
+  const restored = new FieldNotes(raw);
+  expect(restored.pins).toEqual(notes.pins);
+  expect(restored.secrets.has(marked)).toBe(true);
+});
+
 it('retains explored ground, hidden routes, and pin position, layer, heading and speed across sessions', () => {
   const notes = new FieldNotes(null);
   for (let i = marked; i < lines.length; i++) {

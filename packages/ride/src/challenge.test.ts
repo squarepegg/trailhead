@@ -40,7 +40,12 @@ it('races the actual finished ride from a portable link, including bike wear and
   expect(racer.run.bike.digest(new Digest()).hex()).toEqual(run.bike.digest(new Digest()).hex());
   expect(() => readChallenge(page.hash.split('.')[0] + '.')).toThrow();
   expect(() => readChallenge(page.hash.slice(0, page.hash.lastIndexOf('.') + 1) + btoa('\x01\x00\x80'))).toThrow();
-  expect(() => challengeLink({ ...tape, run: { ...tape.run, at: 14 } }, options, page.href)).toThrow();
+  for (const start of [{ at: 14 }, { speed: 0 }, { speed: 14 }, { initialRuts: [4, 0, 2] }]) {
+    const different = { ...tape, run: { ...tape.run, ...start } };
+    expect(() => challengeLink(different, options, page.href)).toThrow(/full park race/);
+  }
+  const explicit = { ...tape, run: { ...tape.run, speed: 12, initialRuts: [] } };
+  expect(challengeLink(explicit, options, page.href)).toBe(page.href);
 
   // A long descent can exceed both a 16-bit hold and ten minutes of riding.
   const trail = RIDES.find(t => t.wild)!;

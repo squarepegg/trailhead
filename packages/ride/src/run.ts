@@ -130,11 +130,20 @@ export class Run {
     return Math.round(this.bike.x * RUN.distScore + this.bike.points + this.moves.points);
   }
 
+  /** A finisher stays ahead; an eliminated rider's last position no longer counts. */
+  rivalAhead(rival: Rival): boolean {
+    return rival.run.lives > 0 && (rival.run.over || rival.x > this.bike.x);
+  }
+
   /** Rush ranks by distance (a rival already over the line stays ahead); other rides by score. */
   get rank(): number {
     if (this.activity?.kind === 'league') return leagueRank(this);
     if (this.party) return 0;
-    if (this.rush) return 1 + this.rivals.filter(r => r.run.over || r.x > this.bike.x).length;
+    if (this.rush) {
+      let place = 1;
+      for (const rival of this.rivals) if (this.rivalAhead(rival)) place++;
+      return place;
+    }
     return 1 + this.rivals.filter((r) => r.run.score > this.score).length;
   }
 

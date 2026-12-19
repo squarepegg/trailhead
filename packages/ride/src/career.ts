@@ -115,7 +115,7 @@ export function careerFinish(run: Run, options: RideOptions): string {
   for (const rival of run.rivals) {
     if (!Object.hasOwn(LOCAL_NAMES, rival.name)) continue;
     const record = data.rivals[rival.name] ??= { wins: 0, losses: 0 };
-    if (rival.run.over || rival.x > run.bike.x) record.losses++;
+    if (run.rivalAhead(rival)) record.losses++;
     else record.wins++;
   }
   for (const c of contracts) if (!data.contracts.includes(c.id) && c.met(run)) {
