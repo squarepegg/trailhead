@@ -172,8 +172,8 @@ the sim's pace against real time, page errors, and the JS heap after a forced GC
 `perf/budget.json`: `local`, or `ci` when `CI` is set (a shell with `CI` set uses the `ci` budget locally; use `env -u CI`). Results go
 to `perf/out/perf.jsonl` and `perf/out/perf.md` (git-ignored).
 
-The Ride perf soak workflow runs it nightly and on demand, and on pull requests that change `packages/ride/perf/**`. It is not part of
-`pnpm test` or the other PR checks.
+The Ride perf soak workflow runs it nightly and on demand, and on pull requests that change `packages/ride/perf/**` or
+`.github/workflows/perf.yml`. It is not part of `pnpm test` or the other PR checks.
 
 **Broken on CI since #33.** The budget was set when the 2D view was the default. Now the page always draws the 3D ink view, which a
 GitHub runner renders in software: the nightly runs on 2026-12-18 and 2026-12-19 fail every trail at about 1.5 fps (p95 frame 667 ms,

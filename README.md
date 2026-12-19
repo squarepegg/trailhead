@@ -36,7 +36,7 @@ Drag to orbit, scroll to zoom. Useful URLs:
 - `?ride` or `?ride=<repo>`, or press `R`, rides along as one repo: helmet cam on the descent, chase cam elsewhere, a drone shot on tricks. `←` `→` switch rider, `V` locks the camera (`?shot=pov|chase`), `Esc` exits, `● rec` records a video.
 - `?perf` shows fps, frame times and draw calls. `?q=low|med|high` forces a quality tier, and single settings can be overridden (`dpr`, `samples`, `shadow`, `trees`, `cover`, `detail`, `octaves`, `bloom`, `tilt`, `grade`, `mist`, `dof`).
 
-Sound is synthesised in the browser and starts on the first click or key. `M` or the panel button mutes it.
+The dashboard's sound is synthesised in the browser and starts on the first click or key. `M` or the panel button mutes it.
 
 ## The ride
 
@@ -46,7 +46,7 @@ Sound is synthesised in the browser and starts on the first click or key. `M` or
 - **Mountain singletrack**: Switchback, Ridgeline, The Descent.
 - **Short laps**: Meadow Run, Crank It Up, B-Line, A-Line Rush, Dirt Merchant, Deadfall, The Gauntlet.
 
-Number keys pick a trail in the group shown. Enter takes the lift, Space drops straight in, Esc returns to the board. **Ride setup** has practice mode, party laps, assists and the riding guide with every control. **Conditions** sets the weather and light. Medals, a personal-best ghost and rider kits are kept in the browser.
+Number keys pick a trail in the group shown. Enter takes the lift, Space drops straight in, Esc returns to the board. **Ride setup** has practice mode, party laps, assists and the riding guide with every control. **Conditions** sets the weather and light. Medals, a personal-best ghost and rider kits are kept in the browser. The game's sound mixes synthesised effects with CC0 field recordings (`packages/ride/public/audio/`). M mutes it.
 
 **Classic park** is the earlier set of nine trails modelled on Whistler lines (`?trail=a-line`, `crank-it-up`, `b-line`, `freight-train`, `duffman`, `dirt-merchant`, `joyride`, `schleyer`, `crabapple`).
 
