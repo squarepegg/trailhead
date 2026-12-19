@@ -47,7 +47,7 @@ export function conditionOf(health: Health | undefined, now: number, cfg: Condit
   return 'open';
 }
 
-/** What one fetch learned. A field left out was not fetched (or the fetch failed); `release: null` means it was asked for and there is none. */
+/** What one fetch learned. A field left out was not fetched (or the fetch failed); `release: null` means it was asked for and there is none, which clears a cached one. */
 export type HealthUpdate = Partial<Omit<Health, 'release'>> & { release?: Health['release'] | null };
 
 /**
@@ -66,7 +66,8 @@ export function mergeHealth(previous: Health | undefined, fetched: HealthUpdate,
   if (openPrs !== undefined) out.openPrs = openPrs;
   const checkedAt = fetched.checkedAt ?? previous?.checkedAt;
   if (checkedAt !== undefined) out.checkedAt = checkedAt;
-  const release = fetched.release === undefined ? previous?.release : newest(fetched.release ?? undefined, previous?.release);
+  // null: the releases list says there is none (the last one was deleted), so forget the old one.
+  const release = fetched.release === undefined ? previous?.release : fetched.release === null ? undefined : newest(fetched.release, previous?.release);
   if (release) out.release = release;
   const releaseCheckedAt = fetched.releaseCheckedAt ?? previous?.releaseCheckedAt;
   if (releaseCheckedAt !== undefined) out.releaseCheckedAt = releaseCheckedAt;
@@ -79,10 +80,8 @@ export function mergeHealth(previous: Health | undefined, fetched: HealthUpdate,
   return out;
 }
 
-function newest(a: Health['release'], b: Health['release']): Health['release'] {
-  if (!a) return b;
-  if (!b) return a;
-  return a.at >= b.at ? a : b;
+function newest(a: NonNullable<Health['release']>, b: Health['release']): Health['release'] {
+  return b && b.at > a.at ? b : a;
 }
 
 /** A condition in a few words, with its detail: "closed · CI: build", "race day · v1.2.0", "under construction · 3 PRs", "overgrown". '' when open. */

@@ -88,11 +88,13 @@ export function releaseFrom(json: unknown): Health['release'] | null | undefined
   return tag && at !== undefined ? { tag, at } : null;
 }
 
-/** Open, non-draft PRs by people from `GET /repos/{o}/{r}/pulls?state=open&per_page=100`. A full page is 100, meaning 100 or more. */
+/**
+ * Open, non-draft PRs by people from `GET /repos/{o}/{r}/pulls?state=open&per_page=100`. Only the first page is read, so a page of 100
+ * that all count is 100, meaning 100 or more; drafts and bots on it are left out first, so a page of 100 Dependabot PRs is 0.
+ */
 export function openPrsFrom(json: unknown): number | undefined {
   if (!Array.isArray(json)) return undefined;
-  if (json.length >= 100) return 100;
-  return json.filter((p) => isObject(p) && p.draft !== true && !isBot(p.user)).length;
+  return Math.min(100, json.filter((p) => isObject(p) && p.draft !== true && !isBot(p.user)).length);
 }
 
 /**
@@ -121,12 +123,13 @@ export function openPrsFromEvents(events: readonly unknown[], fullName: string):
  * else `pending` if one is still running, else `passed`; `none` when no run counts (`mergeHealth` decides whether that is "not started yet").
  * Undefined when the payload is malformed.
  */
-export function ciFromRuns(json: unknown, sha: string, at: number): Health['ci'] | undefined {
+export function ciFromRuns(json: unknown, sha: string, at: number, branch?: string): Health['ci'] | undefined {
   if (!isObject(json) || !Array.isArray(json.workflow_runs)) return undefined;
   const latest = new Map<string, { at: number; attempt: number; name: string; status: string; conclusion: string | null }>();
   for (const r of json.workflow_runs) {
     if (!isObject(r)) continue;
     if (r.event !== undefined && r.event !== 'push') continue;
+    if (branch !== undefined && typeof r.head_branch === 'string' && r.head_branch !== branch) continue;
     const conclusion = str(r.conclusion) ?? null;
     if (conclusion === 'cancelled' || conclusion === 'skipped' || conclusion === 'neutral') continue;
     const workflow = String(r.workflow_id ?? r.path ?? r.name ?? '');
@@ -154,6 +157,40 @@ export interface StorageLike {
 export function memoryStorage(): StorageLike {
   const m = new Map<string, string>();
   return { getItem: (k) => m.get(k) ?? null, setItem: (k, v) => void m.set(k, v) };
+}
+
+/** Where every load in this page keeps its counts and cache when the browser gives it no storage. */
+const pageMemory = memoryStorage();
+
+/**
+ * `storage`, or this page's own memory when there is none or it throws (private browsing, a full quota): either way the call count,
+ * the backoff and the cache outlive one load, so a page without storage can't check every repo on every refresh.
+ */
+export function durable(storage: StorageLike | undefined): StorageLike {
+  let broken = !storage;
+  return {
+    getItem(key) {
+      if (!broken) {
+        try {
+          return storage!.getItem(key);
+        } catch {
+          broken = true;
+        }
+      }
+      return pageMemory.getItem(key);
+    },
+    setItem(key, value) {
+      if (!broken) {
+        try {
+          storage!.setItem(key, value);
+          return;
+        } catch {
+          broken = true;
+        }
+      }
+      pageMemory.setItem(key, value);
+    },
+  };
 }
 
 /** What a health refresh spends from: a `Budget`, or several at once. */
@@ -237,9 +274,13 @@ export class Budget implements Spender {
     };
   }
 
-  /** `fetchFn`, backing off on a 403 or 429 until `x-ratelimit-reset` (or an hour when GitHub doesn't say), without counting. */
+  /**
+   * `fetchFn`, backing off on a 403 or 429 until `x-ratelimit-reset` (or an hour when GitHub doesn't say), without counting. While
+   * backing off nothing is sent: the call answers 429 itself, so callers keep what they had.
+   */
   watch(fetchFn: FetchLike, clock: () => number): FetchLike {
     return async (url, init) => {
+      if (this.blocked(clock())) return { ok: false, status: 429, json: async () => ({ message: 'backing off until GitHub resets' }) };
       const res = await fetchFn(url, init);
       if (res.status === 403 || res.status === 429) {
         const reset = Number(res.headers?.get('x-ratelimit-reset'));
@@ -379,7 +420,8 @@ async function checkRepo(t: HealthTarget, sha: string | null, release: boolean, 
     }
   }
   if (head) {
-    const ci = ciFromRuns(await get(`/actions/runs?head_sha=${encodeURIComponent(head)}&event=push&per_page=100`), head, clock());
+    // The branch too: another branch at the same commit has push runs of its own, and only the default branch's count.
+    const ci = ciFromRuns(await get(`/actions/runs?head_sha=${encodeURIComponent(head)}&branch=${encodeURIComponent(t.defaultBranch)}&event=push&per_page=100`), head, clock(), t.defaultBranch);
     if (ci) update.ci = ci;
   }
   return update;

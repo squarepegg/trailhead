@@ -1,4 +1,4 @@
-import { Budget, HEALTH, readHealthCache, refreshHealth, writeHealthCache, type Spender, type StorageLike } from './health.ts';
+import { Budget, durable, HEALTH, readHealthCache, refreshHealth, writeHealthCache, type Spender, type StorageLike } from './health.ts';
 import { DAY_MS } from './trail.ts';
 import type { Activity, ProjectInput } from './types.ts';
 
@@ -120,7 +120,8 @@ export interface LoadOptions {
 export async function loadGithub(user: string, options: LoadOptions = {}): Promise<ProjectInput[]> {
   const fetchFn = options.fetch ?? fetch;
   const clock = options.clock ?? Date.now;
-  const total = new Budget(options.storage);
+  const storage = durable(options.storage);
+  const total = new Budget(storage);
   let calls = 0;
   const counted = total.wrap((url, init) => {
     calls++;
@@ -130,7 +131,7 @@ export async function loadGithub(user: string, options: LoadOptions = {}): Promi
   // The repo list and events go out every load whatever the budget says. Health may only use what they leave in any hour, or a burst of
   // checks now plus the loads still to come this hour would pass the cap (GitHub allows 60).
   const perHour = Math.ceil(3_600_000 / (options.everyMs ?? 5 * 60_000)) * calls;
-  const health = new Budget(options.storage, Math.max(0, HEALTH.cap - perHour), 'trailhead.github.health-calls.v1');
+  const health = new Budget(storage, Math.max(0, HEALTH.cap - perHour), 'trailhead.github.health-calls.v1');
   const spend: Spender = {
     allows: (n, now) => total.allows(n, now) && health.allows(n, now),
     record: (now) => {
@@ -148,8 +149,8 @@ export async function loadGithub(user: string, options: LoadOptions = {}): Promi
     lastTouched: lastTouched(inputs[i]!),
     url: r.url,
   }));
-  const checked = await refreshHealth(targets, recent, readHealthCache(options.storage), fetchFn, spend, clock);
-  writeHealthCache(options.storage, checked);
+  const checked = await refreshHealth(targets, recent, readHealthCache(storage), fetchFn, spend, clock);
+  writeHealthCache(storage, checked);
   return inputs.map((p) => {
     const h = checked.get(p.url!);
     return h ? { ...p, health: h } : p;

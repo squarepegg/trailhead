@@ -470,9 +470,12 @@ export class Rider {
     return this.view.stage === 'climb' && !decorationOf(this.view.condition).flowOnly;
   }
 
-  /** Off the bike and pushing it down: the repo's trail is closed (its build is red). Walks the flow trail, never the jump line. */
+  /**
+   * Off the bike and pushing it down: the repo's trail is closed (its build is red). Only on the flow trail: a closed repo never chooses
+   * the jump line (`#choose`), and one that closes while already on it rides that descent out rather than walking it or jumping across.
+   */
   get #walking(): boolean {
-    return this.#mode === 'ride' && !this.#route.up && decorationOf(this.view.condition).walk;
+    return this.#mode === 'ride' && !this.#route.up && this.#route.name === 'flow' && decorationOf(this.view.condition).walk;
   }
 
   /** Which way it goes next: the choice is the repo's, steady for a lap. Newest repos send the jump line; some like the lift, some the climb. */
@@ -562,6 +565,9 @@ export class Rider {
         this.#startRest(route.up ? 'summit' : 'pub');
       } else if (!this.#walking) {
         this.#updateAir(prev, route);
+      } else if (this.#air_) {
+        // Closed mid-jump: land, or the walker would hang at the jump's height.
+        this.#air_ = null;
       }
       lift = this.#airHeight(route);
     } else if (this.#mode === 'arrive' || this.#mode === 'depart') {

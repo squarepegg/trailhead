@@ -4,6 +4,7 @@ import { loadGithub, type FetchLike } from './github.ts';
 import {
   Budget,
   ciFromRuns,
+  durable,
   HEALTH,
   headFromBranch,
   headFromEvents,
@@ -58,6 +59,16 @@ describe('ciFromRuns', () => {
     expect(ci([run(1, 'build', 'success'), failed])?.state).toBe('passed');
     expect(ci([run(1, 'build', 'failure', { run_attempt: 1 }), run(1, 'build', 'success', { run_attempt: 2 })])?.state).toBe('passed');
     expect(ci([run(1, 'build', 'success', { run_attempt: 2 }), run(1, 'build', 'failure', { run_attempt: 1 })])?.state).toBe('passed');
+  });
+
+  it('only counts runs on the default branch, when another branch points at the same commit', () => {
+    const other = run(1, 'build', 'failure', { head_branch: 'release' });
+    expect(ciFromRuns({ workflow_runs: [other, run(1, 'build', 'success', { head_branch: 'main', created_at: iso(NOW - 30 * MIN) })] }, 'abc', NOW, 'main')?.state).toBe('passed');
+  });
+
+  it('keeps a failure when its rerun was cancelled: a cancelled run tells nothing new', () => {
+    const failed = run(1, 'build', 'failure', { created_at: iso(NOW - 20 * MIN) });
+    expect(ci([failed, run(1, 'build', 'cancelled'), run(2, 'lint', 'success')])?.state).toBe('failed');
   });
 
   it('only counts push runs', () => {
@@ -121,8 +132,10 @@ describe('open PRs', () => {
     expect(openPrsFrom({ message: 'Not Found' })).toBeUndefined();
   });
 
-  it('record a full page as 100, meaning 100 or more', () => {
+  it('record a full page as 100, meaning 100 or more, after leaving out drafts and bots', () => {
     expect(openPrsFrom(Array.from({ length: 100 }, () => pr()))).toBe(100);
+    expect(openPrsFrom(Array.from({ length: 100 }, () => pr({ user: { login: 'dependabot[bot]', type: 'Bot' } })))).toBe(0);
+    expect(openPrsFrom(Array.from({ length: 100 }, (_, i) => pr({ draft: i < 40 })))).toBe(60);
   });
 
   it('come from the events feed for a quiet repo: opened and not closed since, bots ignored', () => {
@@ -163,6 +176,24 @@ describe('Budget', () => {
     const limited = new Budget();
     await limited.wrap(async () => ({ ok: false, status: 429, json: async () => ({}) }), () => NOW)('https://api.github.com/x');
     expect(limited.blocked(NOW + 30 * MIN)).toBe(true);
+  });
+
+  it('sends nothing while backing off', async () => {
+    const b = new Budget();
+    b.block(NOW + 10 * MIN, NOW);
+    let sent = 0;
+    const res = await b.wrap(async () => {
+      sent++;
+      return { ok: true, status: 200, json: async () => [] };
+    }, () => NOW + MIN)('https://api.github.com/x');
+    expect(sent).toBe(0);
+    expect(res.status).toBe(429);
+  });
+
+  it('keeps its count across loads in a page whose storage is missing or throws', () => {
+    const throwing = { getItem: () => { throw new Error('denied'); }, setItem: () => { throw new Error('denied'); } };
+    new Budget(durable(throwing)).record(NOW);
+    expect(new Budget(durable(undefined)).used(NOW)).toBe(1);
   });
 
   it('survives a corrupt entry', () => {
@@ -234,7 +265,7 @@ describe('loadGithub', () => {
     const gh = fakeGithub(1, { events: [push('me/r0', 'refs/heads/main', 'evt-sha', NOW)] });
     await loadGithub('me', { fetch: gh.fetch, storage: memoryStorage(), clock: gh.now });
     expect(gh.calls.some((c) => c.url.includes('/repos/me/r0/branches/'))).toBe(false);
-    expect(gh.calls.some((c) => c.url.includes('/repos/me/r0/actions/runs?head_sha=evt-sha&event=push'))).toBe(true);
+    expect(gh.calls.some((c) => c.url.includes('/repos/me/r0/actions/runs?head_sha=evt-sha&branch=main&event=push'))).toBe(true);
     expect(gh.calls.some((c) => c.url.includes('/repos/me/r1/branches/main'))).toBe(true);
   });
 

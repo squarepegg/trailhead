@@ -88,12 +88,13 @@ describe('mergeHealth', () => {
     expect(conditionOf(next, NOW)).toBe('open');
   });
 
-  it('keeps the newest release, and forgets it when the releases list says there is none', () => {
+  it('keeps the newest release, and forgets it when the releases list says there is none (deleted)', () => {
     const v1 = { tag: 'v1', at: ago(3) };
     const v2 = { tag: 'v2', at: ago(1) };
     expect(mergeHealth({ pushedAt: ago(1), release: v2 }, { release: v1 }, NOW).release).toEqual(v2);
     expect(mergeHealth({ pushedAt: ago(1), release: v1 }, { release: v2 }, NOW).release).toEqual(v2);
-    expect(mergeHealth({ pushedAt: ago(1), release: v1 }, { release: null }, NOW).release).toEqual(v1);
+    expect(mergeHealth({ pushedAt: ago(1), release: v1 }, { release: null }, NOW).release).toBeUndefined();
+    expect(conditionOf(mergeHealth({ pushedAt: ago(1), release: v2 }, { release: null }, NOW), NOW)).toBe('open');
     expect(mergeHealth({ pushedAt: ago(1) }, { release: null }, NOW).release).toBeUndefined();
   });
 });
