@@ -3,8 +3,8 @@ import { cos, sin } from './fmath.ts';
 
 /**
  * The route seen from above. The sim is a side profile: x is distance down the trail and y is height. A `Plan` says where that
- * profile runs on the mountain (world X, Z) and which way it faces, so a 3D renderer can wind the same ride down a hillside without
- * the physics knowing. Pure: no DOM, no clock. World axes: Y up; heading `h` faces (cos h, sin h) in (X, Z); right of travel is
+ * profile runs on the mountain (world X, Z) and which way it faces. The renderer and steering model share this curvature.
+ * Pure: no DOM, no clock. World axes: Y up; heading `h` faces (cos h, sin h) in (X, Z); right of travel is
  * (-sin h, cos h).
  */
 export interface Pose {
@@ -46,6 +46,10 @@ export interface Turn {
   to: number;
 }
 
+export function isHairpin(turn: Turn): boolean {
+  return Math.abs(turn.to - turn.from) >= 2 * Math.PI / 3 - 1e-6;
+}
+
 export class Plan {
   readonly #xs: Float64Array;
   readonly #zs: Float64Array;
@@ -54,20 +58,32 @@ export class Plan {
   readonly turns: readonly Turn[];
 
   /** `length` is the profile's length in x; `seed` makes the same features wind differently. */
-  constructor(length: number, features: readonly Feature[], seed: number) {
+  constructor(length: number, features: readonly (Feature & { corner?: { sweep: number; apex: number } })[], seed: number,
+    weaves?: readonly { x0: number; x1: number; swing: number }[], bankSwing?: number, survey?: readonly Turn[]) {
     this.length = length;
-    const turns: Turn[] = [];
+    const turns: Turn[] = survey ? [...survey] : [];
     let sign = rnd(seed, 0) < 0.5 ? -1 : 1;
     let lastEnd = -Infinity;
     let heading = 0;
-    [...features]
+    if (!survey) [...features]
       .filter((f) => TURNABLE[f.kind])
       .sort((a, b) => a.x0 - b.x0)
       .forEach((f, i) => {
         // A berm's turn ends at its lip; the other kinds use their whole length.
         const x1 = f.kind === 'berm' ? (f.lip ?? f.x1) : f.x1;
-        if (x1 - f.x0 < PLAN.minTurn || f.x0 - lastEnd < PLAN.minGap) return;
-        const swing = (f.kind === 'berm' ? PLAN.bermSwing : PLAN.bendSwing) * (1 + PLAN.jitter * (2 * rnd(seed, i + 1) - 1));
+        // Authored downhill banks have their own spacing: never skip one of
+        // the connected corners just because there's no jump set between.
+        if (x1 - f.x0 < PLAN.minTurn || bankSwing === undefined && f.x0 - lastEnd < PLAN.minGap) return;
+        // A sculpted bank and its return share a movable apex. Coming back to
+        // the entry bearing keeps repeated same-hand banks from looping back.
+        if (f.corner) {
+          const mid = f.x0 + (x1 - f.x0) * f.corner.apex;
+          const to = heading + f.corner.sweep;
+          turns.push({ x0: f.x0, x1: mid, from: heading, to }, { x0: mid, x1, from: to, to: heading });
+          lastEnd = x1;
+          return;
+        }
+        const swing = (bankSwing ?? (f.kind === 'berm' ? PLAN.bermSwing : PLAN.bendSwing)) * (1 + PLAN.jitter * (2 * rnd(seed, i + 1) - 1));
         // The first turn starts from its far side, so the route oscillates around the fall line.
         const to = sign * swing;
         turns.push({ x0: f.x0, x1, from: turns.length ? heading : -to, to });
@@ -75,6 +91,15 @@ export class Plan {
         sign = -sign;
         lastEnd = x1;
       });
+    // Authored pairs between main bends return to the same bearing. Keep
+    // them out of the seeded sequence so they don't move later corners.
+    if (weaves) for (const { x0, x1, swing } of weaves) {
+      const i = turns.findIndex(t => t.x0 > x0);
+      const at = i < 0 ? turns.length : i;
+      const from = turns[at - 1]?.to ?? turns[0]?.from ?? 0;
+      const mid = (x0 + x1) / 2;
+      turns.splice(at, 0, { x0, x1: mid, from, to: from + swing }, { x0: mid, x1, from: from + swing, to: from });
+    }
     this.turns = turns;
     const n = Math.ceil(length / PLAN.step) + 1;
     this.#xs = new Float64Array(n);
@@ -132,8 +157,15 @@ export class Plan {
     };
   }
 
-  /** Heading change per metre at x: positive turns right. Banking reads it. */
+  /** Same interpolation as at(), without allocating poses for each tyre update. */
+  #bearing(x: number): number {
+    const f = Math.max(0, Math.min(this.#hs.length - 1, x / PLAN.step));
+    const i = Math.min(this.#hs.length - 2, Math.floor(f));
+    return this.#hs[i]! + (this.#hs[i + 1]! - this.#hs[i]!) * (f - i);
+  }
+
+  /** Heading change per metre at x: positive turns right. */
   turn(x: number, d = 1): number {
-    return (this.at(x + d).h - this.at(x - d).h) / (2 * d);
+    return (this.#bearing(x + d) - this.#bearing(x - d)) / (2 * d);
   }
 }

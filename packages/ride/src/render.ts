@@ -1,8 +1,13 @@
 import { RATING_NAME, sectionAt, signText, stretchAt, type Stretch } from './course.ts';
-import type { Fx } from './fx.ts';
+import { lineStrength, type Fx } from './fx.ts';
 import type { TrickId } from './tricks.ts';
-import type { Run } from './run.ts';
+import { CRASH_TEXT, type Run } from './run.ts';
 import type { Trail } from './park.ts';
+import { drawEffects } from './effects.ts';
+import { localName } from './locals.ts';
+import { isContest } from './activity.ts';
+import { raceClock } from './mountain.ts';
+import { isHairpin } from './plan.ts';
 
 export interface View {
   ctx: CanvasRenderingContext2D;
@@ -18,6 +23,15 @@ export interface View {
   shakeY: number;
   time: number;
   fx: Fx;
+  helmet?: boolean;
+  ghost?: Run | null;
+  replay?: boolean;
+  film?: 'auto' | 'trackside' | 'chase';
+  slow?: boolean;
+  cleanFilm?: boolean;
+  objective?: string;
+  spectator?: boolean;
+  assisted?: boolean;
   /** In the bike park: the trails the number keys pick on the start and end cards, and the one being ridden. */
   park?: { trails: readonly Trail[]; current: string } | null;
 }
@@ -49,8 +63,374 @@ export function ratingMark(ctx: CanvasRenderingContext2D, rating: Stretch['ratin
 /** HUD only, on a cleared canvas, for a renderer that draws the world itself (the 3D view). */
 export function drawOverlay(v: View): void {
   v.ctx.clearRect(0, 0, v.W, v.H);
+  if (v.spectator) {
+    const { ctx, W, H } = v;
+    ctx.fillStyle = '#101c27db';
+    ctx.fillRect(0, H - 45, W, 45);
+    ctx.textAlign = 'center';
+    ctx.font = 'bold 14px system-ui';
+    ctx.fillStyle = '#fffbed';
+    ctx.fillText(v.objective ?? 'Trackside · Esc back to room', W / 2, H - 17, W - 24);
+    return;
+  }
+  if (v.run.rush && !v.film) drawEffects(v);
+  if (v.run.rush) {
+    drawRush(v);
+    return;
+  }
+  const trail = v.run.course.stretches[0]?.trail;
+  if (trail && !trail.real) {
+    drawHighRoad(v);
+    return;
+  }
   drawAirHint(v);
   drawHud(v);
+}
+
+const quiet = typeof matchMedia !== 'undefined' && matchMedia('(prefers-reduced-motion: reduce)');
+
+/** Brush flicks travel out from the vanishing point, leaving the central
+ * half of the image clear. Compression briefly broadens them into a burst. */
+function kineticInk({ ctx, W, H, run, fx, helmet }: View, speed: number): void {
+  if (quiet && quiet.matches) return;
+  const rush = run.rush!;
+  const pace = lineStrength(speed);
+  const hit = Math.min(1, Math.max(0, (fx.squash - .045) * 4));
+  if (!pace && !hit) return;
+  const focus = W * (.5 - .08 * rush.carve);
+  const horizon = H * (helmet ? .49 : .42);
+  const frame = Math.floor(run.bike.time * 12);
+  const power = Math.max(pace, hit);
+  ctx.save();
+  ctx.globalAlpha = .22 * pace + .64 * hit;
+  for (let layer = 0; layer < 2; layer++) {
+    ctx.fillStyle = layer === 0 ? '#151c30' : hit > .35 ? '#ffcd63' : '#fff6d9';
+    ctx.beginPath();
+    for (let i = layer; i < 42; i += 2) {
+      const right = (i & 2) !== 0;
+      const y = H * ((.618034 * i + frame * .011) % 1);
+      const t = (i * .371 + frame * .17) % 1;
+      const length = (.07 + .26 * t) * power + .12 * hit;
+      const start = 1.08 - (1 - t) * .2;
+      const dx = right ? W - focus : -focus;
+      const dy = y - horizon;
+      const width = (.6 + 2.4 * t + 7 * hit) * Math.min(1.4, H / 660);
+      ctx.moveTo(focus + dx * start, horizon + dy * start - width);
+      ctx.lineTo(focus + dx * (start - length), horizon + dy * (start - length));
+      ctx.lineTo(focus + dx * start, horizon + dy * start + width);
+      ctx.closePath();
+    }
+    ctx.fill();
+  }
+  ctx.restore();
+}
+
+/** Cut the outside corners square with the screen, slash the inside edge. */
+function racePanel(ctx: CanvasRenderingContext2D, left: number, right: number, slant: number) {
+  ctx.beginPath();
+  ctx.moveTo(left, 12);
+  ctx.lineTo(right, 12);
+  ctx.lineTo(right - Math.max(0, slant), 81);
+  ctx.lineTo(left - Math.min(0, slant), 81);
+  ctx.closePath();
+  ctx.fill();
+  ctx.save();
+  ctx.clip();
+  ctx.fillStyle = '#ffab43';
+  ctx.fillRect(left, 12, right - left, 3);
+  ctx.fillStyle = '#fff4dd24';
+  for (let x = slant > 0 ? right - 34 : left; x < (slant > 0 ? right : left + 34); x += 6) {
+    ctx.fillRect(x, 76, 3, 5);
+  }
+  ctx.restore();
+}
+
+/** Read the survey at the current position, including after rewinding or starting a section. */
+function drawHairpin({ ctx, W, run }: View, banner: boolean): void {
+  const { turns } = run.course.plan;
+  const x = run.bike.x;
+  let lo = 0, hi = turns.length;
+  while (lo < hi) {
+    const mid = (lo + hi) >>> 1;
+    if (turns[mid]!.x1 <= x) lo = mid + 1;
+    else hi = mid;
+  }
+  for (let i = lo; i < turns.length; i++) {
+    const turn = turns[i]!;
+    const distance = turn.x0 - x;
+    if (distance > 45 || turn.x0 >= run.finishX) return;
+    if (!isHairpin(turn)) continue;
+    // Never call for braking into the next switchback while still carving this one.
+    if (distance <= 0) return;
+    const right = turn.to > turn.from;
+    const width = Math.min(312, W - 24);
+    const left = (W - width) / 2;
+    const top = left >= 188 ? 26 : banner ? 121 : 89;
+    ctx.save();
+    ctx.fillStyle = '#151c30';
+    ctx.fillRect(left, top, width, 40);
+    ctx.fillStyle = '#ffab43';
+    ctx.fillRect(left, top, 40, 40);
+    ctx.fillRect(left + width - 80, top, 80, 40);
+    ctx.textAlign = 'center';
+    ctx.fillStyle = '#fffdf4';
+    ctx.font = 'italic 900 16px system-ui';
+    ctx.fillText(`${right ? 'RIGHT' : 'LEFT'} HAIRPIN · ${Math.ceil(distance)} m`, W / 2 - 20, top + 26, width - 132);
+    ctx.fillStyle = '#151c30';
+    ctx.font = '900 14px system-ui';
+    ctx.fillText('S BRAKE', left + width - 40, top + 25);
+    // Mirror the same hairpin sign for either hand.
+    ctx.translate(left + 20, top + 20);
+    ctx.scale(right ? 1 : -1, 1);
+    ctx.beginPath();
+    ctx.moveTo(-10, 12);
+    ctx.lineTo(-10, -2);
+    ctx.arc(0, -2, 10, Math.PI, 2 * Math.PI);
+    ctx.lineTo(10, 4);
+    ctx.lineTo(15, 4);
+    ctx.lineTo(8, 13);
+    ctx.lineTo(1, 4);
+    ctx.lineTo(6, 4);
+    ctx.arc(0, -2, 6, 0, Math.PI, true);
+    ctx.lineTo(-6, 12);
+    ctx.fill();
+    ctx.restore();
+    return;
+  }
+}
+
+function drawRush(v: View): void {
+  const { ctx, W, H, run, phase } = v;
+  const rush = run.rush!;
+  const b = run.bike;
+  const field = run.rivals.length + 1;
+  const ink = '#151c30';
+  const orange = '#ffab43';
+  const speed = rush.wipeout || run.dead ? 0 : b.speed;
+  if (v.film && phase === 'run') {
+    if (v.cleanFilm) return;
+    ctx.textAlign = 'center';
+    ctx.fillStyle = '#101c27db';
+    ctx.fillRect(0, 0, W, 36);
+    ctx.fillRect(0, H - 36, W, 36);
+    ctx.fillStyle = '#fffdf4';
+    ctx.font = 'italic 900 14px system-ui';
+    ctx.fillText(`FILM   /   ${v.film.toUpperCase()}   /   ${v.slow ? '0.35×' : '1×'}   /   ${raceClock(b.time)}`, W / 2, 23, W - 20);
+    ctx.font = 'bold 12px system-ui';
+    ctx.fillText('F Camera    S Slow motion    H Hide    R Restart    Esc Exit', W / 2, H - 14, W - 20);
+    return;
+  }
+  if (phase === 'run') kineticInk(v, speed);
+  const cut = Math.max(0, Math.min(14, (W - 329) / 2));
+  ctx.textAlign = 'left';
+  ctx.fillStyle = ink;
+  racePanel(ctx, 12, 166 + cut, cut);
+  ctx.fillStyle = '#fffdf4';
+  ctx.font = 'italic 900 23px system-ui';
+  ctx.fillText(String(Math.round(speed * 3.6)), 22, 40, 43);
+  ctx.font = 'bold 12px system-ui';
+  ctx.fillText('km/h', 67, 39);
+  ctx.fillStyle = orange;
+  ctx.font = 'bold 13px system-ui';
+  const kind = run.activity?.kind;
+  const demo = v.replay && kind === 'school';
+  ctx.fillText(demo ? 'COACH' : v.replay ? 'REPLAY' : kind === 'room' ? 'LIVE' : run.party ? 'CREW' : field === 1 ? 'SOLO' : `${run.rank} / ${field}`, 114, 39, 44);
+  if (b.ext < 0 && !rush.wipeout) {
+    ctx.fillStyle = '#4af7ff';
+    ctx.fillRect(22, 74, 132 * -b.ext / b.tuning.pumpDepth, 4);
+    ctx.fillStyle = orange;
+  }
+  ctx.fillText(run.flow.links >= 5 ? `×${run.flow.links} ${run.flow.last}` : 'FLOW', 22, 66, 51);
+  for (let i = 0; i < 5; i++) {
+    ctx.fillStyle = i < run.flow.links ? (run.flow.level === 1 ? '#4af7ff' : orange) : '#456068';
+    ctx.fillRect(76 + i * 16, 56, 13, 10);
+  }
+  ctx.fillStyle = ink;
+  racePanel(ctx, W - 155 - cut, W - 12, -cut);
+  ctx.textAlign = 'right';
+  ctx.fillStyle = '#fffdf4';
+  ctx.font = 'bold 17px system-ui';
+  const style = kind && isContest(kind);
+  const free = kind === 'freeride' || kind === 'custom';
+  const heat = run.activity?.league;
+  const transfer = heat?.format === 'enduro' && heat.round % 2 === 1;
+  ctx.fillText(transfer ? 'TRANSFER' : free ? kind === 'custom' ? 'TEST RIDE' : 'FREERIDE' :
+    style ? `${run.freestyle.total} style` : raceClock(b.time), W - 22, 36, 124);
+  ctx.font = 'bold 12px system-ui';
+  ctx.fillText(free ? 'Enter · stop / ride' : style ? 'Mix tricks · ride out' : run.practice ? 'Practice · ∞ retries' : run.party ? 'Party lap · ∞ retries' :
+    `${run.score} ${run.score === 1 ? 'pt' : 'pts'} · ${run.lives} ${run.lives === 1 ? 'life' : 'lives'}`, W - 22, 54, 124);
+  ctx.fillStyle = orange;
+  const distance = `${Math.max(0, Math.round(run.finishX - b.x))} m`;
+  ctx.fillText(demo ? 'ESC · YOUR TURN' : v.replay ? 'ESC · EXIT REPLAY' : free ? 'K PIN · R RETRY' : run.practice ? 'BACKSPACE · −3 s' :
+    `${v.assisted ? 'ASSIST · ' : ''}${rush.skips ? `${rush.skips} HIGH · ` : ''}${distance}`, W - 22, 71, 124);
+
+  const section = run.section === undefined ? undefined : run.course.stretches[0]!.sections[run.section];
+  const banner = section ? `${b.x < section.x0 ? 'Run-in' : 'Practice'} · ${section.label} · ${distance}` : v.objective;
+  if (banner) {
+    ctx.textAlign = 'center';
+    const width = Math.min(W - 30, ctx.measureText(banner).width + 24);
+    ctx.fillStyle = ink;
+    ctx.fillRect((W - width) / 2, 89, width, 24);
+    ctx.fillStyle = '#fffdf4';
+    ctx.fillText(banner, W / 2, 105, width - 12);
+  }
+  if (phase === 'run' && run.course.trail?.track?.natural && !rush.wipeout && !run.dead) drawHairpin(v, !!banner);
+  const scale = (W - 48) / run.course.ground.length;
+  ctx.fillStyle = ink;
+  ctx.fillRect(24, H - 40, W - 48, 6);
+  ctx.fillStyle = orange;
+  for (const f of run.course.features) if (f.kind === 'whoops') ctx.fillRect(24 + f.x0 * scale, H - 40, (f.x1 - f.x0) * scale, 6);
+  if (section) {
+    ctx.fillStyle = '#4af7ff';
+    ctx.fillRect(24 + section.x0 * scale, H - 40, (run.finishX - section.x0) * scale, 6);
+  }
+  let nearest: Run['rivals'][number] | undefined;
+  for (const r of run.rivals) {
+    ctx.fillStyle = `hsl(${r.hue} 80% 65%)`;
+    ctx.fillRect(22 + r.x * scale, H - 45, 4, 16);
+    if (!r.run.over && r.x > b.x && (!nearest || r.x < nearest.x)) nearest = r;
+  }
+  if (nearest && phase === 'run') {
+    ctx.font = 'bold 12px system-ui';
+    ctx.fillStyle = ink;
+    ctx.fillRect(22, H - 26, 140, 22);
+    ctx.fillStyle = `hsl(${nearest.hue} 95% 80%)`;
+    ctx.textAlign = 'left';
+    ctx.fillText(`${localName(nearest.name)}  +${(nearest.x - b.x).toFixed(1)} m`, 30, H - 11, 124);
+  }
+  if (v.ghost) {
+    ctx.fillStyle = '#4af7ff';
+    ctx.fillRect(21 + v.ghost.bike.x * scale, H - 49, 6, 15);
+  }
+  ctx.fillStyle = '#fff';
+  ctx.fillRect(20 + b.x * scale, H - 48, 8, 22);
+  const x = W / 2;
+  ctx.textAlign = 'center';
+  if (phase === 'run') {
+    const toast = v.toasts.at(-1);
+    const action = b.landingPending ? null : rush.takeoff;
+    const sliding = b.grounded && rush.slip > 0.2;
+    const brakeTurn = rush.brakeTurn;
+    let text = run.freestyle.hud || rush.handling.label || action || (toast && toast.age < 1.1 ? toast.text : null);
+    if (b.manualing || rush.handling.balance) {
+      const balance = rush.handling.balance;
+      ctx.fillStyle = ink;
+      ctx.fillRect(x - 58, H - 106, 116, 8);
+      ctx.fillStyle = Math.abs(balance) > .8 ? '#ff754c' : '#4af7ff';
+      ctx.fillRect(x + 54 * balance - 3, H - 109, 6, 14);
+    }
+    if (!text && Math.abs(rush.drive) > 0.35) text = rush.drive < 0 ? 'BUCKED' : 'PUMP';
+    if (!text && b.manualing && rush.weight < -0.5) text = 'MANUAL';
+    if (!text && rush.activeLine) text = rush.activeLine.toUpperCase();
+    if (rush.wipeout) {
+      const cause = CRASH_TEXT[run.lastCrash!];
+      text = run.lives ? `${cause}  /  REJOIN IN ${rush.wipeout.toFixed(1)} s` : cause;
+    } else if (brakeTurn) {
+      text = brakeTurn;
+    } else if (sliding) {
+      text = Math.abs(rush.drift) > 0.12 ? (rush.drift > 0 ? 'REAR SLIDING RIGHT' : 'REAR SLIDING LEFT') : 'LOSING GRIP';
+    }
+    if (text) {
+      ctx.font = 'italic 900 16px system-ui';
+      const width = Math.min(W - 32, ctx.measureText(text).width + 24);
+      const warning = sliding || rush.wipeout > 0 || text === 'BUCKED';
+      const success = action ? action !== 'ROLL' : toast?.color === '#2a7a3b';
+      const left = x - width / 2, right = x + width / 2;
+      ctx.fillStyle = ink;
+      ctx.fillRect(left - 3, H - 82, width + 6, 29);
+      ctx.fillStyle = brakeTurn ? '#4af7ff' : warning ? '#b73126' : success ? orange : ink;
+      ctx.beginPath();
+      ctx.moveTo(left + 1, H - 86);
+      ctx.lineTo(right + 9, H - 86);
+      ctx.lineTo(right - 1, H - 56);
+      ctx.lineTo(left - 9, H - 56);
+      ctx.closePath();
+      ctx.fill();
+      ctx.fillStyle = brakeTurn || (!warning && success) ? ink : '#fff';
+      ctx.fillText(text, x, H - 64, width - 16);
+      if (sliding && !rush.wipeout) {
+        ctx.fillStyle = orange;
+        ctx.fillRect(x - width / 2, H - 59, width * rush.slip, 3);
+      }
+    }
+    return;
+  }
+  const ready = phase === 'ready';
+  const width = Math.min(474, W - 28);
+  const y = Math.max(88, H * 0.24 - 50);
+  ctx.fillStyle = ink;
+  ctx.fillRect(x - width / 2, y, width, 178);
+  ctx.fillStyle = orange;
+  ctx.fillRect(x - width / 2, y, width, 4);
+  ctx.font = 'italic 900 26px system-ui';
+  ctx.fillText(v.replay ? 'REPLAY ENDED' : ready ? run.course.trail!.name.toUpperCase() : run.dead ? 'WIPED OUT' : run.rank === 1 ? 'YOU WON' : `FINISHED ${run.rank} / ${field}`, x, y + 38, width - 24);
+  ctx.fillStyle = '#fffdf4';
+  ctx.font = 'bold 15px system-ui';
+  ctx.fillText(ready ? 'A/D choose your line   ·   S or ↓ brake early' : `${raceClock(b.time)} · ${rush.skips} high lines · ${run.score} pts`, x, y + 65, width - 24);
+  ctx.font = '14px system-ui';
+  ctx.fillText(ready ? 'Hold Space to crouch. Release on gold to pump for speed.' : `${b.clean} clean · ${b.sketchy} sketchy · ${run.crashes} crashes`, x, y + 87, width - 24);
+  ctx.fillText(ready ? 'Release up the ramp to jump. Hold over the crest to scrub.' : run.dead ? CRASH_TEXT[run.lastCrash!] : `${b.flips} flips · ${run.lives} ${run.lives === 1 ? 'life' : 'lives'} left`, x, y + 107, width - 24);
+  ctx.fillText(`← manual / nose up   ·   → nose down   ·   F ${v.helmet ? 'chase' : 'helmet'} cam`, x, y + 127, width - 24);
+  ctx.fillStyle = orange;
+  ctx.font = 'bold 14px system-ui';
+  ctx.fillText(v.replay ? 'R replay again   /   Esc back to riding' : 'Space to ride   /   Esc bike park', x, y + 158, width - 24);
+}
+
+function drawHighRoad(v: View): void {
+  const { ctx, W, H, run, phase } = v;
+  const b = run.bike;
+  const count = run.moves.count.highline;
+  const x = W / 2;
+  const w = Math.min(510, W - 16);
+  const riding = phase === 'run';
+  const y = riding ? 16 : 32;
+  ctx.fillStyle = '#fffdf4ef';
+  ctx.fillRect(x - w / 2, y, w, 98);
+  ctx.textAlign = 'center';
+  ctx.fillStyle = '#203934';
+  ctx.font = 'bold 15px system-ui';
+  ctx.fillText(`HIGH ROAD    /    ${count} of 3 clean    /    ${b.time.toFixed(2)} s`, x, y + 23, w - 16);
+  let title = 'Hop onto all three decks';
+  let hint = 'Space to start · Hold to load, release to hop · R retries';
+  if (riding) {
+    const fork = run.course.features.find(f => f.kind === 'fork' && f.x1 > b.x);
+    const z = fork?.zone;
+    title = 'Ride to the finish';
+    hint = 'R to retry';
+    if (z) {
+      const d = z.x0 - b.x;
+      const lead = d / Math.max(1, b.speed);
+      if (d > 0) {
+        title = lead > 1.2 ? 'Deck ahead' : lead > 0.24 ? 'Hold Space' : 'Release now!';
+        hint = `${Math.ceil(d)} m to deck · release just before the edge`;
+        ctx.fillStyle = '#ddd9c9';
+        ctx.fillRect(x - w / 2, y + 94, w, 4);
+        ctx.fillStyle = lead <= 0.24 ? '#c34b1d' : '#197651';
+        ctx.fillRect(x - w / 2, y + 94, w * Math.max(0, 1 - lead / 1.2), 4);
+      } else {
+        title = b.surface === 'wood' ? 'High line!' : b.x >= z.x1 ? 'Land clean' : 'Ride it out';
+        hint = 'Stay on the deck and stick the drop';
+        if (b.x > z.x0 + 8 && b.x < z.x1 && b.grounded && b.surface !== 'wood') {
+          title = 'Low line';
+          hint = 'Try releasing closer to the edge · R to retry';
+        }
+      }
+    }
+    const toast = v.toasts.at(-1);
+    if (toast && toast.age < 1 && (toast.text.startsWith('HIGH LINE') || toast.text.includes('left'))) title = toast.text;
+  } else {
+    if (phase === 'over') {
+      title = run.dead ? 'Wipeout' : count === 3 ? 'All three clean!' : `${3 - count} missed · try again`;
+      hint = 'R to retry · 1–9 to switch trails';
+    }
+    if (v.park) drawTrailChooser(v, v.park, Math.max(146, H * 0.32));
+  }
+  ctx.textAlign = 'center';
+  ctx.fillStyle = '#203934';
+  ctx.font = 'bold 23px system-ui';
+  ctx.fillText(title, x, y + 55, w - 16);
+  ctx.font = '14px system-ui';
+  ctx.fillText(hint, x, y + 81, w - 16);
 }
 
 export const LABEL: Partial<Record<string, [string, string]>> = {
@@ -106,20 +486,27 @@ function drawHud(v: View): void {
   ctx.font = '12px system-ui, sans-serif';
   ctx.fillText(`${b.speed.toFixed(0)} m/s · x${b.multiplier.toFixed(1)} · best ${v.best}`, 16, 50);
   ctx.fillText(`${'♥'.repeat(run.lives)}${'♡'.repeat(Math.max(0, 3 - run.lives))} · flow ${Math.round(b.flow * 100)}% · rank ${run.rank}/${run.rivals.length + 1}`, 16, 66);
+  ctx.strokeStyle = '#fffdf4dd';
+  ctx.lineWidth = 3;
+  ctx.strokeText(v.status, 16, H - 14);
   ctx.fillText(v.status, 16, H - 14);
+  ctx.lineWidth = 1;
 
   // Dashboard: every repo as a rider, sorted by score. Each is a bot on its own bike; hotter repos ride better.
   const rows = [...run.rivals.map((r) => ({ name: r.name, score: r.run.score, hue: r.hue, heat: r.heat, me: false })), { name: 'you', score: run.score, hue: 0, heat: 0, me: true }].sort((p, q) => q.score - p.score);
   const me = rows.findIndex((r) => r.me);
   const from = Math.max(0, Math.min(rows.length - 9, me - 4));
   ctx.textAlign = 'right';
+  const boardWidth = Math.min(220, Math.max(100, W - 264));
+  ctx.fillStyle = '#fffdf4d9';
+  ctx.fillRect(W - boardWidth - 8, 8, boardWidth, 17 * Math.min(9, rows.length) + 13);
   rows.slice(from, from + 9).forEach((r, i) => {
     const y = 30 + i * 17;
     ctx.fillStyle = r.me ? '#c33' : `hsl(${r.hue} 50% 25%)`;
     ctx.font = r.me ? '600 12px system-ui, sans-serif' : '12px system-ui, sans-serif';
     // Ties share a rank, the same rule as `Run.rank` (strictly higher scores ahead).
     const place = 1 + rows.filter((o) => o.score > r.score).length;
-    ctx.fillText(`${place}. ${r.name} · ${r.score}${r.me ? '' : ` · heat ${r.heat.toFixed(1)}`}`, W - 16, y);
+    ctx.fillText(`${place}. ${r.name} · ${r.score}${r.me ? '' : ` · heat ${r.heat.toFixed(1)}`}`, W - 16, y, boardWidth - 16);
   });
 
   // Minimap: the whole course, rivals as dots, you in red.
@@ -171,21 +558,25 @@ function drawHud(v: View): void {
   }
 
   const s = stretchAt(run.course, b.x);
-  if (s?.trail) {
-    // A park trail: its name and rating, the section you are in, and the real trail beside the game's.
+  if (s?.trail && W >= 720) {
     const sec = sectionAt(s, b.x);
+    const width = Math.min(W - 500, 680);
+    ctx.fillStyle = '#fffdf4d9';
+    ctx.fillRect((W - width) / 2, 8, width, 46);
     ctx.textAlign = 'center';
     ctx.font = '600 15px system-ui, sans-serif';
     const title = `${s.view.name} · ${RATING_NAME[s.rating]}`;
-    const tw = ctx.measureText(title).width;
-    ratingMark(ctx, s.rating, W / 2 - tw / 2 - 22, 23, 6);
+    const tw = Math.min(width - 48, ctx.measureText(title).width);
+    ratingMark(ctx, s.rating, W / 2 - tw / 2 - 18, 23, 6);
     ctx.fillStyle = '#222';
-    ctx.fillText(title, W / 2, 28);
+    ctx.fillText(title, W / 2 + 6, 28, tw);
     ctx.font = '12px system-ui, sans-serif';
     const r = s.trail.real;
+    const section = `${sec?.label ?? ''} ${Math.round((sec?.grade ?? s.grade) * 100)}%`;
     const game = `${Math.round(s.x1 - s.x0)} m, ${Math.round(s.grade * (s.x1 - s.x0))} m down, ${Math.round(s.grade * 100)}% avg`;
-    ctx.fillText(`${sec?.label ?? ''} ${Math.round((sec?.grade ?? s.grade) * 100)}% · this trail ${game} · on the mountain ${r.length} m, ${r.drop} m down, ${Math.round(r.avg * 100)}% avg`, W / 2, 46);
-  } else if (s) {
+    const detail = r && width >= 590 ? ` · this trail ${game} · on the mountain ${r.length} m, ${r.drop} m down, ${Math.round(r.avg * 100)}% avg` : '';
+    ctx.fillText(section + detail, W / 2, 46, width - 16);
+  } else if (s && !s.trail) {
     const days = Math.max(0, s.view.lastTouched - s.view.firstSeen) / 86_400_000;
     ctx.fillStyle = '#222';
     ctx.textAlign = 'center';
@@ -254,7 +645,7 @@ function drawTrailChooser(v: View, park: NonNullable<View['park']>, y: number): 
   ctx.textAlign = 'left';
   ctx.fillStyle = '#222';
   ctx.font = '600 13px system-ui, sans-serif';
-  ctx.fillText('WHISTLER-STYLE BIKE PARK · press a number to pick a trail', x + 14, y + 20);
+  ctx.fillText('1–9   BIKE PARK     /     0   A-LINE RUSH · race     /     H   HIGH ROAD · solo', x + 14, y + 20, w - 28);
   park.trails.forEach((t, i) => {
     const ry = y + 34 + i * rowH;
     if (t.id === park.current) {

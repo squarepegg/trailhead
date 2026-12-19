@@ -26,18 +26,27 @@ const FWD = 'ArrowRight';
 const TRICK_KEY = Object.fromEntries((Object.keys(TRICK_KEYS) as TrickId[]).map((id) => [id, TRICK_KEYS[id][0]!])) as Record<TrickId, string>;
 
 /** Keys held for `c`, and the trick keys that must be tapped because holding them would also pump or brake. */
-export function keysFor(c: Controls): { held: Set<string>; tap: Set<string> } {
+export function keysFor(c: Controls, downhill = false): { held: Set<string>; tap: Set<string> } {
   const held = new Set<string>();
   const tap = new Set<string>();
   if (c.pump) held.add(PUMP);
   if (c.brake) held.add(BRAKE);
+  if (c.front) held.add('KeyE');
+  if (c.rear) held.add('KeyB');
+  if (c.spin) held.add('KeyQ');
+  if (c.power) held.add('KeyG');
+  if (c.bodyX) held.add(c.bodyX < 0 ? 'KeyH' : 'KeyJ');
+  if (c.bodyY) held.add(c.bodyY < 0 ? 'KeyN' : 'KeyU');
   if (c.lean < 0) held.add(BACK);
   if (c.lean > 0) held.add(FWD);
+  if (c.steer) held.add(c.steer < 0 ? 'KeyA' : 'KeyD');
   for (const id of Object.keys(TRICK_KEY) as TrickId[]) {
     if (!c.tricks[id]) continue;
     const k = TRICK_KEY[id];
     // Space is pump and superman, ArrowDown brake and table: the trick alone is a tap, so the key is not held into the tick.
-    if ((k === PUMP && !c.pump) || (k === BRAKE && !c.brake)) tap.add(k);
+    if (downhill && k === PUMP && !c.pump) held.add('KeyY');
+    else if (downhill && k === BRAKE && !c.brake) held.add('KeyT');
+    else if ((k === PUMP && !c.pump) || (k === BRAKE && !c.brake)) tap.add(k);
     else held.add(k);
   }
   return { held, tap };
@@ -47,6 +56,8 @@ export function keysFor(c: Controls): { held: Set<string>; tap: Set<string> } {
 export function unkeyable(c: Controls): string | null {
   if (!c.pedal) return 'no pedalling (the game always pedals)';
   if (c.stroke) return 'a pedal stroke (the sandbox makes those)';
+  if (typeof c.front === 'number' || typeof c.rear === 'number' ||
+      [c.steer, c.bodyX, c.bodyY].some(v => v && Math.abs(v) !== 1)) return 'analogue stick or trigger input';
   if (c.pump && !c.tricks.superman) return 'pump without superman (Space is both)';
   if (c.brake && !c.tricks.table) return 'brake without table (ArrowDown is both)';
   return null;
@@ -65,7 +76,7 @@ export function keyPlan(rec: Recording): { steps: KeyStep[] } | { reason: string
     const c = decode(m);
     const why = unkeyable(c);
     if (why) return { reason: `tick ${t} has ${why}` };
-    const want = keysFor(c);
+    const want = keysFor(c, rec.run.condition !== undefined);
     const up = [...held].filter((k) => !want.held.has(k));
     const down = [...want.held].filter((k) => !held.has(k));
     const tap = [...want.tap];

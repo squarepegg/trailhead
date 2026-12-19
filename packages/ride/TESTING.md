@@ -30,14 +30,17 @@ or `packages/core`. The Pages site is the 3D repo view (`packages/web`); the rid
 pnpm --filter @viz/ride dev        # http://localhost:5200
 ```
 
-- `/` is the bike park: nine trails modelled on Whistler Bike Park lines (`src/park.ts`). `?trail=<id>` picks one (A-Line if none);
+- `/` opens the downhill village. Pick a trail with 1–7 and take the lift (Enter) or quick drop (Space). Direct links use `?trail=<id>`:
+  `meadow-run`, `crank-it-up-rush`, `b-line-rush`, `a-line-rush`, `dirt-merchant-rush`, `deadfall`, `the-gauntlet`. Esc returns to the village.
+  Choose conditions and assists before riding. Practice is unranked and Backspace rewinds three seconds. `&at=<metres>` skips the village.
+- **Classic park** has nine trails modelled on Whistler Bike Park lines. `?trail=<id>` opens one directly;
   on the start and end cards, keys 1 to 9 pick a trail and the address follows. Ids: `crank-it-up`, `b-line` (blues), `a-line`,
   `freight-train`, `duffman` (blacks), `dirt-merchant`, `joyride`, `schleyer` (double blacks), `crabapple` (pro line).
 - `/?demo` rides simulated repos, so the course is always the same. `?user=<name>` rides that GitHub user's public repos.
-- There is one view: the 2.5D hand-drawn ink view, with the HUD over it. The page to open is `/` (A-Line) or `/?trail=<id>`.
+- Press F on a downhill trail to switch between helmet and chase cameras.
 - `?tune` adds the tuning sliders.
 
-Controls: Space, W, Up or Enter to start. M mutes, R restarts. The legend on screen has the rest.
+Controls: M mutes, R restarts. The riding guide in Ride setup has the rest. On classic courses Space, W, Up or Enter starts a run.
 
 ### Course spots on the demo course
 

@@ -7,6 +7,8 @@
     "build": "tsc -p . && vite build",
     "typecheck": "tsc -p .",
     "test": "vitest run",
+    "rooms": "node rooms/serve.ts",
+    "test:rooms": "vitest run rooms/",
     "replay": "node src/replay-cli.ts",
     "playtest": "playwright test",
     "playtest:pr": "playwright test engine.pw.ts park.pw.ts -g \"replays|page's own Math|overshot|Duffman\"",

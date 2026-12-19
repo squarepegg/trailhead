@@ -1,8 +1,17 @@
-import { Bike, NO_INPUT, TUNING, type Controls, type Tuning } from './bike.ts';
+import { Bike, NO_INPUT, STEP, TUNING, type Controls, type Tuning } from './bike.ts';
 import type { Course } from './course.ts';
 import { Digest } from './digest.ts';
 import type { Feature } from './ground.ts';
 import { MoveTracker } from './moves.ts';
+import { exposure, RUSH, Rush } from './rush.ts';
+import { cliffSide } from './tread.ts';
+import type { Condition, CrewEvent } from './mountain.ts';
+import { Flow } from './flow.ts';
+import { Freestyle } from './freestyle.ts';
+import { schoolTick } from './school-tick.ts';
+import { leagueHold, leagueRank, leagueStart, leagueStep } from './league.ts';
+import { bikeHandling, bikeTuning, type Setup } from './bikes.ts';
+import { isContest, type Activity, type SessionMode } from './activity.ts';
 import { makeRival, RIVAL, rivalStarts, riders, stepRivals, type Rival } from './rivals.ts';
 
 export const RUN = {
@@ -24,6 +33,20 @@ export const RUN = {
 export class Run {
   readonly course: Course;
   readonly bike: Bike;
+  readonly rush: Rush | null;
+  readonly condition: Condition;
+  readonly practice: boolean;
+  readonly party: boolean;
+  readonly event?: CrewEvent;
+  readonly flow = new Flow();
+  readonly freestyle = new Freestyle();
+  readonly activity?: Activity;
+  readonly setup?: Setup;
+  readonly startSpeed: number;
+  readonly initialRuts?: number[];
+  readonly #base: Tuning;
+  readonly section?: number;
+  readonly finishX: number;
   readonly rivals: Rival[];
   /** The natural moves done on the stage (c) features (`moves.ts`). */
   readonly moves = new MoveTracker();
@@ -40,25 +63,61 @@ export class Run {
   lastCrash: CrashCause | null = null;
   #stall = 0;
   #checkpoint = 0;
+  readonly #practiceStart: number;
 
   /** Player-only measurements. Gameplay and recordings need the full field for rank and replay hashes. */
   static solo(course: Course, startX?: number, startSpeed?: number): Run {
     return new Run(course, TUNING, startX, startSpeed, false);
   }
 
-  constructor(course: Course, tuning: Tuning = TUNING, startX = 2, startSpeed = 12, rivals = true) {
+  constructor(course: Course, tuning: Tuning = TUNING, startX = 2, startSpeed = 12, rivals = true,
+    mode: SessionMode & { condition?: Condition; practice?: boolean; party?: boolean; event?: CrewEvent; section?: number } = {}) {
     this.course = course;
-    this.bike = new Bike(course.ground, tuning, startX, startSpeed);
+    this.#base = tuning;
+    this.startSpeed = startSpeed;
+    this.activity = mode.activity ?? course.activity;
+    const kind = this.activity?.kind;
+    this.setup = course.trail?.downhill ? mode.setup : undefined;
+    this.initialRuts = mode.initialRuts;
+    this.condition = course.trail?.downhill ? mode.condition ?? 'bluebird' : 'bluebird';
+    this.practice = kind ? kind === 'custom' || kind === 'freeride' || kind === 'jam' : !!(course.trail?.downhill && mode.practice);
+    this.party = !!(course.trail?.downhill && !kind && !this.practice && mode.party);
+    const showJump = kind === 'room' && this.activity?.trail === 'bike';
+    if (kind === 'hardcore' || kind === 'school' || showJump || (kind && isContest(kind) && !this.practice)) this.lives = 1;
+    this.event = course.trail?.downhill ? mode.event ?? course.event : undefined;
+    this.section = this.practice ? mode.section : undefined;
+    this.#practiceStart = this.section !== undefined || kind === 'custom' ? startX : 0;
+    this.finishX = course.ground.length - 5;
+    if (this.section !== undefined) {
+      const target = course.stretches[0]!.sections[this.section];
+      if (!target || startX > target.x0) throw new Error('Invalid section run-in');
+      this.finishX = Math.min(this.finishX, target.x1);
+    }
+    this.rush = course.trail?.downhill ? new Rush(course.trail, this.condition, this.event) : null;
+    if (this.rush) {
+      this.rush.season = this.activity?.season;
+      if (this.initialRuts) this.rush.handling.ruts.restore(this.initialRuts);
+    }
+    this.bike = new Bike(course.ground, bikeTuning(tuning, this.setup), startX, startSpeed, this.rush ? bikeHandling(RUSH, this.setup) : undefined);
     const rough = course.features.filter((f) => f.kind === 'roots' || f.kind === 'garden');
     this.bike.pays = (x) => !rough.some((f) => x >= f.x0 && x < f.x1);
+    if (this.rush) this.bike.cleanAt = this.rush.cleanAt;
     this.moves.reset(this.bike);
     this.rivals = [];
-    if (!rivals) return;
+    if (rivals && !this.practice && (!kind || kind === 'season' || kind === 'weekly' || kind === 'league' || kind === 'living')) {
+      this.#lineup(startX, startSpeed);
+      if (kind === 'league') leagueStart(this);
+    }
+  }
+
+  #lineup(startX: number, startSpeed: number): void {
+    const course = this.course;
     const starts = rivalStarts(course);
+    this.rivals.length = 0;
     riders(course).forEach((_, i) => {
-      const run = new Run(course, tuning, starts[i]! + startX, startSpeed, false);
+      const run = new Run(course, this.#base, starts[i]! + startX, startSpeed, false, { condition: this.condition, event: this.event });
       run.lives = RIVAL.lives;
-      this.rivals.push(makeRival(course, i, run));
+      this.rivals.push(makeRival(course, i, run, this.party));
     });
   }
 
@@ -71,8 +130,20 @@ export class Run {
     return Math.round(this.bike.x * RUN.distScore + this.bike.points + this.moves.points);
   }
 
-  /** Where the player ranks among repos by score so far, 1 = ahead of all of them. Rivals ride the same course, so this is a score at the same distance, give or take. */
+  /** A finisher stays ahead; an eliminated rider's last position no longer counts. */
+  rivalAhead(rival: Rival): boolean {
+    return rival.run.lives > 0 && (rival.run.over || rival.x > this.bike.x);
+  }
+
+  /** Rush ranks by distance (a rival already over the line stays ahead); other rides by score. */
   get rank(): number {
+    if (this.activity?.kind === 'league') return leagueRank(this);
+    if (this.party) return 0;
+    if (this.rush) {
+      let place = 1;
+      for (const rival of this.rivals) if (this.rivalAhead(rival)) place++;
+      return place;
+    }
     return 1 + this.rivals.filter((r) => r.run.score > this.score).length;
   }
 
@@ -80,44 +151,99 @@ export class Run {
   digest(d: Digest = new Digest()): Digest {
     d.num(this.crashes).bool(this.over).num(this.lives).num(this.crashSeq).str(this.lastCrash).num(this.#stall).num(this.#checkpoint);
     this.bike.digest(d);
+    if (this.rush) {
+      this.rush.digest(d.bool(this.practice).bool(this.party).str(this.event ?? null).num(this.finishX));
+      this.flow.digest(d);
+      this.freestyle.digest(d);
+    }
     for (const r of this.rivals) r.run.digest(d);
     return this.moves.digest(d);
   }
 
-  step(c: Controls = NO_INPUT, dt = 1 / 120): void {
+  #respawn(): void {
+    this.rush?.remount();
+    const checkpoint = this.course.checkpoints[this.#checkpoint]!;
+    const start = Math.max(checkpoint, this.#practiceStart);
+    this.freestyle.reset();
+    const speed = this.course.respawn?.[this.#checkpoint] ?? RUN.respawnSpeed;
+    this.bike.respawn(start, speed);
+    if (this.party) this.#lineup(start, speed);
+    this.moves.reset(this.bike);
+  }
+
+  step(c: Controls = NO_INPUT, dt = STEP): void {
     if (this.over) return;
+    if (this.activity?.kind === 'league') {
+      if (leagueHold(this)) return;
+      this.#advance(c, dt);
+      leagueStep(this);
+    } else this.#advance(c, dt);
+  }
+
+  #advance(c: Controls, dt: number): void {
     const b = this.bike;
-    b.step(c);
-    stepRivals(this.rivals, dt);
+    if (this.rush?.wipeout) {
+      b.time += STEP;
+      stepRivals(this.rivals, dt, this.party ? this : undefined);
+      this.rush.wipeout = Math.max(0, this.rush.wipeout - STEP);
+      if (!this.rush.wipeout) {
+        if (this.lives <= 0) this.over = true;
+        else this.#respawn();
+      }
+      return;
+    }
+    if (this.rush) {
+      this.rush.step(b, c, this.course.features, this.course.plan);
+      this.freestyle.tick(this, c);
+      this.flow.tick(this);
+      if (this.activity?.kind === 'school') schoolTick(this, c);
+    } else b.step(c);
+    stepRivals(this.rivals, dt, this.party ? this : undefined);
     const cps = this.course.checkpoints;
     while (this.#checkpoint + 1 < cps.length && b.x >= cps[this.#checkpoint + 1]!) this.#checkpoint++;
     const g = this.course.ground;
     this.#stall = b.speed < RUN.stallSpeed ? this.#stall + dt : 0;
     const fell = b.y < g.height(b.x) - RUN.fallDepth || (b.y < g.line(b.x) - RUN.pitDepth && g.pits.some((p) => b.x > p.x0 && b.x < p.x1));
-    if (b.crashed || fell || this.#stall >= RUN.stallTime) {
-      this.lastCrash = b.crashed ? (b.crashCause === 'landing' ? landingCrash(this.course, b.x, b.touchdown) : (b.crashCause ?? 'head')) : fell ? 'fell' : 'stalled';
+    if (this.rush?.washedOut || b.crashed || fell || this.#stall >= RUN.stallTime) {
+      if (this.rush?.spunOut) this.lastCrash = 'spinout';
+      else if (this.rush?.washedOut) {
+        const trail = this.course.trail;
+        const cliff = trail?.track?.natural ? cliffSide(b.x, trail) * this.rush.offset > 0 : this.rush.offset > 0 && exposure(b.x, trail) > .5;
+        this.lastCrash = cliff ? 'cliff' : 'washout';
+      } else if (b.crashCause === 'landing') this.lastCrash = landingCrash(this.course, b.x, b.touchdown);
+      else this.lastCrash = b.crashCause ?? (b.crashed ? 'head' : fell ? 'fell' : 'stalled');
       this.#stall = 0;
       this.crashes++;
       this.crashSeq++;
-      this.lives--;
+      if (!this.practice && !this.party) this.lives--;
+      this.flow.reset();
       b.flow = 0;
+      this.rush?.crash();
       this.moves.crash(this.course.features, b.x);
-      if (this.lives <= 0) this.over = true;
-      else b.respawn(cps[this.#checkpoint]!, this.course.respawn?.[this.#checkpoint] ?? RUN.respawnSpeed);
-      this.moves.reset(b);
+      if (this.practice) {
+        this.rush!.wipeout = 0;
+        this.#respawn();
+        return;
+      }
+      if (this.rush) return;
+      if (this.lives <= 0) {
+        this.over = true;
+        this.moves.reset(b);
+      } else this.#respawn();
       return;
     }
     // Moves are judged only on ticks the rider survives, so a crash on the tick you finish a feature does not pay it.
     this.moves.update(this.course.features, b, c);
-    if (b.x >= this.course.ground.length - 5) this.over = true;
+    if (b.x >= this.finishX) this.over = true;
   }
 }
 
-export type CrashCause = 'head' | 'landing' | 'cased' | 'overshot' | 'trick' | 'loopout' | 'fell' | 'stalled';
+export type CrashCause = NonNullable<Bike['crashCause']> | 'cased' | 'fell' | 'stalled' | 'washout' | 'cliff' | 'spinout';
 
 /** What the game says on screen for each cause of a crash. */
 export const CRASH_TEXT: Record<CrashCause, string> = { head: 'WIPEOUT', landing: 'HARD LANDING', cased: 'CASED IT', overshot: 'TOO FAST: OVERSHOT THE LANDING',
-  trick: 'BOTCHED A TRICK', loopout: 'LOOPED OUT', fell: 'SHORT: INTO THE GAP', stalled: 'STALLED' };
+  trick: 'BOTCHED A TRICK', loopout: 'LOOPED OUT', fell: 'SHORT: INTO THE GAP', stalled: 'STALLED', washout: 'WASHED OUT',
+  bars: 'OVER THE BARS', cliff: 'OVER THE EDGE', tree: 'HIT A TREE', deck: 'OFF THE PLANK', spinout: 'SPUN OUT' };
 
 /**
  * A crash on landing at `x` (the bike's middle; `wheels`, where its wheels touched), by where it came down on the jump it flew off (the last one whose lip is behind `x`): on a table's deck

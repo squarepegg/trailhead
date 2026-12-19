@@ -1,4 +1,6 @@
 import { DAY_MS, hash32, type ProjectView } from '@viz/core';
+import type { Activity } from './activity.ts';
+import type { Furniture } from './freestyle.ts';
 import { arrivalSpeed, LINE, LINE_JUMPS, LineBuilder, type LineJump } from './aline.ts';
 import { TUNING } from './bike.ts';
 import * as C from './chunks.ts';
@@ -6,6 +8,7 @@ import { Ground, PathBuilder, type Feature } from './ground.ts';
 import { Plan } from './plan.ts';
 import { exp, log2 } from './fmath.ts';
 import type { Trail } from './park.ts';
+import type { CrewEvent } from './mountain.ts';
 
 /** How repo fields become course. Every number here is a named mapping, not decoration. */
 export const MAP = {
@@ -24,7 +27,7 @@ export const MAP = {
   heatScale: 6,
   /** A lap is the most recently touched repos. */
   maxStretches: 6,
-  /** Heat at which a repo is hot: an extra tech feature, an extra send feature, an extra berm-and-table pair on a flow run. */
+  /** Heat at which a repo is hot: its second set gets one more jump at the end (`setsFor`). */
   threeFeatureHeat: 3,
   /** Run-in before the first repo. */
   startLen: 40,
@@ -148,6 +151,9 @@ const place = (p: PathBuilder, e: LineChunk): void => {
 const EXTRAS = new Set<string>(['berm', 'skinny', 'logs', 'whoops', 'bigdrop', 'bridge', 'drop', 'double', 'table', 'stepup', 'stepdown', 'rockroll', 'wallride', 'manual', 'fork', 'gap']);
 
 export interface Course {
+  activity?: Activity;
+  furniture?: readonly Furniture[];
+  event?: CrewEvent;
   ground: Ground;
   stretches: Stretch[];
   /** The repos that ride this course against the player, where they are not its stretches (a park trail is one stretch, ridden by the whole field). */
@@ -282,6 +288,7 @@ export const RATING_NAME: Record<Stretch['rating'], string> = { green: 'green', 
 export function signText(s: Stretch): string {
   if (s.trail) {
     const r = s.trail.real;
+    if (!r) return s.trail.about;
     return `${RATING_NAME[s.rating]} · ${s.sections.length - 1} sections · ${s.kickers} jumps · on the mountain ${r.length} m, ${r.drop} m down, ${Math.round(r.avg * 100)}% avg`;
   }
   const middle = s.sections.filter((k) => k.kind !== 'drop-in' && k.kind !== 'finish').map((k) => k.kind);

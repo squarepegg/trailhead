@@ -1,0 +1,30 @@
+A-Line Rush — field recordings and Foley
+
+These excerpts are from the high-quality Freesound previews listed below.
+All seven authors dedicated their recordings to the public domain under
+CC0 1.0: https://creativecommons.org/publicdomain/zero/1.0/
+
+hub.mp3 — Bicycle - rear hub ratchet clicking.wav by jodybruchon
+https://freesound.org/people/jodybruchon/sounds/459463/
+
+gravel.mp3 — Bike_On_Gravel_OS.mp3 by KevinDuffy1234 (mountain bike pedalling on gravel)
+https://freesound.org/people/KevinDuffy1234/sounds/340204/
+
+chain.mp3 — Road Bike, Rear Derailleur, Rear Mech, Shift, Click by LampEight
+https://freesound.org/people/LampEight/sounds/435723/
+
+tumble.mp3 — Bike_Wreck.wav by 1sticky8
+https://freesound.org/people/1sticky8/sounds/78483/
+
+brush.mp3 — LeavesRustlingFast05 by falcospizaetus
+https://freesound.org/people/falcospizaetus/sounds/489939/
+
+breath.mp3 — Male Gasp 1.wav by jawbutch
+https://freesound.org/people/jawbutch/sounds/344407/
+
+crowd.mp3 — small crowd cheering by HowardV
+https://freesound.org/people/HowardV/sounds/264377/
+
+Edits: trimmed, downmixed to mono, high-pass filtered, levelled, edge-faded
+and encoded at 32 kHz / 96 kbps. The game layers, filters, pans and varies
+the playback speed of these excerpts alongside synthesised effects.
