@@ -1,6 +1,6 @@
 # Trail conditions (spec, proposed)
 
-Status: proposed 2026-12-19, against `main` at `b8e5848`. Nothing here is built. Open questions for Nic are at the end.
+Status: proposed 2026-12-19, against `main` at `b8e5848`. Nothing here is built. Seven open questions for Nic are at the end.
 
 ## Goal
 
@@ -56,7 +56,8 @@ All unauthenticated and public-only, like the rest of the app. Checked by hand a
    - The default branch's head commit. The events feed already fetched gives it for free: the newest `PushEvent` whose `ref` is
      `refs/heads/{default}` carries its `head` sha (checked on Trailhead's own events: `ref` and `head` are in the payload). The
      feed is short: on Trailhead 100 events reach back only two days, mostly review comments. Only when it has no push to the
-     default branch, ask
+     default branch, or when that push is older than the repo's `pushed_at` (the user's feed only holds the user's own pushes, so a
+     collaborator's newer push could be missing), ask
      `GET /repos/{o}/{r}/branches/{default}` (one request). Don't use the repo's `pushed_at` for this: it moves on a push to any branch.
      The default branch name comes from the repo list's `default_branch`, which `ApiRepo` doesn't read yet.
    - `GET /repos/{o}/{r}/actions/runs?head_sha={sha}&event=push&per_page=100`: every push run on that one commit, so reruns and many
@@ -64,8 +65,11 @@ All unauthenticated and public-only, like the rest of the app. Checked by hand a
 
    The result is a state, not just a list of failures:
    - `failed` if any of those latest runs concluded `failure` or `timed_out` (the failed workflow names are kept);
-   - `pending` if one is still queued or in progress, or if the head commit has no runs yet (it was pushed moments ago);
-   - `passed` otherwise, and `none` when the repo has never had a push run.
+   - `pending` if one is still queued or in progress;
+   - `passed` if every latest run concluded otherwise;
+   - an empty response is told apart by the previous health: if an earlier check found runs (on an older sha), the new head simply
+     hasn't started yet, so it is `pending`; if no check ever found runs, it is `none` (the repo has no push CI). `mergeHealth` makes
+     this call, since it holds the previous result.
    Cancelled, skipped and neutral runs are ignored. Don't use check suites: on Trailhead seven apps attach suites to every commit and
    five sit at `queued` forever.
 2. Open PRs: `GET /repos/{o}/{r}/pulls?state=open&per_page=100`, count those with `draft: false`. One page is enough: the count only
@@ -110,7 +114,7 @@ The same way placement is: one pure function in `@viz/core`, so the dashboard, t
 // packages/core/src/condition.ts
 export type Condition = 'closed' | 'race' | 'building' | 'overgrown' | 'open';
 export interface Health {
-  pushedAt: number;                           // the repo's pushed_at, or created_at for an empty repo (pushed_at null)
+  pushedAt: number | null;                    // the repo's pushed_at; null for an empty repo, which is never Overgrown
   ci?: { state: 'passed' | 'failed' | 'pending' | 'none'; failed: string[]; sha: string; at: number };
   openPrs?: number;                           // non-draft, 100 means 100 or more
   release?: { tag: string; at: number };
@@ -176,7 +180,7 @@ The GitHub mountain (`living.ts`) should switch from its own `trailState` to `co
   data gives Open, draft PRs don't count, recent issue events don't keep a repo from going Overgrown, an empty repo (`pushed_at`
   null) is Open, a release on a 60-day quiet repo still makes it Race day. `mergeHealth`: pending CI and a
   failed fetch keep the previous result, a result older than a day is dropped, a newer passing run reopens a closed trail. Parsing the Actions and pulls responses: failure, timed out,
-  cancelled, skipped, several workflows, reruns (the latest per workflow wins), a head commit with no runs yet (pending), the head sha
+  cancelled, skipped, several workflows, reruns (the latest per workflow wins), an empty response with and without earlier runs (pending, none), a stale `PushEvent` older than `pushed_at`, the head sha
   from a `PushEvent` and from the branch fallback, a push to another branch not moving the head, a full page of PRs
   (100+), malformed payloads (same style as `living-data.ts`).
 - **core, budget:** a fake fetch counts requests over a simulated day of refreshes, for 1 and for 3 repo-list pages, and asserts the
