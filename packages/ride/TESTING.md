@@ -20,9 +20,11 @@ pnpm --filter @viz/ride build
 `pnpm --filter @viz/ride test` runs only the ride tests. The recordings in `src/replays/` run as part of them and must replay bit for
 bit.
 
-CI: the Unit tests workflow runs `pnpm test` on every pull request. The Pages deploy runs `pnpm test` and the build on every push to
-main, and stops the deploy if they fail. The playtest workflow runs the browser playtests on pull requests that touch `packages/ride`
-or `packages/core`. The Pages site is the 3D repo view (`packages/web`); the ride game is not deployed, so play it locally.
+CI on pull requests: Unit tests (`pnpm test`), Ride sweep (the bot ladder, a required check) and Ride playtest. The playtest
+workflow runs only a quick set (`playtest:pr`: engine and a few park checks in Chromium, `engine.pw.ts` in Firefox and WebKit) on pull
+requests that touch `packages/ride`, `packages/core` or the lockfile; run it by hand with `full` ticked for the whole suite. On every
+push to main the Pages deploy runs `pnpm test` and `pnpm build` and publishes the dashboard at `/` and the game at `/ride/`. The perf
+soak runs nightly (see below).
 
 ## 3. Play it
 
@@ -30,17 +32,20 @@ or `packages/core`. The Pages site is the 3D repo view (`packages/web`); the rid
 pnpm --filter @viz/ride dev        # http://localhost:5200
 ```
 
-- `/` opens the downhill village. Pick a trail with 1–7 and take the lift (Enter) or quick drop (Space). Direct links use `?trail=<id>`:
-  `meadow-run`, `crank-it-up-rush`, `b-line-rush`, `a-line-rush`, `dirt-merchant-rush`, `deadfall`, `the-gauntlet`. Esc returns to the village.
-  Choose conditions and assists before riding. Practice is unranked and Backspace rewinds three seconds. `&at=<metres>` skips the village.
-- **Classic park** has nine trails modelled on Whistler Bike Park lines. `?trail=<id>` opens one directly;
-  on the start and end cards, keys 1 to 9 pick a trail and the address follows. Ids: `crank-it-up`, `b-line` (blues), `a-line`,
-  `freight-train`, `duffman` (blacks), `dirt-merchant`, `joyride`, `schleyer` (double blacks), `crabapple` (pro line).
-- `/?demo` rides simulated repos, so the course is always the same. `?user=<name>` rides that GitHub user's public repos.
-- Press F on a downhill trail to switch between helmet and chase cameras.
-- `?tune` adds the tuning sliders.
+- `/` opens the trail board on **Long rides**. The other groups are **Mountain singletrack** and **Short laps**. Number keys pick a
+  trail in the group shown, Enter takes the lift, Space drops straight in, Esc returns to the board. Conditions, assists and the riding
+  guide (every control) are under Ride setup. Practice is unranked and Backspace rewinds three seconds.
+- Direct links use `?trail=<id>`. Long rides: `fern-gully`, `airtime`, `split-cedar`, `high-wire`, `talus-falls`, `skyline`.
+  Singletrack: `switchback`, `ridgeline`, `the-descent`. Short laps: `meadow-run`, `crank-it-up-rush`, `b-line-rush`, `a-line-rush`,
+  `dirt-merchant-rush`, `deadfall`, `the-gauntlet`. `&at=<metres>` or `&tune` skips the board.
+- **Classic park** (button on the board) has the nine earlier trails modelled on Whistler lines: `crank-it-up`, `b-line` (blues),
+  `a-line`, `freight-train`, `duffman` (blacks), `dirt-merchant`, `joyride`, `schleyer` (double blacks), `crabapple` (pro line). These
+  open straight into a run, and keys 1 to 9 on the start and end cards switch trail. The browser playtests and the sweep ride these.
+- `/?demo` builds the repo course from simulated repos, so it is always the same. `?user=<name>` builds it from that GitHub user's
+  public repos, and `&repo=<name>` starts on that repo's run (this is where a click on the dashboard lands).
+- `?tune` adds the tuning sliders. F swaps helmet and chase cameras. M mutes, R restarts.
 
-Controls: M mutes, R restarts. The riding guide in Ride setup has the rest. On classic courses Space, W, Up or Enter starts a run.
+There is one view: the 2.5D ink scene (`render3d.ts`, `ink.ts`). It needs WebGL and says so if it can't start.
 
 ### Course spots on the demo course
 
@@ -48,14 +53,15 @@ Controls: M mutes, R restarts. The riding guide in Ride setup has the rest. On c
 
 | Spot | URL |
 | --- | --- |
-| A-Line flow run from the top (drop-in, step-down, berms, tables) | `/?demo&at=40` |
-| Step-down | `/?demo&at=290` |
-| Rock roll | `/?demo&at=450` |
-| Skinny deck | `/?demo&at=655` |
-| Send run: kicker line, then gap, double and drop | `/?demo&at=1362` |
-| Gap | `/?demo&at=1505` |
-| Second A-Line flow run | `/?demo&at=1817` |
-| Big drop | `/?demo&at=2945` |
+| First run (recipe-bot, flow): drop-in, rollers, tables | `/?demo&at=40` |
+| Step-down | `/?demo&at=469` |
+| Gap | `/?demo&at=594` |
+| Rock roll | `/?demo&at=809` |
+| Skinny | `/?demo&at=1130` |
+| Second run (synth-lab, send) | `/?demo&at=1371` |
+| Drop | `/?demo&at=1825` |
+
+The demo course is 7003 m and six runs long (read 2026-12-19 on main at `b8e5848`).
 
 If the course changes, list the sections and features again with the same `buildCourse(new Demo(DEMO_NOW).snapshot(DEMO_NOW),
 DEMO_NOW)` call that `replay-cli.ts` uses.
@@ -99,22 +105,27 @@ pnpm --filter @viz/ride playtest
 They start their own dev server on port 5210 and:
 
 - ride every keyboard recording in `src/replays/` with real key presses, tick for tick, and check the browser's recording matches the
-  file bit for bit (`ride.pw.ts`);
+  file bit for bit (`ride.pw.ts`; long recordings for their first 90 s, since a whole lap through the 3D view takes minutes);
 - ride all nine bike park trails with the `player` bot's key presses (recorded in Node as the test starts): each lap must finish with
   no crash and no cased or sketchy landing, and match Node bit for bit; and coast into Crabapple Hits' first gap to check the game
   says the rider overshot, not that they cased it (`park.pw.ts`);
-- ride the repo course as the demo repos stand now, 10 days on and 120 days on (three different courses) with the `player` bot: each
-  must finish clean and match Node bit for bit (`repo.pw.ts`);
+- ride the repo course as the demo repos stand now, 10 days on and 120 days on (three different courses) with the `player` bot: Node
+  rides each lap to a clean finish, the browser rides the first 90 s and must match it bit for bit (`repo.pw.ts`);
 - ride with players who get it wrong (`sloppy.pw.ts`): on the blues, coasting, pumping late or early and never braking must not crash;
   late and early pumps must still clear the jump trails; never braking on Crabapple Hits and Freight Train must crash only by
   overshooting, and the game must say so after every crash, never CASED IT; and `keyboard-trickster` must land clean tricks on A-Line,
   Dirt Merchant and Crabapple Hits. Every ride must match Node bit for bit;
 - click through P and O: ride 8 s, save, open the file, watch it play back (`save-open.pw.ts`);
-- replay every recording inside the page with no game loop and compare the state hash with Node on every tick (`engine.pw.ts`).
+- replay every recording inside the page with no game loop and compare the state hash with Node on every tick (`engine.pw.ts`);
+- explore the mountain on the keyboard with gamepads denied and storage full, pin a spot, retry and leave (`exploration.pw.ts`,
+  Chromium only).
+
+The playtests cover the classic park and the repo course. The trail board's long rides, singletrack and short laps, the village and the
+rooms have unit tests but no browser playtest yet.
 
 Firefox and WebKit too: install them, then `PLAYTEST_ENGINES=all pnpm --filter @viz/ride playtest`. Add `engine.pw.ts` to run only
-the engine check, which is all CI runs on Firefox and WebKit for a pull request: the whole suite takes about 30 minutes there, nearly
-all of it WebKit drawing the 3D view. Run the playtest workflow by hand with `full` ticked to run all of it. Screenshots and the HTML
+the engine check, which is all CI runs on Firefox and WebKit for a pull request: the whole suite takes hours there, since the runners
+draw the 3D view in software. Run the playtest workflow by hand with `full` ticked to run all of it. Screenshots and the HTML
 report land in `packages/ride/playwright-report/` and `test-results/` when `CI` is set.
 
 ## The bot ladder sweep
@@ -124,18 +135,28 @@ pnpm --filter @viz/ride sweep           # about 1 minute; prints one line if not
 pnpm --filter @viz/ride sweep:update    # after a deliberate physics or course change: store the new baseline
 ```
 
-`sweep/run.ts` rides every bot in `BOTS`, and all eight skill sets of `expertBot` (`skills/pump+pop+tricks`, ...), down every park trail and the repo course as the demo repos stand now, 10 days on and 120 days on (`demo+0d`, `demo+10d`, `demo+120d`), plus 60 seeded random `playerBot` players per park trail and 12 per repo course (`--demo-n`) (how early they
-brake, how much over-speed they accept, when they hold and release pump), and writes one JSON line per ride to `sweep/out/sweep.jsonl`
-(git-ignored). It also rides 40 "fuzzed experts" per park trail and 4 per repo course (`--expert-n`): the `expertBot` with every number in `EXPERT` scaled by its own random factor (with every skill on, tricks included, so none is inert) in 0.7 to 1.3, to find a tuned value that only works in a narrow band. `report.md` blames the numbers whose factor differs most between the experts that failed and the ones that rode clean (reliable only with many failures: try `--expert-n 150`). `sweep/report.ts` summarises it and compares it with `sweep/baseline.json`, printing only what changed: a bot that now
-crashes or no longer finishes, a time, top speed, airtime or score moved more than 2 %, a different best combo, sketchy count or set of clean trick landings, fuzzed players or experts that crash or finish less, or more of them
-beating the `player` bot's time. Exit 1 on any difference. The full tables are in `sweep/out/report.md`, with the fastest clean fuzzed
-player's settings per trail. `--n`, `--trail` and `--shard i/n` (then pass every shard's file to `report.ts`) are in the header of
-`run.ts`. It runs the headless sim only, so it needs no browser and is not part of `pnpm test`. `sweep/ladder.ts` also asserts the skill ladder on every trail: `expert` must out-score `coast` and `trickster` out-score `player`, whatever the
-baseline says. Breaks the game has today go in `KNOWN_BREAKS` (empty now); a new break fails, and a listed break that no longer breaks fails until it is
-removed. The rungs also say a skill never costs points (`skills/tricks` and `skills/pop` against `skills/none`). `EXEMPT` lists rungs that do not apply on a trail, with the reason (Duffman has nothing to trick).
+`sweep/run.ts` rides the headless sim only, so it needs no browser and is not part of `pnpm test`. On every classic park trail and on
+the repo course (the demo repos now, 10 days on and 120 days on: `demo+0d`, `demo+10d`, `demo+120d`) it rides:
 
-The Ride sweep workflow runs it on every
-pull request and fails on any difference from the baseline; its artifact has the full tables.
+- every bot in `BOTS`, and all eight skill sets of `expertBot` (`skills/pump+pop+tricks`, ...);
+- 60 seeded random `playerBot` players per park trail and 12 per repo course (`--demo-n`), varying how early they brake, how much
+  over-speed they accept and when they hold and release the pump;
+- 40 fuzzed experts per park trail and 4 per repo course (`--expert-n`): `expertBot` with every number in `EXPERT` scaled by its own
+  factor in 0.7 to 1.3, to find a tuned value that only works in a narrow band.
+
+It writes one JSON line per ride to `sweep/out/sweep.jsonl` (git-ignored). `sweep/report.ts` compares it with `sweep/baseline.json`
+and prints only what changed: a bot that now crashes or no longer finishes, a time, top speed, airtime or score moved more than 2 %, a
+different best combo, sketchy count or set of clean trick landings, or fuzzed players or experts that crash or finish less. Exit 1 on
+any difference. The full tables are in `sweep/out/report.md`, which also blames the `EXPERT` numbers whose factor differs most between
+failed and clean experts (reliable only with many failures: try `--expert-n 150`). `--n`, `--trail` and `--shard i/n` are described
+in the header of `run.ts`.
+
+`sweep/ladder.ts` asserts the skill ladder on every trail whatever the baseline says: `expert` out-scores `coast`, `trickster`
+out-scores `player`, and a skill never costs points (`skills/tricks` and `skills/pop` against `skills/none`). Breaks the game has today
+go in `KNOWN_BREAKS` (empty now). `EXEMPT` lists rungs that do not apply on a trail, with the reason (Duffman has nothing to trick).
+
+The Ride sweep workflow runs it on every pull request and fails on any difference from the baseline; its artifact has the full tables.
+The sweep does not ride the trail board's trails or the GitHub mountain survey.
 
 ## Real-time perf soak
 
@@ -144,21 +165,20 @@ pnpm --filter @viz/ride perf                     # builds, then rides every trai
 SOAK_SECONDS=60 SOAK_TRAIL=crabapple pnpm --filter @viz/ride perf     # one trail ('demo' is the repo course), longer
 ```
 
-`perf/soak.pw.ts` serves a production build (`vite preview`) and rides each park trail and the repo course in Chromium on the keyboard
-with the expert's key plan, pressed by synthetic key events inside the page (`perf/hook.ts`, so no test round trips) and restarted
-when a run ends. Unlike `playtest`, the clock is the real one. After a 5 s warm-up it measures for `SOAK_SECONDS`: the gaps between
-animation frames, how long the game's own frame callback runs (the headroom, since a display caps the gaps at 16.7 ms), main-thread long
-tasks, the sim's ticks per second against real time (a slow frame slows the sim), page errors, and the JS heap after a forced GC at
-the start and the end (growth means a leak). It fails over `perf/budget.json`: `local` thresholds, or the `ci` ones when
-`CI` is set (set from what the GitHub runner gives, which is as smooth as a laptop GPU for this game; loosen them if the runner pool gets noisier); any page error fails. Results go to `perf/out/perf.jsonl` and
-`perf/out/perf.md` (git-ignored). The Ride perf soak workflow runs it nightly and on demand and uploads both, and shows the table on
-the run's summary. It is not part of `pnpm test` or the PR checks.
+`perf/soak.pw.ts` serves a production build (`vite preview`) and rides each classic park trail and the repo course in Chromium with
+the expert's key plan, pressed by synthetic key events inside the page (`perf/hook.ts`). Unlike `playtest`, the clock is the real
+one. After a 5 s warm-up it measures for `SOAK_SECONDS`: frame gaps, how long the game's frame callback runs, main-thread long tasks,
+the sim's pace against real time, page errors, and the JS heap after a forced GC at the start and the end. It fails over
+`perf/budget.json`: `local`, or `ci` when `CI` is set (a shell with `CI` set uses the `ci` budget locally; use `env -u CI`). Results go
+to `perf/out/perf.jsonl` and `perf/out/perf.md` (git-ignored).
 
-## 6. The ink look
+The Ride perf soak workflow runs it nightly and on demand, and on pull requests that change `packages/ride/perf/**` or
+`.github/workflows/perf.yml`. It is not part of `pnpm test` or the other PR checks.
 
-Open `/?demo&view=3d&look=ink`, or press **K** in the game to toggle it (it switches to the 2.5D view). Check the browser console for
-shader errors first: it had not been checked in a browser when it merged. The numbers to tune are `INK` in `src/ink.ts` (hatch density, line
-width, drawing rate).
+**Broken on CI since #33.** The budget was set when the 2D view was the default. Now the page always draws the 3D ink view, which a
+GitHub runner renders in software: the nightly runs on 2026-12-18 and 2026-12-19 fail every trail at about 1.5 fps (p95 frame 667 ms,
+the sim at 0.15x real time). The soak needs a GPU runner, a lighter render path for the soak, or a `ci` budget that only checks page
+errors and heap growth.
 
 ## Bike park numbers
 
