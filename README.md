@@ -4,128 +4,113 @@
 
 ![Close-up of riders at the summit](docs/closeup.png)
 
-**[Live demo](https://squarepegg.github.io/trailhead/)**: the real public GitHub repos of `squarepegg`, refreshed every 5 minutes. Add `?user=<github-name>` to see someone else's. Click a rider to ride its repo's run in the bike game (Shift-click opens the repo on GitHub); drag to orbit, scroll to zoom. The game itself is at [`/ride/`](https://squarepegg.github.io/trailhead/ride/), linked from the panel, and links back to the mountain.
+Your GitHub repos as a bike park. One site, two parts:
 
-Your projects as mountain bikers on a low-poly hill. Instead of a Kanban board, every repo is a rider in a Whistler-style bike park:
-up by pedalling the fire road or by one of two gondolas, a stop at the summit viewpoint, then down either the gentle flow trail (berms, small rolls) or the jump line (three dirt jumps with ramp, gap and landing). The pub is at the bottom. Riders hold a gap to the rider ahead on the same trail, and park on a grid so they never overlap.
-What a rider *does* on the loop tells you its state:
+- **The mountain** (`/`): a living dashboard. Every public repo is a rider on a low-poly hill, and where it rides says how active it is.
+- **The ride** (`/ride/`): a downhill bike game in a hand-drawn 2.5D view, with a trail board, a mountain village and courses built from repos.
 
-- **Newest repos** (under 10 days old) take the jump line and send the big stuff off the jumps: spins, tabletops, backflips, whips, side flips, corks. They ride downhill rigs with a triple-crown fork and a race number plate. Everyone else mostly rides the flow trail (or pops over the jumps) on trail, enduro, hardtail, e-bike or BMX bikes.
-- Every rider that reaches the pub rolls the bike into a free slot in the yard, leans it over, walks to the bar for a beer, then walks back, mounts and rolls out to the lift. At the summit they park at the viewpoint and look around. Busy repos linger longer.
-- **Dormant repos** ride slower, and busy ones faster.
-- A rider starts the page where its data puts it in the park (new ones climbing, idle ones at the pub), then keeps going.
+**[Live demo](https://squarepegg.github.io/trailhead/)** shows the public repos of `squarepegg`, refreshed every 5 minutes. Add `?user=<github-name>` for someone else's. The game is at [`/ride/`](https://squarepegg.github.io/trailhead/ride/).
 
-### Downhill bike park
+How the two connect today:
 
-Run `pnpm --filter @viz/ride dev` and open `http://localhost:5200`. Start with **Meadow Run** for pumping, **Crank It Up** for small tables or **B-Line** for corners. Try **A-Line Rush** for a black-diamond race, **Dirt Merchant** for gaps, **Deadfall** for roots and rock, or **The Gauntlet** for the pro line. All seven are open from day one.
+- Click a rider on the mountain to ride a lap built from the repos, starting on that repo's run (`ride/?user=<owner>&repo=<name>`). Shift-click opens the repo on GitHub. On a touch screen a tap offers both.
+- "ride the park" in the dashboard panel opens the game. "Back to the mountain" in the game returns with the same `?user=`.
+- In the game, **Mountain village → GitHub mountain** surveys any public repo and builds a trail from it (commits, merged PRs, contributors, the latest release).
 
-Pick a trail with **1–7**, then **Enter** for the lift or **Space** to drop straight in. **Esc** returns to the village. In **Ride setup**, switch on steering, brake or landing help independently. **Practice** removes rivals and life limits, retries immediately at checkpoints and lets you rewind three seconds with **Backspace**. Choose **Conditions** for anything from dry hardpack to slick roots after rain or a descent by handlebar light.
+Nothing in the game shows up on the mountain yet. See `docs/ROADMAP.md`.
 
-Race a personal ghost with the same bike build, conditions and assists. Finish to earn bronze, go crash-free for silver, and complete the trail's skill challenge on a crash-free run for gold. Check **Medals and goals** for hints to secret lines. Practice, mid-trail starts and modified physics don't count. Progress stays in this browser. **V** cycles unlocked rider kits. Garage paint and clothing are cosmetic; bike shop builds change handling.
+## The mountain
 
-**A/D** carves left/right on dirt. Brake early with **S** or **↓**, steer through the turn and countersteer to catch a slide. Ride high on the outside bank and hold **Space** to grip harder through the turn, then release as it opens up for speed. In the air, A/D swings the rear wheel out. Release before touchdown to straighten up or lose your drive. **←/→** pitch the bike. **F** swaps chase and helmet cameras.
+Every repo is a rider in a Whistler-style park: up by the fire road or one of two gondolas, a stop at the summit viewpoint, then down the flow trail (berms, small rolls) or the jump line (three dirt jumps). The pub is at the bottom. What a rider does tells you its state:
 
-Hold **Space** to crouch. The blue bar under DRIVE shows how low you are. Release on a roller’s backside, a berm exit or the **gold stripes** in a trough to pump for speed. Stay low past the stripes and release up the ramp to jump instead. Hold over the crest to scrub. On flat dirt, release for a bunny hop. **W / ↑** work the same way on dirt.
+- **New repos** (under 10 days old) climb, take the jump line and throw tricks on downhill rigs with a triple-crown fork.
+- **Hot repos** hold one of five spots at the summit. Busy ones ride faster and linger longer.
+- **Idle repos** (45 days without a push) end up at the pub. Dormant ones ride slower.
+- Every rider stops at the pub for a beer, then walks back and rides out to the lift.
 
-On **A-Line Rush** (`?trail=a-line-rush`), pop up the face to clear the tall-flag jumps. Match the downslope for extra drive; coming up short or landing too deep costs speed and breaks the chain. Tap Z, X or C in the air for extra points and speed, but an unfinished trick costs momentum. Space tucks in the air. **R** restarts. Race position is by distance, not points.
+Drag to orbit, scroll to zoom. Useful URLs:
 
-### Mountain village
+- `?demo` shows simulated repos (also the fallback when the database isn't running locally).
+- `?hour=21` forces the time of day.
+- `?cam=summit|descent|lift|climb|pub|village` jumps to a close-up. `?follow=<repo>` tracks one rider (`&start=0.6` drops it mid-route).
+- `?ride` or `?ride=<repo>`, or press `R`, rides along as one repo: helmet cam on the descent, chase cam elsewhere, a drone shot on tricks. `←` `→` switch rider, `V` locks the camera (`?shot=pov|chase`), `Esc` exits, `● rec` records a video.
+- `?perf` shows fps, frame times and draw calls. `?q=low|med|high` forces a quality tier, and single settings can be overridden (`dpr`, `samples`, `shadow`, `trees`, `cover`, `detail`, `octaves`, `bloom`, `tilt`, `grade`, `mist`, `dof`).
 
-Open **Mountain village** on the trail board. All seven regular races stay open. Finish a full race and use **Copy ghost link** to challenge a friend on the same bike and settings. The link carries controls, not account or repository data.
+Sound is synthesised in the browser and starts on the first click or key. `M` or the panel button mutes it.
 
-- **Ride from summit** opens the continuous mountain. Steer off the marked trail, cross to another line, or push back up. **WASD / arrows** ride, **Shift** pushes, **Space** jumps, **P** pins a spot, **R** retries and **M** opens your map. At the bottom, **E** boards the chair. Start there with **Explore the village** to session the pump track, skatepark, dirt jumps and practice landings.
-- **Marked routes** keeps the original downhill handling and rewind. Steer through forks to pick the next trail. Look for tyre tracks without signs. **Enter** stops and resumes, **K** pins the current instant, **R** returns to it, **Shift+K** clears it. **Backspace** rewinds three seconds. Restart without a pin to ride the leg again with its braking ruts.
-- **Signature trails** takes you across the hanging bridges of The Cathedral, the industrial Quarry, Avalanche’s snowy ridges, The Waterworks, Last Light and The Underground.
-- **Riding school** lets you watch a local, then try the same exercise. **Line analysis** shows where you braked, compressed and released, with slow-motion mistakes and a distance-matched ghost when available.
-- **Race series** adds mass starts, dual slalom, eliminator, enduro, pursuit, teams and knockout brackets. The field adapts to your results. These events have their own standings, separate from the seven regular races.
-- **GitHub mountain** surveys a public repository. Commits extend the track, recent merged PRs add tables, contributors ride with you and a release opens a cup. Refresh a saved survey to update it. Old recordings keep the course they were ridden on, including public project and rider names.
-- **Bike shop** has downhill, enduro, dirt jumper, hardtail and freeride frames. Adjust suspension, tyres, brakes and geometry. Service your parts at the **Repair stand**, or use the always-serviced stock loaner.
-- **Race office** runs three-stage championships (resets Monday UTC), seasonal races and single-life hardcore descents. See your rivals, stamps and sponsor equipment challenges at the **Clubhouse**.
-- **Freestyle** offers five Best Trick attempts, judged Slopestyle, untimed Style Jam and Game of BIKE. Land different moves for originality. Approach rails and skinnies straight, then tap A/D to balance.
-- **Trail builder** lets you sculpt dirt, set jumps and turns, add wooden features, rails and scenery, and test from a selected feature. **Esc** returns to the draft. Save versions locally or share a playable link. **Community trails** opens received designs without auto-saving them. Use **Submit for public review on GitHub** for a public listing. The curated collection changes only with a reviewed site update.
-- **Photo & film** keeps a local photo roll and lets you trim, preview and export a silent replay clip in browsers with canvas recording support. **P** saves a recording during a ride; **Shift+P** saves it at the finish, where **P** practises a section.
+## The ride
 
-**I** freezes a downhill ride outside live rooms for a free-camera photo. Change the lens, focus, exposure and time of day. Visit the **Newsstand** after a personal best or a close finish to save a print before you reload.
+`/ride/` opens the trail board. It has three groups:
 
-On downhill rides, **U/N** shifts weight forward/back and **H/J** left/right. Tap **G** for a power stroke; watch the pedals on rough ground. With a standard gamepad use the left stick to steer and pitch, right stick to shift weight, triggers for individual brakes, A to pump and B to brake. LB spins, RB whips, X/Y barspin and kick. D-pad up/down/right holds a pose, left powers a stroke. Vibration depends on controller and browser support.
+- **Long rides**: Fern Gully, Airtime, Split Cedar, High Wire, Talus Falls, Skyline. Casual, Sport or Simulation handling.
+- **Mountain singletrack**: Switchback, Ridgeline, The Descent.
+- **Short laps**: Meadow Run, Crank It Up, B-Line, A-Line Rush, Dirt Merchant, Deadfall, The Gauntlet.
 
-**E / B** work the front and rear brakes separately. Feather the rear to balance a manual. In flight they move the bike under the rider. Lean forward and release just before a crest to pre-jump. Countersteer and compress for a foot save.
+Number keys pick a trail in the group shown. Enter takes the lift, Space drops straight in, Esc returns to the board. **Ride setup** has practice mode, party laps, assists and the riding guide with every control. **Conditions** sets the weather and light. Medals, a personal-best ghost and rider kits are kept in the browser.
 
-In the air, hold **Z** with **A/D** for a progressive whip, then countersteer to catch it. **C + A/D** picks a foot; **C + S** lifts both. Hold **W / T / Y** for a no-hander, tabletop or superman, tweak with A/D and release early. Tap **Q** for a 180 into fakie (reversed steering) or twice for a 360.
+**Classic park** is the earlier set of nine trails modelled on Whistler lines (`?trail=a-line`, `crank-it-up`, `b-line`, `freight-train`, `duffman`, `dirt-merchant`, `joyride`, `schleyer`, `crabapple`).
 
-Combine a bank with **Q** for a cork, steer while flipping for an off-axis rotation or change directly between held poses. Land into a manual to connect jumps. Open the **Trick book** to name landed combinations.
+**Mountain village** (button on the board) holds the rest: ride from the summit or explore the base area, marked routes, signature trails, riding school, race series, freestyle, race office and clubhouse, GitHub mountain, bike shop and repair stand, trick book, trail builder and community trails, line analysis, photo and film, and the newsstand.
 
-### Invite-only multiplayer
+### Multiplayer rooms
 
-Build and run the game and its room server together (Node 24):
+Invite-only rooms need the room server (Node 24):
 
 ```sh
 pnpm --filter @viz/ride build
-pnpm --filter @viz/ride rooms
+pnpm --filter @viz/ride rooms        # http://127.0.0.1:5201/
 ```
 
-Open `http://127.0.0.1:5201/` → **Mountain village → Ride together**. Create a room and share its private invite with up to seven other people. Open the link in another browser to join as a rider or watch trackside. Ride party laps, follow the leader, match tricks, play BIKE, build a trail together or run a race weekend. Results are self-reported. Rooms live in memory until everyone leaves. Keep invite links private.
-
-The default server is loopback only. For friends on a trusted LAN, set `ROOMS_HOST=0.0.0.0` and `ROOMS_ORIGIN=http://<your-LAN-IP>:5201` and open that exact address. For remote use, put the service behind HTTPS, set `ROOMS_ORIGIN` to the public origin, and disable proxy buffering on `/rooms/join` so live updates arrive immediately. The static site and Vite alone don't host rooms. The room server serves only the ride build, not the repository dashboard or collector.
+Open **Mountain village → Ride together**, create a room and share the invite (up to eight riders). Results are self-reported and rooms live in memory. The server listens on loopback only. For a trusted LAN set `ROOMS_HOST=0.0.0.0` and `ROOMS_ORIGIN=http://<your-LAN-IP>:5201`. For anything public, put it behind HTTPS, set `ROOMS_ORIGIN` and turn off proxy buffering on `/rooms/join`. The static site does not host rooms.
 
 ## Run
 
 ```sh
 pnpm install
-pnpm dev    # starts SpacetimeDB (if not running), publishes the module, then the collector and web on :5173
+pnpm dev    # SpacetimeDB (if not running), publishes the module, then the collector, the dashboard (:5173) and the game (:5200)
 ```
 
-Ctrl-C stops everything `pnpm dev` started. `pnpm stdb:start` / `pnpm stdb:publish` run those steps on their own.
+Ctrl-C stops everything `pnpm dev` started. `pnpm stdb:start` and `pnpm stdb:publish` run those steps on their own. The game alone: `pnpm --filter @viz/ride dev`.
 
-Open the web URL. (`?demo` is also the fallback when the database isn't running),
-`?hour=21` forces the time of day. Click a rider to ride its repo's run in the game (Cmd-click, or Ctrl-click on Windows and Linux, for a new tab; Shift-click for its GitHub page; on a touch screen a tap offers both). A repo the game cannot build (no GitHub remote) opens its remote, or does nothing if it has none; hover a dot for its name. `?demo` shows simulated projects, `?cam=summit|descent|lift|climb|pub` jumps to a close-up, and `?follow=<repo>` tracks one rider (add `&start=0.6` to drop it mid-route).
-
-**Performance.** `?perf` shows an overlay (fps, 99th-percentile frame time, CPU and GPU ms, draw calls). The scene picks a quality tier from a short GPU benchmark at startup; `?q=low|med|high` forces one. A tier sets pixel ratio, shadow size, tree and grass counts, vegetation detail, MSAA, bloom, tilt-shift and grade, valley mist, ride-cam depth of field, and terrain detail. Any of them can be overridden, e.g. `?q=med&trees=0&bloom=1&shadow=0` (`dpr`, `samples`, `shadow`, `trees`, `cover`, `detail`, `octaves`, `bloom`, `tilt`, `grade`, `mist`, `dof`).
-
-**Sound.** Ambient sound (wind, birds, cable hum near the lifts, pub murmur, tyres on the ride cam) is synthesised in the browser and starts at your first click or key press. `M` or the button in the panel mutes it.
-
-**Ride cam.** Press `R` (or open `?ride` / `?ride=<repo>`) to ride along as one repo, Red Bull Rampage style:
-a helmet cam down the descent, a chase cam elsewhere, a drone shot from above the trees when the rider throws a trick, and a slow orbit when they park.
-`←` `→` switch rider, `V` locks the helmet or chase cam (`?shot=pov|chase` starts locked), `Esc` exits, and `● rec` records the canvas to a video file.
-
-Needs the `spacetime` CLI (`curl -sSf https://install.spacetimedb.com | sh`).
-The server must listen on `127.0.0.1` only (`pnpm dev` and `stdb:start` do); the CLI default listens on every interface.
+Needs the `spacetime` CLI (`curl -sSf https://install.spacetimedb.com | sh`). The server must listen on `127.0.0.1` only (`pnpm dev` and `stdb:start` do this; the CLI default listens on every interface).
 
 `pnpm --filter @viz/collector once` prints the current placement as JSON without touching the database.
+
+Checks: `pnpm typecheck`, `pnpm test`, `pnpm build`. Game testing (replays, browser playtests, the bot sweep, the perf soak) is in `packages/ride/TESTING.md`.
 
 ## How it fits together
 
 ```mermaid
 flowchart LR
-  git[git repos] --> C[collector]
+  gh[GitHub public API] --> C[collector]
+  git[local clones] --> C
   cl[~/.claude sessions] --> C
   C -- ingestProject / keepProjects --> DB[(SpacetimeDB module)]
-  DB -- subscription: project table --> W[three.js scene]
+  DB -- subscription --> W[dashboard]
+  gh -- hosted build --> W
+  W -- click a rider --> R[ride game]
+  gh -- GitHub mountain survey --> R
 ```
 
-- **What it can see is decided by GitHub, not your disk.** The projects are exactly the public repos github.com lists for your
-  account (unauthenticated API, so private repos can't appear; archived repos and forks you never pushed to are skipped).
-  Set `VIZ_GITHUB_USER`, or it uses whoever `gh` is logged in as. If GitHub can't be reached it shows nothing rather than guessing.
-- Local clones (found under `~/projects`, `VIZ_ROOTS=a:b`, matched by their `origin`) and Claude prompts in `~/.claude/projects`
-  (`VIZ_CLAUDE_DIR`) only add activity to those repos. Everything else on the laptop is ignored and never sent to the database.
-  Repos not cloned here still appear, positioned by their last push.
+- **GitHub decides what is shown, not your disk.** The projects are the public repos GitHub lists for the user (unauthenticated API, so private repos can't appear; archived repos and forks you never pushed to are skipped). Set `VIZ_GITHUB_USER`, or it uses whoever `gh` is logged in as. If GitHub can't be reached it shows nothing rather than guessing.
+- Local clones (under `~/projects`, or `VIZ_ROOTS=a:b`, matched by `origin`) and Claude prompts in `~/.claude/projects` (`VIZ_CLAUDE_DIR`) only add activity to those repos. Nothing else on the laptop is read or sent.
 - Activity is folded into hourly buckets and only changed projects are sent. Env: `VIZ_STDB_URI`, `VIZ_STDB_DB`.
-- A project's identity (`path` column) is its GitHub URL, so it's the same on every machine.
-- The module stores buckets, computes placement with `@viz/core` (so all clients agree), and re-places every project each minute
-  so heat keeps decaying while the collector is quiet.
-- Only the first identity to write may write again. The collector keeps its token in `~/.config/trailhead/token`;
-  if you reset the database, delete that file.
+- A project's identity (`path`) is its GitHub URL, so it is the same on every machine.
+- The module computes placement with `@viz/core`, so all clients agree, and re-places every project each minute so heat keeps decaying.
+- Only the first identity to write may write again. The collector keeps its token in `~/.config/trailhead/token`; delete it if you reset the database.
+- The hosted build (GitHub Pages) has no database: the page reads the GitHub API directly.
 
 ## Layout
 
-- `packages/core`: pure placement logic (heat decay, stages, summit capacity, hourly buckets) and tests. Tune `DEFAULTS` in `trail.ts`.
-- `packages/server`: the SpacetimeDB TypeScript module (`project`, `activity_bucket`, reducers, a one-minute scheduler) and tests.
+- `packages/core`: pure placement logic (heat decay, stages, summit capacity, hourly buckets), the GitHub repo list and the links between the two apps. Tune `DEFAULTS` in `trail.ts`.
+- `packages/server`: the SpacetimeDB TypeScript module (`project`, `activity_bucket`, reducers, a one-minute scheduler).
 - `packages/bindings`: generated client bindings. After changing the module, run `pnpm stdb:publish && pnpm stdb:generate`.
-- `packages/collector`: Node (native TS) scanner and uplink.
-- `packages/web`: Vite + three.js: smooth terrain, routes (pedal climb, two gondolas, flow trail, jump line), dirt jumps and berms, glTF bike and rider posed with inverse kinematics, shadows, bloom and a tilt-shift pass.
+- `packages/collector`: the Node scanner and uplink.
+- `packages/web`: the dashboard. Vite and three.js: terrain, routes, lifts, dirt jumps and berms, glTF riders posed with inverse kinematics, quality tiers.
+- `packages/ride`: the game. A deterministic side-profile sim (`bike.ts`, `run.ts`) drawn by a three.js ink scene (`render3d.ts`, `ink.ts`), courses from trail recipes (`park.ts`, `downhill.ts`, `long-rides.ts`) or from repos (`course.ts`, `living.ts`), record and replay, bots, the village and the room server (`rooms/`).
 
-`pnpm typecheck`, `pnpm test`, `pnpm build`.
+`pnpm build` builds the dashboard, then the game into `packages/web/dist/ride/`, which is what Pages serves.
 
 ## Credits
 
-The bike and rider are CC0 models from [tevy.dev](https://tevy.dev): [Mountain Bicycle](https://tevy.dev/models/mountain-bicycle) and [Cyclist](https://tevy.dev/models/cyclist). The trees, rocks, plants and the pub are CC0 models by [Quaternius](https://quaternius.com). See `packages/web/public/models/CREDITS.md`.
+The bike and rider are CC0 models from [tevy.dev](https://tevy.dev): [Mountain Bicycle](https://tevy.dev/models/mountain-bicycle) and [Cyclist](https://tevy.dev/models/cyclist). The trees, rocks, plants and the pub are CC0 models by [Quaternius](https://quaternius.com). The other bikes are CC BY 4.0 from vinish.dev. See `packages/web/public/models/CREDITS.md`. The game's field recordings are CC0 Freesound clips, listed in `packages/ride/public/audio/credits.txt`.
