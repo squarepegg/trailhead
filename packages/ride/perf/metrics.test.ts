@@ -53,6 +53,8 @@ describe('perf soak stats and budget', () => {
     expect(overBudget(s, budget)).toHaveLength(5);
     expect(overBudget(summarize(raw, 30, 31), { heapGrowthMB: 30 })).toEqual(['heap grew 31 MB over 30']);
     expect(overBudget(summarize({ ...raw, errors: 1 }, 30, 0), {})).toEqual(['1 errors on the page']);
+    // The hook's own frame loop keeps counting frames even if the game never runs its frame callback.
+    expect(overBudget(summarize({ ...raw, work: [] }, 30, 0), { heapGrowthMB: 30 })).toEqual(["the game's frame callback never ran"]);
   });
 
   it('fails a leak, any page error, and a soak that drew nothing', () => {

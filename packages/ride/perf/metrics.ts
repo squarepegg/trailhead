@@ -102,10 +102,11 @@ export interface Budget {
   heapGrowthMB?: number;
 }
 
-/** Each way `s` is over `b`; empty if it is inside. A limit `b` leaves out is not checked. Errors are never budgeted: any is a failure, and so is a soak that drew nothing. */
+/** Each way `s` is over `b`; empty if it is inside. A limit `b` leaves out is not checked. Errors are never budgeted: any is a failure, and so is a soak that drew nothing or where the game's own frame callback never ran (the hook counts frames in its own loop). */
 export function overBudget(s: Stats, b: Budget): string[] {
   const out: string[] = [];
   if (!(s.frames > 0)) out.push('no frames were drawn');
+  if (!(s.workP95 >= 0)) out.push("the game's frame callback never ran");
   if (b.p95 !== undefined && !(s.p95 <= b.p95)) out.push(`p95 frame ${s.p95} ms over ${b.p95}`);
   if (b.p99 !== undefined && !(s.p99 <= b.p99)) out.push(`p99 frame ${s.p99} ms over ${b.p99}`);
   if (b.workP95 !== undefined && !(s.workP95 <= b.workP95)) out.push(`p95 frame work ${s.workP95} ms over ${b.workP95}`);
