@@ -52,30 +52,44 @@ reliable open PR count (a PR opened months ago is past the feed), and it never c
 
 All unauthenticated and public-only, like the rest of the app. Checked by hand against `squarepegg/trailhead` on 2026-12-19:
 
-1. CI: `GET /repos/{o}/{r}/actions/runs?branch={default}&event=push&per_page=10`. Take the newest `head_sha`, then the latest completed
-   run per workflow on it. Closed if any concluded `failure` or `timed_out`. (The default branch comes from the repo list's
-   `default_branch`, which `ApiRepo` doesn't read yet.) Don't use check suites: on Trailhead seven apps attach suites to every commit
-   and five sit at `queued` forever.
-2. Open PRs: `GET /repos/{o}/{r}/pulls?state=open&per_page=100`, count those with `draft: false`. Avoid the search API (10 requests a
-   minute unauthenticated).
+1. CI: `GET /repos/{o}/{r}/actions/runs?branch={default}&event=push&per_page=10`. Take the newest `head_sha`, then the latest run
+   per workflow on it. The result is a state, not just a list of failures:
+   - `failed` if any completed run on that commit concluded `failure` or `timed_out` (the failed workflow names are kept);
+   - `pending` if a run on it is still queued or in progress, or if the repo's `pushed_at` is newer than that commit's newest run
+     (a push that has no runs yet: this endpoint only lists commits that already have runs, so an older red commit must not stand in
+     for a newer one);
+   - `passed` otherwise, and `none` when the repo has no push runs at all.
+   Cancelled, skipped and neutral runs are ignored. The default branch comes from the repo list's `default_branch`, which `ApiRepo`
+   doesn't read yet. Don't use check suites: on Trailhead seven apps attach suites to every commit and five sit at `queued` forever.
+2. Open PRs: `GET /repos/{o}/{r}/pulls?state=open&per_page=100`, count those with `draft: false`. One page is enough: the count only
+   needs to be "one or more" for the condition and is capped at the run's jump count for drawing, so a full page is recorded as 100+
+   and the `Link: rel="next"` pages are not fetched. Avoid the search API (10 requests a minute unauthenticated).
+3. Release, only when the events feed has no `ReleaseEvent` for the repo: `GET /repos/{o}/{r}/releases?per_page=1`.
 
-Two requests per repo. The release comes from events, or from `GET /releases?per_page=1` (one more) when the repo is outside the feed.
+So two or three requests per repo.
 
 ### Rate budget
 
-Unauthenticated calls get 60 an hour per IP. The hosted page already spends about 24 an hour (repo list and events every 5 minutes).
+Unauthenticated calls get 60 an hour per IP. The hosted page already spends 12 x (P + 1) an hour, where P is the number of 100-repo
+pages in the user's repo list (repo list and events every 5 minutes): 24 for anyone with up to 100 public repos.
 Conditional requests (`If-None-Match`) answered with 304 did not count in my test, but that test went through an authenticated proxy,
 and GitHub's docs tie the exemption to authorised requests. Don't count on it in the browser.
 
 So the hosted page can't poll every repo:
 
 - Skip repos idle 60 days or more: they are Overgrown from `pushed_at` alone, no request needed.
-- Of the rest, the 8 most recently touched, every 30 minutes: 8 x 2 x 2 = 32 an hour, 56 with the existing calls.
+- Of the rest, the 6 most recently touched (the repo lap's six), every 30 minutes. Worst case with the release request:
+  6 x 3 x 2 = 36 an hour, 60 with the existing 24. Too tight, so the release request runs at most once a day per repo (a release is
+  rare and the events feed catches recent ones): 6 x 2 x 2 + 6 x 1 / 24 is about 24 an hour, 48 with the existing calls.
+- Budget by counting, not by assumption: keep a request counter per rolling hour in `localStorage`, and skip a health refresh that
+  would take the page past 50. A user with more than 100 public repos (P > 1) then gets fewer or slower health checks instead of a
+  refused repo list.
 - Cache results in `localStorage` with their time, so a reload doesn't spend the budget again.
 - On a 403 or 429, stop until `x-ratelimit-reset` and keep showing the cached conditions.
 
-The collector has more room but should stay unauthenticated, as it is now, so the privacy rule stays simple (question 4). It can poll
-every 10 minutes alongside its repo list refresh.
+The collector runs on its own IP but is just as unauthenticated (question 4), so it uses the same cap: the 6 most recently touched
+repos every 30 minutes, the same counter, and the same backoff on 403 or 429. Polling every repo every 10 minutes would cost 12
+requests per repo an hour and pass 60 at five repos.
 
 ### Where the condition is computed
 
@@ -85,13 +99,23 @@ The same way placement is: one pure function in `@viz/core`, so the dashboard, t
 // packages/core/src/condition.ts
 export type Condition = 'closed' | 'race' | 'building' | 'overgrown' | 'open';
 export interface Health {
-  ci?: { failed: string[]; at: number };      // workflow names that failed on the newest push commit
-  openPrs?: number;                           // non-draft
+  pushedAt: number;                           // the repo's pushed_at: Overgrown reads this, not lastTouched
+  ci?: { state: 'passed' | 'failed' | 'pending' | 'none'; failed: string[]; sha: string; at: number };
+  openPrs?: number;                           // non-draft, 100 means 100 or more
   release?: { tag: string; at: number };
   checkedAt?: number;
 }
-export function conditionOf(view: Pick<ProjectView, 'lastTouched'>, health: Health, now: number, cfg = CONDITIONS): Condition;
+export function conditionOf(health: Health, now: number, cfg = CONDITIONS): Condition;
+/** Not pure over one fetch: a pending or failed fetch keeps the previous CI result. */
+export function mergeHealth(previous: Health | undefined, fetched: Partial<Health>, now: number): Health;
 ```
+
+`conditionOf` stays pure. Keeping the previous condition while CI is pending, or while a fetch fails, lives in `mergeHealth`: a
+`pending` CI state or a missing field carries the previous `ci` forward (Closed stays Closed until a newer run passes), and a result
+older than a day is dropped, which makes the repo Open.
+
+Overgrown uses `pushedAt`, not `lastTouched`. `lastTouched` counts every public event (issues, comments, stars), so a repo with
+recent issue traffic but no push for months would never go quiet.
 
 `ProjectView` gains an optional `health` and a `condition`. `buildViews` fills `condition`. The SpacetimeDB `project` table gains the
 health fields as columns added last with `.default()` (so publish needs no migration), and the module re-computes `condition` in its
@@ -134,10 +158,13 @@ The GitHub mountain (`living.ts`) should switch from its own `trailState` to `co
 
 ## Tests
 
-- **core:** `conditionOf` order of precedence, every threshold and its edge (exactly 7 days, exactly 60), no data and stale data give
-  Open, draft PRs don't count, in-progress CI keeps the previous result. Parsing the Actions and pulls responses: failure, timed out,
-  cancelled, skipped, several workflows, a newer commit with no runs yet, malformed payloads (same style as `living-data.ts`).
-- **core, budget:** a fake fetch counts requests over a simulated day of refreshes and asserts under 60 an hour, with backoff after a 403.
+- **core:** `conditionOf` order of precedence, every threshold and its edge (exactly 7 days, exactly 60 days since `pushedAt`), no
+  data gives Open, draft PRs don't count, recent issue events don't keep a repo from going Overgrown. `mergeHealth`: pending CI and a
+  failed fetch keep the previous result, a result older than a day is dropped, a newer passing run reopens a closed trail. Parsing the Actions and pulls responses: failure, timed out,
+  cancelled, skipped, several workflows, a newer push with no runs yet (pending, not the older red commit), a full page of PRs
+  (100+), malformed payloads (same style as `living-data.ts`).
+- **core, budget:** a fake fetch counts requests over a simulated day of refreshes, for 1 and for 3 repo-list pages, and asserts the
+  rolling hour never passes 60; the counter skips refreshes near the cap; backoff after a 403 or 429 waits for the reset.
 - **core, demo:** `Demo` gives at least one repo in each condition, on its fixed clock.
 - **server:** new columns default correctly, the tick re-computes `condition` as time passes.
 - **web:** `decorationOf` for each condition; a screenshot pass at `?demo` per condition with no new console errors.
