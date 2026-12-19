@@ -52,21 +52,28 @@ reliable open PR count (a PR opened months ago is past the feed), and it never c
 
 All unauthenticated and public-only, like the rest of the app. Checked by hand against `squarepegg/trailhead` on 2026-12-19:
 
-1. CI: `GET /repos/{o}/{r}/actions/runs?branch={default}&event=push&per_page=10`. Take the newest `head_sha`, then the latest run
-   per workflow on it. The result is a state, not just a list of failures:
-   - `failed` if any completed run on that commit concluded `failure` or `timed_out` (the failed workflow names are kept);
-   - `pending` if a run on it is still queued or in progress, or if the repo's `pushed_at` is newer than that commit's newest run
-     (a push that has no runs yet: this endpoint only lists commits that already have runs, so an older red commit must not stand in
-     for a newer one);
-   - `passed` otherwise, and `none` when the repo has no push runs at all.
-   Cancelled, skipped and neutral runs are ignored. The default branch comes from the repo list's `default_branch`, which `ApiRepo`
-   doesn't read yet. Don't use check suites: on Trailhead seven apps attach suites to every commit and five sit at `queued` forever.
+1. CI, in two steps:
+   - The default branch's head commit. The events feed already fetched gives it for free: the newest `PushEvent` whose `ref` is
+     `refs/heads/{default}` carries its `head` sha (checked on Trailhead's own events: `ref` and `head` are in the payload). The
+     feed is short: on Trailhead 100 events reach back only two days, mostly review comments. Only when it has no push to the
+     default branch, ask
+     `GET /repos/{o}/{r}/branches/{default}` (one request). Don't use the repo's `pushed_at` for this: it moves on a push to any branch.
+     The default branch name comes from the repo list's `default_branch`, which `ApiRepo` doesn't read yet.
+   - `GET /repos/{o}/{r}/actions/runs?head_sha={sha}&event=push&per_page=100`: every push run on that one commit, so reruns and many
+     workflows can't push a failure off the page. Keep the latest run per workflow.
+
+   The result is a state, not just a list of failures:
+   - `failed` if any of those latest runs concluded `failure` or `timed_out` (the failed workflow names are kept);
+   - `pending` if one is still queued or in progress, or if the head commit has no runs yet (it was pushed moments ago);
+   - `passed` otherwise, and `none` when the repo has never had a push run.
+   Cancelled, skipped and neutral runs are ignored. Don't use check suites: on Trailhead seven apps attach suites to every commit and
+   five sit at `queued` forever.
 2. Open PRs: `GET /repos/{o}/{r}/pulls?state=open&per_page=100`, count those with `draft: false`. One page is enough: the count only
    needs to be "one or more" for the condition and is capped at the run's jump count for drawing, so a full page is recorded as 100+
    and the `Link: rel="next"` pages are not fetched. Avoid the search API (10 requests a minute unauthenticated).
 3. Release, only when the events feed has no `ReleaseEvent` for the repo: `GET /repos/{o}/{r}/releases?per_page=1`.
 
-So two or three requests per repo.
+So usually two requests per repo (runs and pulls), at most four.
 
 ### Rate budget
 
@@ -77,18 +84,22 @@ and GitHub's docs tie the exemption to authorised requests. Don't count on it in
 
 So the hosted page can't poll every repo:
 
-- Skip repos idle 60 days or more: they are Overgrown from `pushed_at` alone, no request needed.
+- For repos idle 60 days or more, make no requests. Their CI can't have changed. A release or a newly opened PR still shows up in
+  the events feed (`ReleaseEvent`, `PullRequestEvent`), so Race day and Under construction can still outrank Overgrown from data
+  already fetched. Their older open PRs are not counted (see question 7).
 - Of the rest, the 6 most recently touched (the repo lap's six), every 30 minutes. Worst case with the release request:
   6 x 3 x 2 = 36 an hour, 60 with the existing 24. Too tight, so the release request runs at most once a day per repo (a release is
   rare and the events feed catches recent ones): 6 x 2 x 2 + 6 x 1 / 24 is about 24 an hour, 48 with the existing calls.
 - Budget by counting, not by assumption: keep a request counter per rolling hour in `localStorage`, and skip a health refresh that
   would take the page past 50. A user with more than 100 public repos (P > 1) then gets fewer or slower health checks instead of a
-  refused repo list.
+  refused repo list. This counter is per browser, and GitHub's limit is per IP, so two tabs or two people behind one router can still
+  go over. It is best effort; the real guard is the backoff below, which keeps the cached conditions on screen.
 - Cache results in `localStorage` with their time, so a reload doesn't spend the budget again.
 - On a 403 or 429, stop until `x-ratelimit-reset` and keep showing the cached conditions.
 
 The collector runs on its own IP but is just as unauthenticated (question 4), so it uses the same cap: the 6 most recently touched
-repos every 30 minutes, the same counter, and the same backoff on 403 or 429. Polling every repo every 10 minutes would cost 12
+repos every 30 minutes and the same backoff on 403 or 429. Its counter and cache persist in a file beside its token
+(`~/.config/trailhead/health.json`), so a restart doesn't reset the budget. Polling every repo every 10 minutes would cost 12
 requests per repo an hour and pass 60 at five repos.
 
 ### Where the condition is computed
@@ -99,7 +110,7 @@ The same way placement is: one pure function in `@viz/core`, so the dashboard, t
 // packages/core/src/condition.ts
 export type Condition = 'closed' | 'race' | 'building' | 'overgrown' | 'open';
 export interface Health {
-  pushedAt: number;                           // the repo's pushed_at: Overgrown reads this, not lastTouched
+  pushedAt: number;                           // the repo's pushed_at, or created_at for an empty repo (pushed_at null)
   ci?: { state: 'passed' | 'failed' | 'pending' | 'none'; failed: string[]; sha: string; at: number };
   openPrs?: number;                           // non-draft, 100 means 100 or more
   release?: { tag: string; at: number };
@@ -117,7 +128,10 @@ older than a day is dropped, which makes the repo Open.
 Overgrown uses `pushedAt`, not `lastTouched`. `lastTouched` counts every public event (issues, comments, stars), so a repo with
 recent issue traffic but no push for months would never go quiet.
 
-`ProjectView` gains an optional `health` and a `condition`. `buildViews` fills `condition`. The SpacetimeDB `project` table gains the
+The data path: `ProjectInput` gains an optional `health`. `fetchGithubProjects` fills `health.pushedAt` from the repo list (it drops
+`pushed_at` today) and the default-branch head sha from the events; the health fetch merges CI, PRs and release into it with
+`mergeHealth`. `buildViews` passes `health` through to `ProjectView` and sets `ProjectView.condition = conditionOf(health, now)`, or
+Open when there is no `health`. `Demo` builds its inputs with `health` set. The SpacetimeDB `project` table gains the
 health fields as columns added last with `.default()` (so publish needs no migration), and the module re-computes `condition` in its
 one-minute tick, because Race day and Overgrown change with time alone.
 
@@ -159,9 +173,11 @@ The GitHub mountain (`living.ts`) should switch from its own `trailState` to `co
 ## Tests
 
 - **core:** `conditionOf` order of precedence, every threshold and its edge (exactly 7 days, exactly 60 days since `pushedAt`), no
-  data gives Open, draft PRs don't count, recent issue events don't keep a repo from going Overgrown. `mergeHealth`: pending CI and a
+  data gives Open, draft PRs don't count, recent issue events don't keep a repo from going Overgrown, an empty repo (`pushed_at`
+  null) is Open, a release on a 60-day quiet repo still makes it Race day. `mergeHealth`: pending CI and a
   failed fetch keep the previous result, a result older than a day is dropped, a newer passing run reopens a closed trail. Parsing the Actions and pulls responses: failure, timed out,
-  cancelled, skipped, several workflows, a newer push with no runs yet (pending, not the older red commit), a full page of PRs
+  cancelled, skipped, several workflows, reruns (the latest per workflow wins), a head commit with no runs yet (pending), the head sha
+  from a `PushEvent` and from the branch fallback, a push to another branch not moving the head, a full page of PRs
   (100+), malformed payloads (same style as `living-data.ts`).
 - **core, budget:** a fake fetch counts requests over a simulated day of refreshes, for 1 and for 3 repo-list pages, and asserts the
   rolling hour never passes 60; the counter skips refreshes near the cap; backoff after a 403 or 429 waits for the reset.
@@ -198,3 +214,5 @@ function before three callers depend on it.
 5. **Which CI counts?** Push runs on the default branch only (this spec), or scheduled runs too? Counting the nightly perf soak would
    close Trailhead today.
 6. **Precedence.** Closed before race day: a release with a red build shows as closed. Agree?
+7. **Bot PRs on quiet repos.** Dependabot keeps PRs open on old repos. Counting them would leave a quiet repo Under construction
+   for ever. I suggest ignoring PRs from bot accounts, and not polling PRs for repos idle 60 days or more (as above).
