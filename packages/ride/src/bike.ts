@@ -1,6 +1,6 @@
 import { WALL, type Ground } from './ground.ts';
 import type { Digest } from './digest.ts';
-import { NO_TRICKS, TrickTracker, type TrickId, type Tricks } from './tricks.ts';
+import { NO_TRICKS, TrickTracker, type AirStyle, type TrickId, type Tricks } from './tricks.ts';
 import * as fm from './fmath.ts';
 import { atan, atan2 } from './fmath.ts';
 
@@ -137,7 +137,16 @@ export const wrap = (a: number): number => a - TAU * Math.round(a / TAU);
 export interface Controls {
   pedal: boolean;
   brake: boolean;
-  /** Pump: hold to load, release to push (also the bunny hop). */
+  /** Keyboard levers are switches, controller levers are independent pressures in [0, 1]. */
+  front?: boolean | number;
+  rear?: boolean | number;
+  /** One powered half-turn on the rising edge, even above auto-pedal speed. */
+  power?: boolean;
+  /** Rider mass relative to the frame: right and forward positive, range [-1, 1]. */
+  bodyX?: number;
+  bodyY?: number;
+  spin?: boolean;
+  /** Hold to compress. Where the rider extends determines drive or lift. */
   pump: boolean;
   /** A pedal stroke this tick, strength 0..1 (0 = none). Held `pedal` and strokes are separate inputs. */
   stroke: number;
@@ -145,6 +154,8 @@ export interface Controls {
   tricks: Tricks;
   /** +1 leans forward (nose down, front flip), -1 leans back (nose up, back flip). */
   lean: -1 | 0 | 1;
+  /** Rush only: left/right across the trail, independent of pitch. */
+  steer?: number;
 }
 
 export interface Landing {
@@ -158,6 +169,7 @@ export interface Landing {
   /** Distinct air tricks completed in this jump, and what they were worth before the combo multiplier. */
   tricks: TrickId[];
   trickPoints: number;
+  style?: AirStyle;
   /** Highest the bike got over the ground in this jump (m). */
   height: number;
   /** Where the wheels touched down. */
@@ -186,7 +198,7 @@ export class Bike {
   frontOn = false;
   crashed = false;
   /** Why the last crash happened. */
-  crashCause: 'head' | 'landing' | 'trick' | 'loopout' | null = null;
+  crashCause: 'head' | 'landing' | 'trick' | 'loopout' | 'overshot' | 'bars' | 'tree' | 'deck' | null = null;
   /** Rider weight offset along the bike's up axis (m): negative loaded, positive pushed. */
   ext = 0;
   time = 0;
@@ -195,6 +207,17 @@ export class Bike {
   airRot = 0;
   readonly ground: Ground;
   readonly tuning: Tuning;
+  /** Simcade contact and air tuning. Unset for the original park bike. */
+  readonly handling?: { airGravity: number; airAssist: number; airSpin: number; travel: number; rearTravel?: number; cleanAngle: number };
+  /** Pitch of the chassis relative to the rider, not part of a flip. */
+  airPitch = 0;
+  #frontSurf = 0;
+  /** Greatest suspension stroke at either wheel this tick, as a fraction of travel. */
+  stroke = 0;
+  frontStroke = 0;
+  rearStroke = 0;
+  /** Signed error relative to the landing, negative when nose-heavy. */
+  touchdownPitch = 0;
   /** Last graded landing, and a counter so a renderer can notice a new one. */
   last: Landing | null = null;
   landings = 0;
@@ -210,6 +233,8 @@ export class Bike {
    * and bouncing off them is a mistake the trail already punishes, not a trick. Derived from the course, so not hashed.
    */
   pays: (x: number) => boolean = () => true;
+  /** Optional course-specific landing window, checked before scoring. */
+  cleanAt?: (x: number) => boolean;
   totalAir = 0;
   /** Normal speed (m/s) of the last touchdown, and a counter so audio and effects notice a new one. Every touchdown counts, hops included. */
   impact = 0;
@@ -246,8 +271,9 @@ export class Bike {
     return !this.#offWall && this.speed >= WALL.stickSpeed;
   }
 
-  constructor(ground: Ground, tuning: Tuning = TUNING, x = 2, speed = 10) {
+  constructor(ground: Ground, tuning: Tuning = TUNING, x = 2, speed = 10, handling?: Bike['handling']) {
     this.ground = ground;
+    this.handling = handling;
     this.tuning = tuning;
     this.x = x;
     this.angle = atan(ground.slope(x));
@@ -269,10 +295,15 @@ export class Bike {
     return fm.hypot(this.vx, this.vy);
   }
 
-  /** What the wheels are on, for sound and dust. */
+  // The profile angle is measured along the trail. The fork, drive train
+  // and levers follow the frame, even on the first contact after a 180.
+  get facing(): number {
+    return this.jumpTricks.landsFakie ? -1 : 1;
+  }
+
   /** Nose-up angle (rad) over the surface under the rear wheel. */
   get pitch(): number {
-    return wrap(this.angle - this.#rearSurf);
+    return this.facing * wrap(this.angle - this.#rearSurf);
   }
 
   /** On the back wheel: rear down, front up. */
@@ -280,8 +311,14 @@ export class Bike {
     return this.rearOn && !this.frontOn && this.pitch > 0.05;
   }
 
+  get frontPitch(): number {
+    return this.facing * wrap(this.angle - this.#frontSurf);
+  }
+
+  #contactSurface?: 'wood' | 'rock';
+  /** What the wheels are on, for sound and dust. */
   get surface(): 'air' | 'dirt' | 'wood' | 'rock' {
-    return this.grounded ? this.ground.surfaceAt(this.x, this.y) : 'air';
+    return this.grounded ? this.#contactSurface ?? this.ground.surfaceAt(this.x, this.y) : 'air';
   }
 
   /**
@@ -294,7 +331,7 @@ export class Bike {
     const clearance = t.wheelRadius + t.wheelDrop;
     for (let s = 0.02; s <= 2.5; s += 0.02) {
       const x = this.x + this.vx * s;
-      const y = this.y + this.vy * s - 0.5 * t.gravity * s * s;
+      const y = this.y + this.vy * s - 0.5 * (this.handling?.airGravity ?? t.gravity) * s * s;
       if (y - clearance <= this.ground.height(x)) return s;
     }
     return null;
@@ -303,6 +340,12 @@ export class Bike {
   /** A touchdown is waiting out its 0.4 s before it counts as a landing (see `#resolve`). */
   get landingPending(): boolean {
     return this.#pending !== null;
+  }
+
+  /** First-contact verdict, before the 400 ms ride-away confirms points. */
+  get cleanTouchdown(): boolean {
+    const l = this.#pending?.landing;
+    return !this.crashed && !!l?.clean && (this.cleanAt?.(l.x) ?? true);
   }
 
   get grounded(): boolean {
@@ -319,7 +362,11 @@ export class Bike {
    * or on its first tick off a lip, before any trick starts (air time and rotation are carried).
    */
   fork(ground: Ground): Bike {
-    const b = new Bike(ground, this.tuning, this.x, 0);
+    const b = new Bike(ground, this.tuning, this.x, 0, this.handling);
+    b.stroke = this.stroke;
+    b.frontStroke = this.frontStroke;
+    b.rearStroke = this.rearStroke;
+    b.touchdownPitch = this.touchdownPitch;
     const pub = ['x', 'y', 'angle', 'vx', 'vy', 'w', 'spinRear', 'spinFront', 'rearOn', 'frontOn', 'crashed', 'crashCause', 'ext', 'time', 'airTime', 'airRot', 'last', 'landings', 'flips', 'clean', 'sketchy', 'combo', 'flow', 'points', 'totalAir', 'impact', 'impactSeq'] as const;
     for (const k of pub) (b as unknown as Record<string, unknown>)[k] = this[k];
     b.#extVel = this.#extVel;
@@ -337,6 +384,8 @@ export class Bike {
     b.#manualTime = this.#manualTime;
     b.#inManual = this.#inManual;
     b.#rearSurf = this.#rearSurf;
+    b.#frontSurf = this.#frontSurf;
+    b.airPitch = this.airPitch;
     b.#touch = [...this.#touch];
     b.touchdown = [...this.touchdown];
     b.#down = [...this.#down];
@@ -353,6 +402,8 @@ export class Bike {
     d.num(this.#touch.length);
     for (const n of this.#touch) d.num(n);
     d.bool(this.#down[0]).bool(this.#down[1]);
+    if (this.handling) d.num(this.#frontSurf).num(this.airPitch);
+    if (this.#contactSurface) d.str(this.#contactSurface);
     this.jumpTricks.digest(d);
     return d;
   }
@@ -367,6 +418,10 @@ export class Bike {
     this.spinRear = this.spinFront = speed / this.tuning.wheelRadius;
     this.crashed = false;
     this.crashCause = null;
+    this.#contactSurface = undefined;
+    this.frontStroke = this.rearStroke = this.stroke = this.touchdownPitch = 0;
+    this.airPitch = 0;
+    this.#frontSurf = this.angle;
     this.#offWall = false;
     this.#manualTime = 0;
     this.#inManual = false;
@@ -387,22 +442,43 @@ export class Bike {
     this.#settle();
   }
 
-  step(c: Controls): void {
+  step(c: Controls, contact?: { brakeBite: number; planted: boolean; checkGap?: (x: number) => boolean; gradeShort?: boolean; bodyY?: number; pedalDrive?: number;
+    wild?: { ground?: Ground; surface?: 'wood' | 'rock' } }): void {
+    this.#contactSurface = contact?.wild?.surface;
+    this.frontStroke = this.rearStroke = this.stroke = 0;
+    const front = Number(c.front ?? 0), rear = Number(c.rear ?? 0);
     if (!this.ground.inWall(this.x)) this.#offWall = false;
     else if (this.speed < WALL.stickSpeed) this.#offWall = true;
-    this.#pump(c.pump);
-    if (!this.grounded) this.jumpTricks.update(STEP, c.tricks, this.airTime);
+    this.#pump(c.pump, contact?.planted);
+    if (!this.grounded) this.jumpTricks.update(STEP, c.tricks, this.airTime, this.handling ? c : undefined, this.x);
+    if (this.handling) {
+      // Push/pull the frame under the rider. Only the bike changes angle:
+      // no free rotation toward a flip and no change in flight velocity.
+      const reach = this.grounded || this.airTime < 0.08 ? 0 :
+        this.facing * ((c.brake ? 0 : rear - front) * 0.45 - (contact?.bodyY ?? 0) * 0.17);
+      const shift = !reach && Math.abs(this.airPitch) < 0.0001 ? -this.airPitch : (reach - this.airPitch) * STEP * 11;
+      if (!this.grounded) this.angle += shift;
+      this.airPitch += shift;
+    }
     if (c.stroke > 0) {
       this.#strokeLeft = this.tuning.strokeTime;
       this.#strokeAmp = Math.min(1, c.stroke);
     }
     const dt = STEP / SUBSTEPS;
-    for (let i = 0; i < SUBSTEPS; i++) this.#sub(c, dt);
+    const brakeBite = contact?.brakeBite ?? 1;
+    const gap = contact?.checkGap;
+    // Two keyboard switches retain the modulated combined brake. Two
+    // triggers still act on separate wheels, even when squeezed together.
+    const combined = c.brake || (c.front === true && c.rear === true);
+    for (let i = 0; i < SUBSTEPS; i++) this.#sub(c, dt, brakeBite, combined, front, rear, contact?.bodyY ?? 0, contact?.pedalDrive ?? 0, gap, contact?.wild?.ground);
     this.time += STEP;
     const t = this.tuning;
-    this.flow = Math.max(0, this.flow - STEP * (t.flowDecay + (c.brake && this.grounded ? 1 / t.flowBrakeTime : 0)));
+    const braking = c.brake ? 1 : Math.max(front, rear);
+    this.flow = Math.max(0, this.flow - STEP * (t.flowDecay + (braking && this.grounded ? braking / t.flowBrakeTime : 0)));
     this.#strokeLeft = Math.max(0, this.#strokeLeft - STEP);
-    this.#manualTime = c.lean === -1 && this.rearOn ? this.#manualTime + STEP : 0;
+    // Feather the rear brake to bring the balance point down without
+    // getting off the back wheel. A held lever eventually drops the front.
+    this.#manualTime = c.lean === -1 && this.rearOn ? Math.max(0, this.#manualTime + STEP * (1 - 6 * rear)) : 0;
     if (!this.rearOn || this.frontOn) this.#inManual = false;
     else if (this.#manualTime > 0) this.#inManual = true;
     // Past the loop-out angle a manual cannot be saved, held or not: letting go there still falls back over.
@@ -410,11 +486,15 @@ export class Bike {
       this.crashed = true;
       this.crashCause = 'loopout';
     }
-    this.#grade();
+    if (front > rear && !c.brake && this.frontOn && !this.rearOn && this.frontPitch < -t.loopOut && !this.crashed) {
+      this.crashed = true;
+      this.crashCause = 'bars';
+    }
+    this.#grade(contact?.gradeShort || this.jumpTricks.hopping);
   }
 
   /** Rider extension, rate limited: hold to load, release to push up by what you loaded, then settle back to neutral. */
-  #pump(held: boolean): void {
+  #pump(held: boolean, planted = false): void {
     const t = this.tuning;
     const before = this.ext;
     if (held) {
@@ -426,9 +506,14 @@ export class Bike {
       this.ext = Math.max(-t.pumpDepth, this.ext - (this.grounded ? this.#loadVel : t.pumpIn) * STEP);
     } else {
       this.#loadVel = 0;
-      if (this.#wasHeld && this.ext < -0.01) this.#pushTo = (t.pumpReach * -this.ext) / t.pumpDepth;
+      // Driving through a bank or down a backside lengthens the legs to
+      // neutral. A hop, in contrast, extends past neutral and unloads both tyres.
+      if (this.#wasHeld && this.ext < -0.01) this.#pushTo = planted ? 0 : (t.pumpReach * -this.ext) / t.pumpDepth;
       if (this.#pushTo !== null) {
-        this.ext = Math.min(this.#pushTo, this.ext + t.pumpOut * STEP);
+        // Stop a planted stroke over the last few centimetres. An abrupt stop
+        // at neutral carries the chassis up and lifts both tyres off flat dirt.
+        const rate = this.#pushTo === 0 ? Math.min(t.pumpOut * 0.32, Math.sqrt(-2 * t.gravity * this.ext)) : t.pumpOut;
+        this.ext = Math.min(this.#pushTo, this.ext + rate * STEP);
         if (this.ext >= this.#pushTo) this.#pushTo = null;
       } else {
         const step = t.pumpIn * STEP;
@@ -439,7 +524,8 @@ export class Bike {
     this.#extVel = (this.ext - before) / STEP;
   }
 
-  #sub(c: Controls, dt: number): void {
+  #sub(c: Controls, dt: number, brakeBite: number, combined: boolean, front: number, rear: number,
+    bodyY: number, pedalDrive: number, gap?: (x: number) => boolean, terrain = this.ground): void {
     const t = this.tuning;
     const cos = fm.cos(this.angle);
     const sin = fm.sin(this.angle);
@@ -451,9 +537,10 @@ export class Bike {
     let dRear = 0;
     let dFront = 0;
 
+    const facing = this.facing;
     const wheels = [
-      { lx: -t.wheelbase / 2, rear: true },
-      { lx: t.wheelbase / 2, rear: false },
+      { lx: -facing * t.wheelbase / 2, rear: true },
+      { lx: facing * t.wheelbase / 2, rear: false },
     ];
     for (const wh of wheels) {
       const D = t.wheelDrop + this.ext;
@@ -464,10 +551,18 @@ export class Bike {
       const spin = wh.rear ? this.spinRear : this.spinFront;
       let drive = wh.rear && c.pedal ? t.pedalTorque * Math.max(0, 1 - spin / (t.pedalSpeed / t.wheelRadius)) : 0;
       if (wh.rear && this.#strokeLeft > 0) drive += this.#strokeAmp * Math.min(t.strokeTorque, t.strokePower / Math.max(Math.abs(spin), 4));
-      if (c.brake) drive -= Math.sign(spin) * Math.min(t.brakeTorque, Math.abs(spin) * t.wheelInertia * 60);
+      if (wh.rear && pedalDrive) drive += pedalDrive * Math.min(t.strokeTorque, t.strokePower / Math.max(Math.abs(spin), 4));
+      if (combined) drive -= Math.sign(spin) * Math.min(t.brakeTorque * brakeBite, Math.abs(spin) * t.wheelInertia * 60);
       let reaction = 0;
-      const hit = this.ground.nearest(px, py, t.wheelRadius, this.holdingWall);
+      const hit = terrain.nearest(px, py, t.wheelRadius, this.holdingWall);
       if (hit) {
+        // A transfer cuts away just one lane of the shared ground profile.
+        // A tyre dipping below the missing deck cases it; never apply its spring.
+        if (gap?.(hit.qx)) {
+          this.crashed = true;
+          this.crashCause = 'landing';
+          return;
+        }
         const nx = hit.below ? hit.nx : hit.d > 1e-6 ? (px - hit.qx) / hit.d : hit.nx;
         const ny = hit.below ? hit.ny : hit.d > 1e-6 ? (py - hit.qy) / hit.d : hit.ny;
         const pen = hit.below ? t.wheelRadius + hit.d : t.wheelRadius - hit.d;
@@ -475,11 +570,23 @@ export class Bike {
         const vcy = this.vy + this.w * rx - this.#extVel * cos;
         const vn = vcx * nx + vcy * ny;
         if (!this.rearOn && !this.frontOn && vn < 0) this.#approach = Math.max(this.#approach, -vn);
-        const fn = Math.max(0, t.spring * pen - (vn < 0 ? t.damper : t.reboundDamper) * vn);
+        let spring = t.spring * pen;
+        if (this.handling) {
+          // Progressive end stop: compliant through the first half of travel,
+          // then the bumper loads rapidly before the frame strikes the dirt.
+          const travel = pen / (wh.rear ? this.handling.rearTravel ?? this.handling.travel : this.handling.travel);
+          const fraction = Math.min(1, travel);
+          if (wh.rear) this.rearStroke = Math.max(this.rearStroke, fraction);
+          else this.frontStroke = Math.max(this.frontStroke, fraction);
+          this.stroke = Math.max(this.stroke, fraction);
+          const stop = Math.max(0, travel - 0.55);
+          spring *= 1 + 4 * stop * stop;
+        }
+        const fn = Math.max(0, spring - (vn < 0 ? t.damper : t.reboundDamper) * vn);
         const tx = ny;
         const ty = -nx;
         const slip = vcx * tx + vcy * ty - spin * t.wheelRadius;
-        const lim = t.grip * (this.ground.onRock(hit.qx) ? t.rockGrip : 1) * fn;
+        const lim = t.grip * (this.#contactSurface === 'rock' || this.ground.onRock(hit.qx) ? t.rockGrip : 1) * fn;
         const ft = Math.max(-lim, Math.min(lim, -t.slipStiffness * slip));
         const Fx = fn * nx + ft * tx;
         const Fy = fn * ny + ft * ty;
@@ -490,6 +597,7 @@ export class Bike {
         torque += (cx - this.x) * Fy - (cy - this.y) * Fx;
         reaction = t.wheelRadius * ft;
         if (wh.rear) this.#rearSurf = atan2(-nx, ny);
+        else if (this.handling || c.front) this.#frontSurf = atan2(-nx, ny);
         const w = wh.rear ? 0 : 1;
         if (!this.#down[w]) {
           this.#down[w] = true;
@@ -509,17 +617,28 @@ export class Bike {
           else frontOn = true;
         }
       }
-      const d = (drive - reaction - 0.05 * spin) / t.wheelInertia;
+      let d = (drive - reaction - 0.05 * spin) / t.wheelInertia;
+      const pressure = wh.rear ? rear : front;
+      if (!combined && pressure) {
+        // Full lever pressure can lock an unloaded tyre. Resolve after the
+        // tyre reaction, so static braking holds zero spin without reversing.
+        const next = spin + d * dt;
+        const limit = t.brakeTorque * brakeBite * (wh.rear ? 1.65 : 2.15) * pressure / t.wheelInertia;
+        d -= Math.sign(next) * Math.min(limit, Math.abs(next) / dt);
+      }
       if (wh.rear) dRear = d;
       else dFront = d;
     }
 
     for (const [pt, soft, isHead] of [[HEAD, 1, true], [FRAME, 0.5, false]] as const) {
-      const rx = pt.x * cos - pt.y * sin;
-      const ry = pt.x * sin + pt.y * cos;
+      const head = isHead && this.airPitch !== 0;
+      const c = head ? fm.cos(this.angle - this.airPitch) : cos;
+      const s = head ? fm.sin(this.angle - this.airPitch) : sin;
+      const rx = facing * pt.x * c - pt.y * s;
+      const ry = facing * pt.x * s + pt.y * c;
       const px = this.x + rx;
       const py = this.y + ry;
-      const hit = this.ground.nearest(px, py, pt.r, this.holdingWall, true);
+      const hit = terrain.nearest(px, py, pt.r, this.holdingWall, true);
       if (!hit) continue;
       if (isHead) {
         if (!this.crashed) this.crashCause = 'head';
@@ -538,18 +657,33 @@ export class Bike {
     const airborne = !rearOn && !frontOn;
     if (airborne) {
       // Rate control: lean sets the spin, letting go stops it (or, with the assist, turns toward the landing slope).
-      let target = c.lean * -t.airSpin;
-      if (c.lean === 0 && t.landingAssist > 0) {
+      if (this.handling) fy -= t.mass * (this.handling.airGravity - t.gravity);
+      const assist = this.handling?.airAssist ?? t.landingAssist;
+      // Full rotation authority off the lip and through a committed flip;
+      // finer pitch control when lining up the wheels on the way down.
+      const spin = this.handling
+        ? this.handling.airSpin * (0.55 + 0.45 * Math.min(1, Math.max(0, this.vy / 6, (Math.abs(this.w) - 3.2) / 2)))
+        : t.airSpin;
+      let target = -c.lean * spin;
+      if (c.lean === 0 && assist > 0) {
         const ahead = this.x + this.vx * 0.35;
-        const err = wrap(atan(this.ground.slope(ahead)) - this.angle);
-        target = t.landingAssist * Math.max(-4, Math.min(4, 4 * err));
+        const err = wrap(atan(this.ground.slope(ahead)) - this.angle + this.airPitch);
+        target = assist * Math.max(-4, Math.min(4, 4 * err));
       }
       torque += Math.max(-600, Math.min(600, t.airRate * (target - this.w)));
     } else {
-      if (c.lean === -1 && rearOn) {
+      if (bodyY) torque -= facing * bodyY * 0.18 * t.mass * t.gravity;
+      if (front > rear && !combined && frontOn && c.lean >= 0 && this.vx > 3) {
+        // Move over the front axle. Leaning into full pressure carries the
+        // centre of mass past it; sitting back or releasing sets the rear down.
+        const target = -(0.38 + c.lean * 0.63) * Math.min(1, brakeBite * t.brakeTorque / 120);
+        const load = front - rear;
+        torque += load * (facing * t.manualHold * (target - this.frontPitch) - (t.angularDamping + MANUAL_DAMPING) * this.w);
+        if (load < 1) torque -= (1 - load) * (c.lean * t.leanTorque + t.angularDamping * this.w);
+      } else if (c.lean === -1 && rearOn) {
         // Manual: the rider's weight goes back and holds the front up at a balance point, which drifts up for as long as you hold.
         const target = t.manualBalance + t.manualCreep * this.#manualTime;
-        torque += t.manualHold * (target - wrap(this.angle - this.#rearSurf)) - (t.angularDamping + MANUAL_DAMPING) * this.w;
+        torque += facing * t.manualHold * (target - this.pitch) - (t.angularDamping + MANUAL_DAMPING) * this.w;
       } else torque -= c.lean * t.leanTorque + t.angularDamping * this.w;
     }
 
@@ -566,7 +700,7 @@ export class Bike {
     if (airborne) this.airRot += this.w * dt;
   }
 
-  #grade(): void {
+  #grade(gradeShort = false): void {
     const t = this.tuning;
     if (!this.grounded) {
       this.airTime += STEP;
@@ -584,7 +718,7 @@ export class Bike {
       this.impactSeq++;
       this.#approach = 0;
       this.touchdown = [...this.#touch];
-      const trick = this.jumpTricks.finish();
+      const trick = this.jumpTricks.finish(this.handling ? this.airRot : 0);
       if (this.impact >= t.bailImpact && !this.crashed) {
         this.crashed = true;
         this.crashCause = 'landing';
@@ -593,12 +727,17 @@ export class Bike {
         this.crashed = true;
         this.crashCause = 'trick';
       }
-      if (this.airTime >= t.minAir) {
-        const misalign = Math.abs(wrap(this.angle - atan(this.ground.slope(this.x))));
+      // Low wooden drops and roller doubles are intentional jumps even
+      // when they don't have the airtime of a full tabletop.
+      if (this.airTime >= t.minAir || (gradeShort && this.airTime >= 0.1)) {
+        this.touchdownPitch = wrap(this.angle - atan(this.ground.slope(this.x)));
+        const misalign = Math.abs(this.touchdownPitch);
         const flips = Math.floor(Math.abs(this.airRot) / TAU + 0.2);
         // Cased if any wheel that touched down came down on a deck.
         const cased = this.#touch.some((x) => this.ground.casedAt(x));
-        this.#pending = { at: this.time + 0.4, landing: { clean: misalign < t.cleanAngle && trick.botched !== 'tap' && !cased, misalign, airTime: this.airTime, flips, points: 0, tricks: trick.names, trickPoints: trick.points, height: this.#peak, x: this.x, ...(cased ? { cased } : {}) } };
+        const clean = misalign < (this.handling?.cleanAngle ?? t.cleanAngle) && trick.botched !== 'tap' && !cased;
+        this.#pending = { at: this.time + 0.4, landing: { clean, misalign, airTime: this.airTime, flips, points: 0, tricks: trick.names,
+          trickPoints: trick.points, ...(trick.style && { style: trick.style }), height: this.#peak, x: this.x, ...(cased ? { cased } : {}) } };
       }
       this.airTime = 0;
       this.airRot = 0;
@@ -622,6 +761,7 @@ export class Bike {
     if (p && this.time >= p.at) {
       this.#pending = null;
       const l = p.landing;
+      if (this.cleanAt && !this.cleanAt(l.x)) l.clean = false;
       this.totalAir += l.airTime;
       if (l.clean && !this.pays(l.x)) {
         this.clean++;

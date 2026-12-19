@@ -1,0 +1,37 @@
+.lodge .bike-preview {
+  display: block;
+  width: 100%;
+  height: clamp(110px, 20vh, 195px);
+  margin-bottom: 12px;
+  background: linear-gradient(#a6e4e1, #f9efce 68%, #67ac9c 68%);
+  border-radius: 8px;
+}
+.lodge .paint-label {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  margin: 6px 0 2px;
+  font-weight: 850;
+}
+.lodge .paint-label small, .lodge .paint-note { color: var(--muted); }
+.lodge .paint-row, .lodge .sticker-row { display: grid; grid-template-columns: repeat(7, 1fr); gap: 2px; }
+.lodge .paint-row button { height: 39px; }
+.lodge .paint-row span {
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  background: var(--paint);
+  box-shadow: inset 0 -4px #102c3326, inset 0 0 0 1.5px #152e3366;
+}
+.lodge .paint-row [aria-pressed=true] span { box-shadow: inset 0 -4px #102c3326, 0 0 0 2px var(--paper), 0 0 0 4px var(--ink); }
+.lodge .sticker-row { grid-template-columns: repeat(5, 1fr); }
+.lodge .sticker-row button { flex-direction: column; gap: 5px; min-height: 48px; font-size: 12px; }
+.lodge .sticker-row svg { width: min(80%, 48px); border-radius: 2px; }
+.lodge .sticker-row [aria-pressed=true] { color: var(--paper); background: var(--ink); }
+.lodge .paint-note { margin-top: 12px; }
+@media (max-width: 800px), (max-height: 520px) {
+  .lodge[data-page=garage] .terrain { height: min(23vw, 130px); }
+  .lodge[data-page=garage] .caption { display: none; }
+  .lodge .bike-preview { height: min(43vw, 185px); }
+  .lodge .paint-row button { height: 44px; }
+}

@@ -6,9 +6,18 @@
     <title>Trailhead Ride</title>
     <style>
       html, body { margin: 0; height: 100%; overflow: hidden; background: #cfd8dc; font: 14px system-ui, sans-serif; touch-action: none; user-select: none; }
-      canvas { display: block; width: 100vw; height: 100vh; }
+      canvas { display: block; }
       /* The 2.5D view puts its WebGL canvas behind this one, which then carries only the HUD. */
-      #c { position: relative; z-index: 1; }
+      #c { position: relative; z-index: 1; width: 100vw; height: 100vh; }
+      #riders { position: fixed; z-index: 2; top: 78px; left: 8px; display: flex; align-items: center; gap: 2px; padding: 2px; color: #fffdf4; background: #152e33; }
+      #riders.low { top: auto; bottom: 1px; }
+      #riders kbd { padding: 0 5px; font: bold 12px monospace; color: #ffbd65; }
+      #riders button { display: flex; gap: 5px; align-items: center; height: 24px; border: 0; padding: 0 7px 0 4px; background: transparent; color: inherit; font: 700 12px system-ui; cursor: pointer; }
+      #riders button:hover { background: #36565a; }
+      #riders button[aria-pressed=true] { background: #fffdf4; color: #152e33; }
+      #riders button:focus-visible { outline: 2px solid #ffab43; }
+      #riders canvas { width: 20px; height: 20px; }
+      @media (max-width: 440px) { #home span { display: none; } }
       #tune { position: fixed; top: 8px; right: 8px; background: #fffc; padding: 8px; font-size: 12px; max-height: 95vh; overflow: auto; }
       /* The way back to the dashboard: bottom right, clear of the HUD lines the canvas draws. */
       #home { position: fixed; right: 12px; bottom: 8px; z-index: 2; padding: 4px 9px; border-radius: 5px; color: #fff; background: #0b1026b3; font-size: 12px; text-decoration: none; }
@@ -18,7 +27,8 @@
   </head>
   <body>
     <canvas id="c"></canvas>
-    <a id="home" href="../" title="Back to the dashboard: every repo on the mountain">⛰ back to the mountain</a>
+    <div id="riders" role="group" aria-label="Choose rider" title="V switches rider"><kbd>V</kbd></div>
+    <a id="home" href="../" aria-label="Back to the mountain" title="Back to the dashboard: every repo on the mountain">⛰<span> back to the mountain</span></a>
     <script type="module" src="/src/main.ts"></script>
   </body>
 </html>

@@ -4,6 +4,11 @@ import { buildCourse, type Course } from './course.ts';
 import { buildTrail, trailById } from './park.ts';
 import { Digest } from './digest.ts';
 import { Run } from './run.ts';
+import type { Activity, SessionMode } from './activity.ts';
+import { activityCourse, validateActivity } from './drop.ts';
+import { validSetup } from './bikes.ts';
+import { validRuts } from './handling.ts';
+import { CONDITIONS, DIFFICULTIES, EVENTS, SUPPORTED_PHYSICS, type Condition, type CrewEvent, type Difficulty } from './mountain.ts';
 import { NO_TRICKS, type TrickId } from './tricks.ts';
 import { changed, set, snapshot, type Overrides } from './tunables.ts';
 
@@ -69,10 +74,20 @@ export interface Recording {
     tune: Overrides;
     /** A bike park trail's id (`views` is then empty): the course is that trail, not one built from repos. */
     trail?: string;
+    /** Long park rides only. Recordings made before difficulty selection use Simulation. */
+    difficulty?: Difficulty;
+    physics?: number;
   };
-  run: {
+  run: SessionMode & {
+    speed?: number;
     /** Start point (m), the `?at=` of the page. */
     at: number;
+    /** Assists change recorded controls; ride modes also change simulation rules. */
+    party?: boolean;
+    event?: CrewEvent;
+    section?: number;
+    condition?: Condition;
+    practice?: boolean;
     /** Tunables that differed from the shipped defaults when the run started. */
     tune: Overrides;
   };
@@ -90,20 +105,68 @@ export interface Recording {
 
 const LEAN_BACK = 8;
 const LEAN_FWD = 16;
+const LEFT = 2048;
+const RIGHT = 4096;
+const FRONT = 8192;
+const REAR = 16384;
+const SPIN = 32768;
 const TRICK_BIT: Record<TrickId, number> = { whip: 32, barspin: 64, kick: 128, hands: 256, table: 512, superman: 1024 };
 const TRICK_IDS = Object.keys(TRICK_BIT) as TrickId[];
 
-/** Controls as one integer (stroke aside): pedal 1, pump 2, brake 4, lean back 8, lean forward 16, then one bit per trick. */
+// Keep the low 16 bits exactly as recorded by the original keyboard.
+// Above them pack hundredths by mixed radix, *not* bit shifts (JS truncates
+// to int32). 65536 × 2 × 100 × 101² × 201² < 2^53, including both triggers
+// at once. A zero steering digit means full deflection if a direction is set.
+const BUTTONS = 65536;
+const MAX_MASK = BUTTONS * 2 * 100 * 101 * 101 * 201 * 201 - 1;
+const axis = (v: number) => Math.round(Math.max(-1, Math.min(1, v)) * 100);
+const signed = (n: number) => n < 0 ? 100 - n : n;
+const unpack = (n: number) => (n > 100 ? 100 - n : n) / 100;
+
+export function validMask(m: number): boolean {
+  if (!Number.isSafeInteger(m) || m < 0 || m > MAX_MASK || (m & 24) === 24 || (m & (LEFT | RIGHT)) === (LEFT | RIGHT)) return false;
+  // Reject extensions without their direction or with conflicting lever bits.
+  return m < BUTTONS || encode(decode(m)) === m;
+}
+
+/** Controls as one integer (the sandbox's variable-strength stroke aside). */
 export function encode(c: Controls): number {
   let m = (c.pedal ? 1 : 0) | (c.pump ? 2 : 0) | (c.brake ? 4 : 0) | (c.lean < 0 ? LEAN_BACK : c.lean > 0 ? LEAN_FWD : 0);
+  const steer = c.steer ? axis(c.steer) : 0;
+  if (steer) m |= steer < 0 ? LEFT : RIGHT;
+  if (c.front === true) m |= FRONT;
+  if (c.rear === true) m |= REAR;
+  if (c.spin) m |= SPIN;
   for (const id of TRICK_IDS) if (c.tricks[id]) m |= TRICK_BIT[id];
-  return m;
+  const front = typeof c.front === 'number' ? Math.max(0, axis(c.front)) : 0;
+  const rear = typeof c.rear === 'number' ? Math.max(0, axis(c.rear)) : 0;
+  const body = signed(axis(c.bodyX ?? 0)) + 201 * signed(axis(c.bodyY ?? 0));
+  const levers = front + 101 * (rear + 101 * body);
+  return m + BUTTONS * (Number(!!c.power) + 2 * (Math.abs(steer) % 100 + 100 * levers));
 }
 
 export function decode(m: number, stroke = 0): Controls {
   const tricks = { ...NO_TRICKS };
   for (const id of TRICK_IDS) tricks[id] = (m & TRICK_BIT[id]) !== 0;
-  return { pedal: (m & 1) !== 0, pump: (m & 2) !== 0, brake: (m & 4) !== 0, lean: m & LEAN_BACK ? -1 : m & LEAN_FWD ? 1 : 0, stroke, tricks };
+  const c: Controls = { pedal: (m & 1) !== 0, pump: (m & 2) !== 0, brake: (m & 4) !== 0, lean: m & LEAN_BACK ? -1 : m & LEAN_FWD ? 1 : 0, stroke, tricks };
+  if (m & (LEFT | RIGHT)) c.steer = m & LEFT ? -1 : 1;
+  if (m & FRONT) c.front = true;
+  if (m & REAR) c.rear = true;
+  if (m & SPIN) c.spin = true;
+  if (m >= BUTTONS) {
+    let n = Math.floor(m / BUTTONS);
+    if (n % 2) c.power = true;
+    n = Math.floor(n / 2);
+    if (n % 100 && c.steer) c.steer *= (n % 100) / 100;
+    n = Math.floor(n / 100);
+    if (n % 101) c.front = (n % 101) / 100;
+    n = Math.floor(n / 101);
+    if (n % 101) c.rear = (n % 101) / 100;
+    n = Math.floor(n / 101);
+    if (n % 201) c.bodyX = unpack(n % 201);
+    if (n >= 201) c.bodyY = unpack(Math.floor(n / 201));
+  }
+  return c;
 }
 
 export function outcomeOf(run: Run, hash: string, ticks: number): Outcome {
@@ -125,11 +188,12 @@ export function outcomeOf(run: Run, hash: string, ticks: number): Outcome {
 }
 
 /** The course a recording's course fields describe, built with whatever tunables are set now. */
-function build(c: Recording['course']): Course {
+function build(c: Recording['course'], event?: CrewEvent, activity?: Activity): Course {
+  if (activity) return activityCourse(activity);
   if (c.trail === undefined) return buildCourse(c.views, c.now);
   const t = trailById(c.trail);
   if (!t) throw new Error(`recording rides the trail ${c.trail}, which this build does not have`);
-  return buildTrail(t);
+  return buildTrail(t, event, c.difficulty);
 }
 
 /** The course a recording rides, built as it was: its tunables set for the build, then put back. */
@@ -137,7 +201,7 @@ export function courseOf(rec: Recording): Course {
   const before = snapshot();
   try {
     set(rec.course.tune);
-    return build(rec.course);
+    return build(rec.course, rec.run.event, rec.run.activity);
   } finally {
     set({}, before);
   }
@@ -186,6 +250,12 @@ export class Recorder {
     if (last && last[0] === m) last[1]++;
     else this.#inputs.push([m, 1]);
     if (c.stroke) this.#strokes.push([this.#ticks, c.stroke]);
+    // A caller other than the gamepad may supply more than two decimals.
+    // Step the exact quantized values on the original ride as well.
+    if ((c.steer && c.steer !== axis(c.steer) / 100) ||
+        (c.bodyX && c.bodyX !== axis(c.bodyX) / 100) || (c.bodyY && c.bodyY !== axis(c.bodyY) / 100) ||
+        (typeof c.front === 'number' && c.front !== Math.max(0, axis(c.front)) / 100) ||
+        (typeof c.rear === 'number' && c.rear !== Math.max(0, axis(c.rear)) / 100)) c = decode(m, c.stroke);
     run.step(c);
     run.digest(this.#digest);
     this.#ticks++;
@@ -196,10 +266,54 @@ export class Recorder {
     this.#tune.push({ t: this.#ticks, g, k, v });
   }
 
+  /** Branch the practice run at an earlier tick. Reuse the built trail, but
+   * rebuild all private suspension, timer, checkpoint and hash state from input.
+   * The observer reconstructs section clocks on that same timeline. */
+  rewind(run: Run, ticks: number, observe: (ride: Run) => void): { run: Run; recorder: Recorder } {
+    if (!run.practice) throw new Error('Rewind is only available in practice');
+    const stop = Math.max(0, this.#ticks - ticks);
+    set(this.#head.run.tune);
+    const branch = new Run(run.course, TUNING, this.#head.run.at, run.startSpeed, false, run);
+    const recorder = new Recorder({ ...this.#head, at: this.#head.run.at });
+    let event = 0, stroke = 0;
+    for (const [mask, count] of this.#inputs) {
+      if (recorder.ticks >= stop) break;
+      const c = decode(mask);
+      for (let i = 0; i < count && recorder.ticks < stop; i++) {
+        const t = recorder.ticks;
+        while (this.#tune[event]?.t === t) {
+          const { g, k, v } = this.#tune[event++]!;
+          recorder.tune(g, k, v);
+          set({ [g]: { [k]: v } }, snapshot());
+        }
+        c.stroke = this.#strokes[stroke]?.[0] === t ? this.#strokes[stroke++]![1] : 0;
+        recorder.step(branch, c);
+        observe(branch);
+      }
+    }
+    return { run: branch, recorder };
+  }
+
   /** The recording so far, with what `run` (the run recorded) has come to as its `expect`. */
   recording(run: Run): Recording {
+    const head = structuredClone(this.#head);
+    if (run.rush) {
+      head.run.condition = run.condition;
+      if (run.activity) head.run.activity = run.activity;
+      else if (run.course.trail?.wild) {
+        head.course.difficulty = run.course.trail.wild.difficulty ?? 'simulation';
+        if (head.course.difficulty !== 'simulation') head.course.physics = SUPPORTED_PHYSICS;
+      }
+      if (run.setup) head.run.setup = run.setup;
+      if (run.startSpeed !== 12) head.run.speed = run.startSpeed;
+      if (run.initialRuts?.length) head.run.initialRuts = run.initialRuts;
+      head.run.practice = run.practice;
+      if (run.party) head.run.party = true;
+      if (run.event) head.run.event = run.event;
+      if (run.section !== undefined) head.run.section = run.section;
+    }
     return {
-      ...structuredClone(this.#head),
+      ...head,
       ticks: this.#ticks,
       inputs: this.#inputs.map(([m, n]) => [m, n]),
       ...(this.#strokes.length ? { strokes: this.#strokes.map(([t, s]) => [t, s]) } : {}),
@@ -217,17 +331,33 @@ export function check(x: unknown): Recording {
   if (!r.course || !Array.isArray(r.course.views) || typeof r.course.now !== 'number' || !Array.isArray(r.inputs) || typeof r.ticks !== 'number') {
     throw new Error('recording is missing its course or inputs');
   }
-  if (!Number.isInteger(r.ticks) || r.ticks < 0) throw new Error(`recording has ${r.ticks} ticks`);
+  if (!Number.isSafeInteger(r.ticks) || r.ticks < 0) throw new Error(`recording has ${r.ticks} ticks`);
   for (const e of r.inputs) {
-    if (!Array.isArray(e) || e.length !== 2 || !Number.isInteger(e[0]) || e[0] < 0 || !Number.isInteger(e[1]) || e[1] < 1) {
+    if (!Array.isArray(e) || e.length !== 2 || !validMask(e[0]) || !Number.isSafeInteger(e[1]) || e[1] < 1) {
       throw new Error(`recording has a bad input run: ${JSON.stringify(e)}`);
     }
   }
   const n = r.inputs.reduce((s, [, k]) => s + k, 0);
   if (n !== r.ticks) throw new Error(`recording has ${n} ticks of input for ${r.ticks} ticks`);
   if (!isOverrides(r.course.tune)) throw new Error('recording has bad course tunables');
-  if (r.course.trail !== undefined && !trailById(r.course.trail)) throw new Error(`recording rides the trail ${String(r.course.trail)}, which this build does not have`);
   if (!r.run || typeof r.run !== 'object' || !Number.isFinite(r.run.at) || !isOverrides(r.run.tune)) throw new Error('recording is missing its run');
+  if (r.run.activity !== undefined) validateActivity(r.run.activity);
+  else if (r.course.trail !== undefined && !trailById(r.course.trail)) throw new Error(`recording rides the trail ${String(r.course.trail)}, which this build does not have`);
+  if (r.course.difficulty !== undefined && (r.run.activity || !trailById(r.course.trail)?.wild || !DIFFICULTIES.includes(r.course.difficulty))) {
+    throw new Error('invalid long ride difficulty');
+  }
+  if (r.course.difficulty && r.course.difficulty !== 'simulation' && r.course.physics !== SUPPORTED_PHYSICS) {
+    throw new Error('This recording uses incompatible long ride physics.');
+  }
+  if (r.run.setup !== undefined && !validSetup(r.run.setup)) throw new Error('invalid bike setup');
+  if (r.run.initialRuts !== undefined && !validRuts(r.run.initialRuts)) throw new Error('invalid trail wear');
+  if (r.run.speed !== undefined && (!Number.isFinite(r.run.speed) || r.run.speed < 0 || r.run.speed > 100)) throw new Error('invalid start speed');
+  if (r.run.condition !== undefined && !CONDITIONS.includes(r.run.condition)) throw new Error('unknown ride condition');
+  if (r.run.practice !== undefined && typeof r.run.practice !== 'boolean') throw new Error('invalid practice setting');
+  if (r.run.party !== undefined && (typeof r.run.party !== 'boolean' || (r.run.party && r.run.practice))) throw new Error('invalid party setting');
+  if (r.run.event !== undefined && !EVENTS.includes(r.run.event)) throw new Error('unknown trail event');
+  if (r.run.section !== undefined && (!r.run.practice || !Number.isInteger(r.run.section) || r.run.section < 0)) throw new Error('invalid practice section');
+  if ((r.run.party || r.run.event || r.run.section !== undefined) && !trailById(r.course.trail)?.downhill) throw new Error('expected downhill trail');
   // Playback walks strokes and tune events in tick order.
   let last = -1;
   for (const e of r.strokes ?? []) {
@@ -275,9 +405,9 @@ export class Playback {
     this.rec = check(rec);
     try {
       this.unknown.push(...set(rec.course.tune));
-      this.course = build(rec.course);
+      this.course = build(rec.course, rec.run.event, rec.run.activity);
       this.unknown.push(...set(rec.run.tune));
-      this.run = new Run(this.course, TUNING, rec.run.at);
+      this.run = new Run(this.course, TUNING, rec.run.at, rec.run.speed, true, rec.run);
     } catch (e) {
       set({}, this.#before);
       throw e;

@@ -6,13 +6,21 @@ import { DEMO_NOW, MAP, type Course, type Section, type SectionKind, type Stretc
 import { Bike, NO_INPUT, TUNING } from './bike.ts';
 import { Ground, PathBuilder, type Feature } from './ground.ts';
 import { Plan } from './plan.ts';
+import { A_LINE_RUSH } from './rush.ts';
+import { B_LINE, CRANK_IT_UP, DEADFALL, DIRT_MERCHANT, GAUNTLET, MEADOW_RUN } from './downhill.ts';
+import { WEAVES, type Track } from './tread.ts';
+import { CREW } from './rivals.ts';
+import { LONG_RIDES } from './long-rides.ts';
+import { NATURAL_RIDES } from './natural-rides.ts';
+import type { Difficulty } from './mountain.ts';
+import { wildCourse, type Wild } from './wild.ts';
 
 /**
  * A bike park: trails modelled on real Whistler Bike Park lines, each its own course with its own grade, style and features. The
  * numbers each one is modelled on are Trailforks' (`real`), read 2026-12-13. A game trail drops more than the real one: the game's air
  * drag is about twice a real rider's, so it takes more fall to carry the same speed. `park.test.ts` holds each trail to its grade.
  */
-export type TrailGrade = 'blue' | 'black' | 'double-black' | 'pro';
+export type TrailGrade = Stretch['rating'];
 
 /** What a trail is like on the mountain: Trailforks' numbers for the section it is modelled on. */
 export interface RealTrail {
@@ -31,9 +39,14 @@ export interface Trail {
   id: string;
   name: string;
   grade: TrailGrade;
+  /** Downhill races use steering and tyre contact; the replica park stays side-on. */
+  downhill?: boolean;
+  track?: Track;
+  wild?: Wild;
+  secret?: { name: string; x0: number; x1: number; side: number; offset: number };
   /** What riding it is about, for the chooser. */
   about: string;
-  real: RealTrail;
+  real: RealTrail | null;
   /** `PARK_LINE` values for this trail's jumps (the rest are `PARK_LINE`'s). */
   line: Partial<ParkLine>;
   /**
@@ -282,9 +295,27 @@ export class TrailBuilder {
 }
 
 /** Which ride style a trail's stretch reports, for the renderers that key on it. */
-const STYLE: Record<TrailGrade, Stretch['style']> = { blue: 'flow', black: 'send', 'double-black': 'tech', pro: 'send' };
+const STYLE: Record<TrailGrade, Stretch['style']> = { green: 'flow', blue: 'flow', black: 'send', 'double-black': 'tech', pro: 'send' };
 
-export const TRAILS: readonly Trail[] = [
+/** A solo skills line, separate from the nine mountain replicas. */
+export const HIGH_ROAD: Trail = {
+  id: 'high-road', name: 'High Road', grade: 'black', real: null,
+  about: 'Hop onto three raised decks and land their drops cleanly.',
+  line: {}, brake: false, hue: 36,
+  build(t) {
+    for (const [label, grade] of [['Warm-up', 0.09], ['Step it up', 0.14], ['Last chance', 0.2]] as const) {
+      t.section('flow', label, () => {
+        t.go(-grade, 38, 12);
+        t.chunk(C.fork);
+      });
+    }
+  },
+};
+
+export const DOWNHILL: readonly Trail[] = [MEADOW_RUN, CRANK_IT_UP, B_LINE, A_LINE_RUSH, DIRT_MERCHANT, DEADFALL, GAUNTLET];
+export const RIDES: readonly Trail[] = [...LONG_RIDES, ...NATURAL_RIDES, ...DOWNHILL];
+
+export const TRAILS: readonly (Trail & { real: RealTrail; grade: Exclude<TrailGrade, 'green'> })[] = [
   {
     id: 'crank-it-up',
     name: 'Crank It Up',
@@ -583,14 +614,14 @@ export const TRAILS: readonly Trail[] = [
 ];
 
 export function trailById(id: string | null | undefined): Trail | undefined {
-  return TRAILS.find((t) => t.id === id);
+  return id === HIGH_ROAD.id ? HIGH_ROAD : RIDES.find(t => t.id === id) ?? TRAILS.find(t => t.id === id);
 }
 
 /** Rival pace (heat) and the sign's rating by grade. */
-const HEAT: Record<TrailGrade, number> = { blue: 2, black: 5, 'double-black': 8, pro: 12 };
+const HEAT: Record<TrailGrade, number> = { green: 1, blue: 2, black: 5, 'double-black': 8, pro: 12 };
 
 /** A trail's course: a short run to the gate, the trail, and a run-out. One stretch, its sections the trail's. */
-export function buildTrail(trail: Trail): Course {
+export function buildTrail(trail: Trail, event?: Course['event'], difficulty: Difficulty = 'simulation'): Course {
   const p = new PathBuilder(-0.08);
   p.xs = [-60];
   p.ys = [60 * 0.08];
@@ -599,6 +630,7 @@ export function buildTrail(trail: Trail): Course {
   const t = new TrailBuilder(p, { ...PARK_LINE, ...trail.line }, trail.brake, hash32(trail.id));
   const x0 = p.x;
   trail.build(t);
+  if (trail.track?.slabs) p.rocks.push(...trail.track.slabs);
   t.section('finish', 'Run-out', () => {
     t.bottom();
     t.go(-0.04, 40);
@@ -609,7 +641,7 @@ export function buildTrail(trail: Trail): Course {
     name: trail.name,
     firstSeen: DEMO_NOW,
     lastTouched: DEMO_NOW,
-    url: trail.real.source,
+    url: trail.real?.source ?? `?trail=${trail.id}`,
     hue: trail.hue,
     size: 1,
     events: 0,
@@ -639,11 +671,30 @@ export function buildTrail(trail: Trail): Course {
   };
   // Respawn at the start of each section, at the speed the line was built for there (the reference rider's): a rider put back at a
   // standstill above a gap built for 15 m/s would only fall into it again.
-  const checkpoints = [0, ...sections.slice(1, -1).map((s) => s.x0)];
-  const respawn = [GATE_SPEED, ...t.L.speedsAt(checkpoints.slice(1)).map((v) => (Number.isFinite(v) ? v : GATE_SPEED))];
-  // The simulated repos ride every trail against the player, on the demo's fixed clock so a recording of a trail run replays the same field.
-  const field = new Demo(DEMO_NOW).snapshot(DEMO_NOW).sort((a, b) => b.lastTouched - a.lastTouched || a.name.localeCompare(b.name)).slice(0, MAP.maxStretches);
-  return { ground, stretches: [stretch], features: p.features, plan: new Plan(ground.length, p.features, hash32(trail.id)), checkpoints, respawn, trail, field };
+  const racing = trail.downhill;
+  const turns = racing ? p.features.filter(f => f.kind === 'berm') : p.features;
+  // Restart before the braking bumps or on the berm exit, never at the foot of
+  // a jump without its run-in. The park reference rider doesn't steer or scrub.
+  const natural = trail.track?.natural;
+  const checkpoints = racing
+    ? [0, ...turns.flatMap(f => [f.x0 - (natural ? 20 : 12), f.x1])]
+    : [0, ...sections.slice(1, -1).map((s) => s.x0)];
+  const respawn = racing ? checkpoints.map((_, i) => natural && i % 2 ? 8 : GATE_SPEED)
+    : [GATE_SPEED, ...t.L.speedsAt(checkpoints.slice(1)).map((v) => (Number.isFinite(v) ? v : GATE_SPEED))];
+  // Keep the fixed demo heat ordering for the starting grid and classic repo riders.
+  const size = racing ? CREW.length : MAP.maxStretches;
+  const field = trail.id === HIGH_ROAD.id ? [] : new Demo(DEMO_NOW).snapshot(DEMO_NOW).sort((a, b) => b.lastTouched - a.lastTouched || a.name.localeCompare(b.name)).slice(0, size);
+  if (racing) field.forEach((v, i) => {
+    const { name, hue } = CREW[i]!;
+    v.name = name;
+    v.hue = hue;
+  });
+  // Only A-Line has the short, linked S-bends between the larger banks.
+  const plan = new Plan(ground.length, turns, hash32(trail.id), trail.id === A_LINE_RUSH.id ? WEAVES : undefined, trail.track?.swing, natural?.turns);
+  if (trail.wild && difficulty !== 'simulation') {
+    trail = { ...trail, wild: wildCourse(trail.wild, difficulty, trail.grade, ground.length) };
+  }
+  return { ground, stretches: [stretch], features: p.features, plan, checkpoints, respawn, trail, field, event };
 }
 
 /**

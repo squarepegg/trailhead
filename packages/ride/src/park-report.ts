@@ -101,7 +101,7 @@ function report(t: Trail): void {
   const r = t.real;
   console.log(`\n${t.name} (${t.grade})`);
   console.log(`  game: ${Math.round(n.length)} m, ${Math.round(n.drop)} m down, avg ${pct(n.avg)}, steepest ${pct(n.max)}, ${n.jumps} jumps`);
-  console.log(`  real: ${r.length} m, ${r.drop} m down, avg ${pct(r.avg)}, steepest ${pct(r.max)}`);
+  if (r) console.log(`  real: ${r.length} m, ${r.drop} m down, avg ${pct(r.avg)}, steepest ${pct(r.max)}`);
   console.log(`  sections: ${c.stretches[0]!.sections.map((s) => `${s.label} ${Math.round(s.x1 - s.x0)}m ${pct(s.grade)}`).join(' | ')}`);
   for (const bot of Object.keys(BOTS)) {
     const res = ride(c, bot);

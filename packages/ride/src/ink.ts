@@ -9,7 +9,7 @@ import type { Course } from './course.ts';
  * never `Math.random`, so it cannot touch a run or a replay.
  *
  * Three parts, each drawn its own way rather than one filter over the frame:
- * - fills: flat toon shading with a 3-step ramp, hatching in the shade, paper grain, and a wobble that changes every drawing;
+ * - fills: three-tone shading, halftone shadows, rim light on the player and a wobble that changes every drawing;
  * - outlines: an inverted hull per solid (bike, rider, trees, rocks, logs, posts, ridges, dust), with pen pressure that varies along
  *   the line and between drawings, and its own wobble, so a line and its fill do not quite register;
  * - strokes on the ground: trail edges, crests and landings, ruts and grass ticks, deck edges and sign frames, as tapered pen strokes
@@ -21,16 +21,16 @@ export const INK = {
   fpsPerSpeed: 0.3,
   fpsMax: 12,
   /** How far a redraw moves things (CSS px): the world, and the rider (scaled up with speed). */
-  wobble: 1.3,
-  riderWobble: 0.9,
-  riderWobblePerSpeed: 0.04,
+  wobble: 0.85,
+  riderWobble: 0.5,
+  riderWobblePerSpeed: 0.018,
   /** Outline width (CSS px). Ground strokes are this times their own weight. */
   line: 2.3,
-  /** Hatch spacing (CSS px) and the lit fraction below which shade is hatched, then cross-hatched. */
-  hatch: 5.5,
-  hatchFrom: 0.72,
-  crossFrom: 0.45,
-  ink: '#2b2219',
+  /** Print pitch (CSS px) and light levels for dots and hatch strokes. */
+  hatch: 4.5,
+  hatchFrom: 0.88,
+  crossFrom: 0.54,
+  ink: '#151c30',
   paper: '#efe7d2',
   sky: 'linear-gradient(#cfdde0 0%, #e8e6d6 42%, #f1e9d5 70%)',
 };
@@ -55,6 +55,7 @@ export interface InkGroup {
   u: { uInkAnchor: U<THREE.Vector3>; uInkFreq: U<number>; uInkWobble: U<number> };
   alpha: number;
   fog: boolean;
+  hero: boolean;
 }
 
 /** Noise, jitter and the pixel nudge, shared by every ink shader. Names are prefixed so they never meet three's own. */
@@ -105,11 +106,12 @@ export const INK_FILL_VERTEX = /* glsl */ `
   inkW = instanceMatrix * inkW;
   #endif
   inkW = modelMatrix * inkW;
-  gl_Position = inkNudge( gl_Position, inkJitter( inkW.xyz, 0.0 ) * uInkWobble );
+  float inkNear = 1.0 - smoothstep( 12.0, 56.0, -mvPosition.z );
+  gl_Position = inkNudge( gl_Position, inkJitter( inkW.xyz, 0.0 ) * uInkWobble * inkNear );
 }
 `;
 
-/** Patched in before three's `opaque_fragment`: hatching in the shade (redrawn each drawing) and paper grain. */
+/** The screen stays registered to the paper. Only the short hatch marks redraw. */
 export const INK_FILL_FRAGMENT = /* glsl */ `
 {
   vec2 inkPx = gl_FragCoord.xy / uInkDpr;
@@ -117,17 +119,22 @@ export const INK_FILL_FRAGMENT = /* glsl */ `
   float inkLum = dot( outgoingLight, vec3( 0.299, 0.587, 0.114 ) );
   float inkBase = max( 1e-3, dot( diffuseColor.rgb, vec3( 0.299, 0.587, 0.114 ) ) );
   float inkLit = inkLum / inkBase;
-  vec2 inkFc = inkPx + vec2( inkHash( vec3( uInkStep, 1.0, 2.0 ) ), inkHash( vec3( 3.0, uInkStep, 4.0 ) ) ) * 37.0;
-  float inkWob = inkNoise( vec3( inkFc * 0.035, uInkStep * 1.7 ) ) * 0.9;
-  float inkA = ( inkFc.x + inkFc.y ) / uInkHatch.x + inkWob;
-  float inkB = ( inkFc.x - inkFc.y ) / uInkHatch.x + inkWob * 1.3;
-  float inkLa = 1.0 - smoothstep( 0.45, 1.15, abs( fract( inkA + 0.5 ) - 0.5 ) * uInkHatch.x );
-  float inkLb = 1.0 - smoothstep( 0.45, 1.15, abs( fract( inkB + 0.5 ) - 0.5 ) * uInkHatch.x );
-  // Break the hatch into short strokes, differently each drawing.
-  inkLa *= smoothstep( -0.45, 0.05, inkNoise( vec3( ( inkFc.x - inkFc.y ) * 0.05, floor( inkA ) * 0.7, uInkStep ) ) );
-  inkLb *= smoothstep( -0.45, 0.05, inkNoise( vec3( ( inkFc.x + inkFc.y ) * 0.05, floor( inkB ) * 0.7, uInkStep + 5.0 ) ) );
-  float inkShade = inkLa * ( 1.0 - smoothstep( uInkHatch.y - 0.15, uInkHatch.y, inkLit ) ) + inkLb * ( 1.0 - smoothstep( uInkHatch.z - 0.15, uInkHatch.z, inkLit ) );
-  outgoingLight = mix( outgoingLight, uInkColor, clamp( inkShade, 0.0, 1.0 ) * 0.6 );
+  float inkShade = 1.0 - smoothstep( 0.16, uInkHatch.y, inkLit );
+  float inkDeep = 1.0 - smoothstep( 0.12, uInkHatch.z, inkLit );
+  vec2 plate = mat2( .8, .6, -.6, .8 ) * inkPx / uInkHatch.x;
+  float dotSize = .08 + .27 * inkShade;
+  float dots = 1.0 - smoothstep( dotSize - .09, dotSize + .09, length( fract( plate ) - .5 ) );
+  float slash = 1.0 - smoothstep( .02, .16, abs( fract( plate.x * .73 ) - .5 ) );
+  slash *= step( .4, inkHash( vec3( floor( plate * vec2( .73, .25 ) ), uInkStep ) ) );
+  float detail = 1.0 - smoothstep( 8.0, 36.0, vViewPosition.z );
+  outgoingLight *= mix( vec3( 1.06, 1.02, .96 ), vec3( .78, .94, 1.14 ), inkShade );
+  outgoingLight = mix( outgoingLight, uInkColor, detail * ( .34 * dots * inkShade + .19 * slash * inkDeep ) );
+  #ifdef INK_HERO
+    // A hard sliver on the sky-facing edge, not a halo around every part.
+    float rim = 1.0 - smoothstep( .18, .34, abs( dot( normal, normalize( vViewPosition ) ) ) );
+    outgoingLight += rim * smoothstep( .12, .45, normal.y + normal.x * .42 ) *
+      ( .12 + .28 * min( 1.0, inkLit ) ) * vec3( 1., .81, .48 );
+  #endif
   #endif
   outgoingLight *= 0.93 + 0.07 * inkHash( vec3( floor( inkPx * 0.5 ), 7.0 ) );
 }
@@ -153,7 +160,9 @@ void main() {
   vec2 inkD = ( inkC1.xy / inkC1.w - inkC0.xy / inkC0.w ) * uInkRes;
   vec2 inkDir = length( inkD ) > 1e-5 ? normalize( inkD ) : vec2( 0.0 );
   float inkPress = 0.55 + 0.9 * ( 0.5 + 0.5 * inkNoise( ( inkW.xyz - uInkAnchor ) * uInkFreq * 1.7 + vec3( uInkStep * 3.3, 0.0, 1.0 ) ) );
-  gl_Position = inkNudge( inkC0, inkDir * uInkLine * inkPress + inkJitter( inkW.xyz, 1.0 ) * uInkWobble * 1.3 );
+  float inkNear = 1.0 - smoothstep( 12.0, 56.0, -mvPosition.z );
+  float weight = mix( .12, 1., 1. - smoothstep( 4., 32., -mvPosition.z ) );
+  gl_Position = inkNudge( inkC0, inkDir * uInkLine * inkPress * weight + inkJitter( inkW.xyz, 1.0 ) * uInkWobble * inkNear );
   #include <fog_vertex>
 }
 `;
@@ -192,9 +201,9 @@ void main() {
   float inkR1 = inkHash( vec3( uInkStep, aSeed, 5.0 ) );
   float inkBody = smoothstep( 0.1 * inkR0, 0.1 * inkR0 + 0.12, aT ) * ( 1.0 - smoothstep( 0.88 - 0.1 * inkR1, 1.0 - 0.1 * inkR1, aT ) );
   float inkPress = 0.6 + 0.8 * inkHash( vec3( aSeed * 1.3, uInkStep * 0.7, 9.0 ) );
-  float inkFar = 1.0 - smoothstep( 50.0, 220.0, -mvPosition.z );
-  float inkWidth = uInkLine * aWidth * inkPress * mix( 0.2, 1.0, inkBody ) * mix( 0.35, 1.0, inkFar );
-  gl_Position = inkNudge( inkC0, inkNrm * aSide * 0.5 * inkWidth + inkJitter( inkW.xyz, aSeed ) * uInkWobble * 1.3 );
+  float inkNear = 1.0 - smoothstep( 10.0, 48.0, -mvPosition.z );
+  float inkWidth = uInkLine * aWidth * inkPress * mix( 0.2, 1.0, inkBody ) * mix( 0.12, 1.0, inkNear );
+  gl_Position = inkNudge( inkC0, inkNrm * aSide * 0.5 * inkWidth + inkJitter( inkW.xyz, aSeed ) * uInkWobble * inkNear );
   #include <fog_vertex>
 }
 `;
@@ -307,7 +316,7 @@ export function groundStrokes(course: Course, surf: Surface, trailHalf: number):
         along('tick', x, x + len, (xx) => d + (drift * (xx - x)) / len, STROKE.tick, 9000 + x * side, 0.5);
       }
       if (r < 0.2 && x % 6 < 3) {
-        const d = side * (0.5 + 1.1 * hash01(x * 2.7 + side));
+        const d = side * trailHalf * (0.2 + 0.47 * hash01(x * 2.7 + side));
         along('rut', x, x + 1.5 + 2 * hash01(x * 4.4 + side), () => d, STROKE.rut, 11000 + x * side, 0.5);
       }
     }
@@ -450,8 +459,9 @@ export class Ink {
     return this.#on;
   }
 
-  group(freq: number, wobble: number, opts: { alpha?: number; fog?: boolean } = {}): InkGroup {
-    return { u: { uInkAnchor: { value: new THREE.Vector3() }, uInkFreq: { value: freq }, uInkWobble: { value: wobble } }, alpha: opts.alpha ?? 1, fog: opts.fog ?? true };
+  group(freq: number, wobble: number, opts: { alpha?: number; fog?: boolean; hero?: boolean } = {}): InkGroup {
+    return { u: { uInkAnchor: { value: new THREE.Vector3() }, uInkFreq: { value: freq }, uInkWobble: { value: wobble } },
+      alpha: opts.alpha ?? 1, fog: opts.fog ?? true, hero: opts.hero ?? false };
   }
 
   /** Free the line materials made for a group that is gone (a retired rival's). */
@@ -545,14 +555,18 @@ export class Ink {
     }
     // Built-in materials honour `defines` too (three passes them to every program); the type only declares it on ShaderMaterial.
     const withDefines = m as THREE.Material & { defines?: Record<string, string> };
-    withDefines.defines = { ...(withDefines.defines ?? {}), INK: '', ...(hatch ? { INK_HATCH: '' } : {}) };
+    withDefines.defines = { ...withDefines.defines, INK: '', ...(hatch ? { INK_HATCH: '' } : {}), ...(g.hero ? { INK_HERO: '' } : {}) };
     const shared = this.shared;
-    m.onBeforeCompile = (s) => {
+    m.onBeforeCompile = (s, renderer) => {
+      // Ink is layered over the world. Keep wind in the vertex pass and
+      // wet-surface shading in the fill, including on the toon conversion.
+      plain.onBeforeCompile(s, renderer);
       Object.assign(s.uniforms, shared, g.u);
       s.vertexShader = s.vertexShader.replace('#include <common>', `#include <common>\n${INK_COMMON}`).replace('#include <project_vertex>', INK_FILL_VERTEX);
       s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>\n${INK_COMMON}`).replace('#include <opaque_fragment>', `${INK_FILL_FRAGMENT}\n#include <opaque_fragment>`);
     };
-    m.customProgramCacheKey = () => 'ink-fill';
+    const key = `ink-fill:${plain.customProgramCacheKey()}`;
+    m.customProgramCacheKey = () => key;
     byGroup.set(g, m);
     return m;
   }

@@ -6,11 +6,11 @@ import { R3, rollAnchors, rollFor } from './render3d.ts';
 const deg = (r: number) => (r * 180) / Math.PI;
 
 describe('the 3D chase camera', () => {
-  /** The renderer's rig, travelling +X down a straight run: 7 m back, 11 m to the side, 5 m up, looking at the trail ahead. */
+  /** The renderer's rig, travelling +X down a straight run and looking at the trail ahead. */
   function rig(grade: number, v: number) {
     const cam = new THREE.PerspectiveCamera(R3.fov + Math.min(R3.fovMax, v * R3.fovPerSpeed), 16 / 9, 0.3, 1500);
     const cy = -grade * v * FEEL.lookAheadY;
-    cam.position.set(-R3.camBack, cy + R3.camUp, R3.camSide);
+    cam.position.set(-R3.camBack, Math.max(cy + R3.camUp, grade * R3.camBack + R3.camClear), R3.camSide);
     const lead = Math.min(9, Math.max(2, v * 0.3));
     cam.lookAt(lead, 0.5 * (cy + 0.9) + 0.5 * (-grade * 8 + 1), 0);
     return cam;
@@ -23,13 +23,8 @@ describe('the 3D chase camera', () => {
     return deg(Math.atan2(-(b.y - a.y), (b.x - a.x) * cam.aspect));
   }
 
-  it('on its own shows the run flatter than it is: an 18% descent looks like it climbs', () => {
-    for (const g of [0.12, 0.18, 0.23]) expect(shown(rig(g, 15), g)).toBeLessThan(deg(Math.atan(g)) - 10);
-    expect(shown(rig(0.18, 15), 0.18)).toBeLessThan(0);
-  });
-
   it('rolled by rollFor, shows the run at (1 + tilt) times its true angle', () => {
-    for (const g of [0.08, 0.12, 0.18, 0.23]) {
+    for (const g of [0.08, 0.12, 0.18, 0.23, 0.35, 0.64]) {
       for (const v of [8, 14, 20]) {
         const cam = rig(g, v);
         const r = rollFor(cam, new THREE.Vector3(-3, 0, 0), new THREE.Vector3(3, 0, 0), g)!;

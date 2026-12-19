@@ -1,0 +1,43 @@
+.lens-photo {
+  position: fixed; inset: 0; width: 100vw; height: 100dvh; max-width: none; max-height: none;
+  margin: 0; border: 0; padding: 0; background: transparent; color: #fffbed; overflow: hidden;
+  font: 650 14px/1.35 system-ui, sans-serif;
+}
+.lens-photo::backdrop { background: transparent; }
+body:has(.lens-photo[open]) :is(#home, #riders, #tune) { visibility: hidden; }
+.lens-photo * { box-sizing: border-box; }
+.lens-photo .lens-finder { position: absolute; inset: 0; touch-action: none; cursor: grab; }
+.lens-photo .lens-finder:active { cursor: grabbing; }
+.lens-photo .lens-finder.pan { cursor: move; }
+.lens-photo header, .lens-photo section {
+  position: absolute; right: 14px; background: #102c32ef; border: 1px solid #d3eff547;
+  box-shadow: 0 4px 16px #061e2740; border-radius: 13px;
+}
+.lens-photo header { top: 12px; left: 14px; display: flex; align-items: center; gap: 8px; padding: 8px; }
+.lens-photo strong { font: italic 1000 17px/1 system-ui; letter-spacing: -.04em; margin: 0 auto 0 6px; }
+.lens-photo b { color: #ff893c; }
+.lens-photo section {
+  top: 78px; width: min(290px, calc(100% - 28px)); padding: 15px; max-height: calc(100dvh - 92px);
+  touch-action: pan-y; overscroll-behavior: contain; overflow-y: auto;
+}
+.lens-photo button, .lens-photo select {
+  color: inherit; background: #29494e; border: 1px solid #8eb9bb70; border-radius: 7px;
+  font: inherit; padding: 8px 10px; cursor: pointer; touch-action: manipulation; min-height: 37px;
+}
+.lens-photo label, .lens-photo .lens-buttons { display: flex; align-items: center; gap: 5px; margin-bottom: 12px; }
+.lens-photo label { flex-wrap: wrap; justify-content: space-between; }
+.lens-photo .lens-buttons button { flex: auto; }
+.lens-photo input { width: 100%; accent-color: #ff9957; touch-action: none; margin: 3px 0; }
+.lens-photo label span { font-variant-numeric: tabular-nums; color: #ffb479; }
+.lens-photo small, .lens-photo output { display: block; color: #c0dad6; font-size: 12px; }
+.lens-photo output:not(:empty) { margin-top: 8px; text-align: center; }
+.lens-photo button[data-save] { width: 100%; margin-top: 12px; background: #ff893c; color: #112e33; font-weight: 900; }
+.lens-photo button:is(:hover, [aria-pressed=true]) { color: #152e33; background: #9fe3c6; }
+.lens-photo :focus-visible { outline: 3px solid #fdd77c; outline-offset: 1px; }
+@media (max-width: 640px) {
+  .lens-photo header { left: 7px; right: 7px; top: 7px; }
+  .lens-photo section { top: auto; left: 7px; right: 7px; width: auto; max-height: min(45dvh, 100dvh - 78px); bottom: 7px; }
+  .lens-photo strong { font-size: 13px; max-width: 92px; }
+  .lens-photo .lens-sliders { display: grid; grid-template-columns: 1fr 1fr; gap: 0 12px; }
+  .lens-photo .lens-sliders label { font-size: 12px; }
+}
