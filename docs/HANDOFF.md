@@ -73,7 +73,7 @@ Short version of the old log. Numbers are from headless bots, not people.
 
 1. **Feel is unjudged.** No agent can say it is fun. Nic plays and decides. The phone playtests are still outstanding.
 2. **Tie the two apps together.** See `docs/ROADMAP.md`. Trail conditions first.
-3. **Perf soak fails on CI since #33** (the 3D view renders in software on runners; details in `TESTING.md`).
+3. **Perf soak on CI checks leaks and page errors only** since the 3D view renders in software on runners; frame and pace limits are local-only (details in `TESTING.md`).
 4. **Test coverage lags the trail board.** The sweep and the browser playtests ride the classic park and the repo course only. The
    long rides, singletrack, short laps, village and rooms have unit tests only.
 5. Dirt Merchant's slow gap: decide whether it is a tight gap to accept. Schleyer `player` below `expert`, and `expert` below

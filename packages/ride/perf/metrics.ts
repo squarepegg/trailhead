@@ -82,33 +82,37 @@ export function summarize(raw: Raw, seconds: number, heapGrowthMB: number): Stat
   };
 }
 
-/** The most a soak may cost. Generous on purpose: a software-rendered CI runner draws far slower than a GPU, so these catch a stall or a leak, not a few percent. */
+/**
+ * The most a soak may cost. Generous on purpose: a software-rendered CI runner draws far slower than a GPU, so these catch a stall or a
+ * leak, not a few percent. A budget checks only the limits it names: the `ci` budget leaves out the frame, long-task and sim-pace limits,
+ * which on a runner measure its software GL, not the game (they are still measured and reported).
+ */
 export interface Budget {
   /** Frame gap at the 95th and 99th percentile, ms. */
-  p95: number;
-  p99: number;
+  p95?: number;
+  p99?: number;
   /** The game's frame callback at the 95th percentile, ms. */
-  workP95: number;
+  workP95?: number;
   /** The longest main-thread task, ms, and how many may exceed 50 ms. */
-  longTaskMax: number;
-  longTasks: number;
+  longTaskMax?: number;
+  longTasks?: number;
   /** The slowest second of the sim, as a fraction of real time. */
-  simRateMin: number;
+  simRateMin?: number;
   /** Heap growth over the soak after GC, MB. */
-  heapGrowthMB: number;
+  heapGrowthMB?: number;
 }
 
-/** Each way `s` is over `b`; empty if it is inside. Errors are never budgeted: any is a failure. */
+/** Each way `s` is over `b`; empty if it is inside. A limit `b` leaves out is not checked. Errors are never budgeted: any is a failure, and so is a soak that drew nothing. */
 export function overBudget(s: Stats, b: Budget): string[] {
   const out: string[] = [];
   if (!(s.frames > 0)) out.push('no frames were drawn');
-  if (!(s.p95 <= b.p95)) out.push(`p95 frame ${s.p95} ms over ${b.p95}`);
-  if (!(s.p99 <= b.p99)) out.push(`p99 frame ${s.p99} ms over ${b.p99}`);
-  if (!(s.workP95 <= b.workP95)) out.push(`p95 frame work ${s.workP95} ms over ${b.workP95}`);
-  if (!(s.longTaskMax <= b.longTaskMax)) out.push(`longest task ${s.longTaskMax} ms over ${b.longTaskMax}`);
-  if (!(s.longTasks <= b.longTasks)) out.push(`${s.longTasks} long tasks over ${b.longTasks}`);
-  if (!(s.simRateMin >= b.simRateMin)) out.push(`the sim fell to ${s.simRateMin}x real time, under ${b.simRateMin}x`);
-  if (!(s.heapGrowthMB <= b.heapGrowthMB)) out.push(`heap grew ${s.heapGrowthMB} MB over ${b.heapGrowthMB}`);
+  if (b.p95 !== undefined && !(s.p95 <= b.p95)) out.push(`p95 frame ${s.p95} ms over ${b.p95}`);
+  if (b.p99 !== undefined && !(s.p99 <= b.p99)) out.push(`p99 frame ${s.p99} ms over ${b.p99}`);
+  if (b.workP95 !== undefined && !(s.workP95 <= b.workP95)) out.push(`p95 frame work ${s.workP95} ms over ${b.workP95}`);
+  if (b.longTaskMax !== undefined && !(s.longTaskMax <= b.longTaskMax)) out.push(`longest task ${s.longTaskMax} ms over ${b.longTaskMax}`);
+  if (b.longTasks !== undefined && !(s.longTasks <= b.longTasks)) out.push(`${s.longTasks} long tasks over ${b.longTasks}`);
+  if (b.simRateMin !== undefined && !(s.simRateMin >= b.simRateMin)) out.push(`the sim fell to ${s.simRateMin}x real time, under ${b.simRateMin}x`);
+  if (b.heapGrowthMB !== undefined && !(s.heapGrowthMB <= b.heapGrowthMB)) out.push(`heap grew ${s.heapGrowthMB} MB over ${b.heapGrowthMB}`);
   if (s.errors > 0) out.push(`${s.errors} errors on the page`);
   return out;
 }

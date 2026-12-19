@@ -42,6 +42,19 @@ describe('perf soak stats and budget', () => {
     expect(s.workP95).toBe(9);
   });
 
+  it('checks only the limits a budget names, as the ci budget does', () => {
+    // A software-rendered runner: 1.5 fps, long tasks and a slow sim, but no leak and no errors.
+    const raw = smooth(45);
+    raw.frames = raw.frames.map(() => 667);
+    raw.longTasks = Array.from({ length: 40 }, (_, i): [number, number] => [i * 700, 680]);
+    raw.tickRates = raw.tickRates.map(() => 18);
+    const s = summarize(raw, 30, 0.3);
+    expect(overBudget(s, { heapGrowthMB: 30 })).toEqual([]);
+    expect(overBudget(s, budget)).toHaveLength(5);
+    expect(overBudget(summarize(raw, 30, 31), { heapGrowthMB: 30 })).toEqual(['heap grew 31 MB over 30']);
+    expect(overBudget(summarize({ ...raw, errors: 1 }, 30, 0), {})).toEqual(['1 errors on the page']);
+  });
+
   it('fails a leak, any page error, and a soak that drew nothing', () => {
     const leak = overBudget(summarize(smooth(), 10, 55), budget);
     expect(leak).toEqual(['heap grew 55 MB over 20']);

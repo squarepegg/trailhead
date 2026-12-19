@@ -175,10 +175,10 @@ to `perf/out/perf.jsonl` and `perf/out/perf.md` (git-ignored).
 The Ride perf soak workflow runs it nightly and on demand, and on pull requests that change `packages/ride/perf/**` or
 `.github/workflows/perf.yml`. It is not part of `pnpm test` or the other PR checks.
 
-**Broken on CI since #33.** The budget was set when the 2D view was the default. Now the page always draws the 3D ink view, which a
-GitHub runner renders in software: the nightly runs on 2026-12-18 and 2026-12-19 fail every trail at about 1.5 fps (p95 frame 667 ms,
-the sim at 0.15x real time). The soak needs a GPU runner, a lighter render path for the soak, or a `ci` budget that only checks page
-errors and heap growth.
+**What the `ci` budget checks.** Since #33 the page always draws the 3D ink view, which a GitHub runner renders in software (about
+1.5 fps, p95 frame near 670 ms, the sim at 0.15x real time). Frame gaps, long tasks and the sim's pace on a runner measure its software
+GL, not the game, so the `ci` budget checks only page errors, that frames were drawn, and heap growth. Every other number is still
+measured and written to the job summary. The frame, long-task and pace limits are enforced by the `local` budget on a machine with a GPU.
 
 ## Bike park numbers
 
