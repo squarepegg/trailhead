@@ -27,6 +27,11 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: #87ceeb; }
 #hud li i { width: 8px; height: 8px; border-radius: 50%; background: var(--c); box-shadow: 0 0 8px var(--c); }
 #hud li b { margin-left: auto; font-weight: 600; font-variant-numeric: tabular-nums; }
 #hud .s-summit { --c: #f5c542; } #hud .s-climb { --c: #5cc8ff; } #hud .s-descent { --c: #6ee08a; } #hud .s-pub { --c: #ff9f5a; }
+#hud .conditions { display: flex; flex-wrap: wrap; gap: 4px 10px; margin: -4px 0 8px; font-size: 12px; font-variant-numeric: tabular-nums; }
+.rider.cond-closed { box-shadow: 0 0 0 2px #ff4d4d; }
+.rider.cond-race { box-shadow: 0 0 0 2px #f5f5f5; }
+.rider.cond-building { box-shadow: 0 0 0 2px #ffb020; }
+.rider.cond-overgrown { box-shadow: 0 0 0 2px #7fb24a; }
 #hud button { pointer-events: auto; width: 100%; font: inherit; color: inherit; background: #ffffff14; border: 1px solid #ffffff22; border-radius: 6px; padding: 4px 8px; cursor: pointer; }
 #hud button:hover { background: #ffffff26; }
 #hud a.ride { pointer-events: auto; display: block; margin-bottom: 6px; padding: 4px 8px; border-radius: 6px; text-align: center; color: #0a1022;

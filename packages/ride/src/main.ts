@@ -1,4 +1,4 @@
-import { appBase, Demo, fetchGithubProjects, buildViews, sameRepos, type ProjectView } from '@viz/core';
+import { appBase, Demo, loadGithub, buildViews, sameRepos, type ProjectView, type StorageLike } from '@viz/core';
 import { Sound } from './audio.ts';
 import { STEP, TUNING, type Controls } from './bike.ts';
 import { assist, preferences } from './assist.ts';
@@ -580,7 +580,9 @@ async function load(): Promise<void> {
     try {
       // One clock reading for the views and the course (and every rebuild), so the course is a function of what a recording stores.
       const now = Date.now();
-      const views: ProjectView[] = buildViews(await fetchGithubProjects(user), now);
+      // With each repo's health for its trail's condition: the dashboard's cache when it is fresh (same site), else checked within the
+      // same GitHub budget. Decoration only, so the course is the same either way.
+      const views: ProjectView[] = buildViews(await loadGithub(user, { storage: storage(), clock: () => now }), now);
       rebuild = () => makeLap(views, now, `live · github.com/${user}`);
       apply(rebuild());
     } catch {
@@ -1156,3 +1158,12 @@ Object.assign(window, {
 });
 void load();
 requestAnimationFrame(frame);
+
+/** `localStorage` where the browser allows it: GitHub's call count and the trail conditions' cache, shared with the dashboard. */
+function storage(): StorageLike | undefined {
+  try {
+    return localStorage;
+  } catch {
+    return undefined;
+  }
+}

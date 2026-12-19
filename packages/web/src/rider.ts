@@ -8,6 +8,7 @@ import { CABIN_SPEED, createCabin, RACK } from './lift.ts';
 import { COURSE, groundTop, PUB_DOOR, pubSpot, yardSlot } from './terrain.ts';
 import { BERM_RIDE, bermAt, bermProfile } from './dirt.ts';
 import { addTripleCrown } from './triple-crown.ts';
+import { conditionBadge, conditionLine, decorationOf } from './condition.ts';
 import { simplify } from './lod.ts';
 import type { World } from './world.ts';
 
@@ -54,6 +55,8 @@ const BADGE = { climb: '🚵', summit: '⛰', descent: '🚴', pub: '🍺' } as 
 const DISMOUNT_SECONDS = 1.6;
 /** Walking pace with a bike, in world units per second. */
 const WALK_SPEED = 5;
+/** Pushing a bike down a closed trail: slower than strolling to the bar. */
+const PUSH_SPEED = WALK_SPEED * 0.5;
 /** A bike rolling along a cubic curve between two stops: into a parking slot, or out of one onto a route. */
 interface Roll {
   p: [THREE.Vector3, THREE.Vector3, THREE.Vector3, THREE.Vector3];
@@ -464,13 +467,19 @@ export class Rider {
 
   /** The newest repos do tricks. */
   get #showOff(): boolean {
-    return this.view.stage === 'climb';
+    return this.view.stage === 'climb' && !decorationOf(this.view.condition).flowOnly;
+  }
+
+  /** Off the bike and pushing it down: the repo's trail is closed (its build is red). Walks the flow trail, never the jump line. */
+  get #walking(): boolean {
+    return this.#mode === 'ride' && !this.#route.up && decorationOf(this.view.condition).walk;
   }
 
   /** Which way it goes next: the choice is the repo's, steady for a lap. Newest repos send the jump line; some like the lift, some the climb. */
   #choose(world: World, up: boolean): Route {
     const r = unit(this.view.path + 'route' + this.#laps + (up ? 'u' : 'd'));
-    const name: RouteName = up ? (r < 0.28 ? 'pedal' : r < 0.64 ? 'gondola' : 'express') : this.#showOff || r < 0.2 ? 'jump' : 'flow';
+    const flowOnly = decorationOf(this.view.condition).flowOnly;
+    const name: RouteName = up ? (r < 0.28 ? 'pedal' : r < 0.64 ? 'gondola' : 'express') : !flowOnly && (this.#showOff || r < 0.2) ? 'jump' : 'flow';
     return world.routes[name];
   }
 
@@ -542,7 +551,7 @@ export class Rider {
       } else {
         // Riders ahead set the pace: no one rides up the back of the rider in front, so the field spreads out.
         const room = Math.min(1, Math.max(0.15, (this.gapAhead - 5) / 11));
-        const pace = SPEED[leg] * COURSE * PACE[stage] * this.#pace * (this.#showOff && leg === 'jump' ? 1.08 : 1) * room;
+        const pace = this.#walking ? PUSH_SPEED * room : SPEED[leg] * COURSE * PACE[stage] * this.#pace * (this.#showOff && leg === 'jump' ? 1.08 : 1) * room;
         this.#vel += (pace - this.#vel) * Math.min(1, dt * 2.5);
         speed = this.#vel;
       }
@@ -551,7 +560,7 @@ export class Rider {
       if (this.#s >= route.length) {
         this.#s = route.length;
         this.#startRest(route.up ? 'summit' : 'pub');
-      } else {
+      } else if (!this.#walking) {
         this.#updateAir(prev, route);
       }
       lift = this.#airHeight(route);
@@ -831,7 +840,8 @@ export class Rider {
       const behind = route.at(this.#s - 2).pos;
       yaw = -Math.atan2(ahead.z - behind.z, ahead.x - behind.x);
       // Ride the wall of a berm through its turn: out towards the crest, up its face, banked into the turn.
-      const wall = route.name === 'flow' || route.name === 'jump' ? bermAt(route, this.#s) : { along: 0, side: 1 as const };
+      // Someone pushing a bike walks the inside of a berm, not its wall.
+      const wall = (route.name === 'flow' || route.name === 'jump') && !this.#walking ? bermAt(route, this.#s) : { along: 0, side: 1 as const };
       let target = this.#leg === 'lift' ? 0 : this.#lane;
       target += (wall.side * BERM_RIDE - target) * wall.along;
       this.#laneNow += (target - this.#laneNow) * Math.min(1, dt * 3);
@@ -882,7 +892,7 @@ export class Rider {
     this.root.rotation.z = riding || rolling ? this.#pitch : 0;
     // Lean into the turn, and bank along a berm's wall.
     const turn = dt > 0 ? shortest(before, this.#yaw) / dt : 0;
-    const lean = riding && !this.#air_ && this.#leg !== 'lift' ? Math.max(-0.4, Math.min(0.4, -turn * 0.07 * Math.min(1, this.#speed / 3))) + bank : 0;
+    const lean = riding && !this.#air_ && this.#leg !== 'lift' && !this.#walking ? Math.max(-0.4, Math.min(0.4, -turn * 0.07 * Math.min(1, this.#speed / 3))) + bank : 0;
     this.#lean += (lean - this.#lean) * Math.min(1, dt * 6);
     this.root.rotation.x = this.#lean;
 
@@ -944,7 +954,7 @@ export class Rider {
     for (const w of this.#wheelNodes.front) w.rotation.x = this.#spin;
     // Pedal on the flat and uphill; coast down the steeps with the cranks level.
     const rolling = this.#mode === 'arrive' || this.#mode === 'depart';
-    const pedalling = this.#mode === 'ride' && (leg === 'climb' || leg === 'return' || (leg === 'flow' && this.#pitch > -0.1));
+    const pedalling = this.#mode === 'ride' && !this.#walking && (leg === 'climb' || leg === 'return' || (leg === 'flow' && this.#pitch > -0.1));
     if (pedalling) this.#pedal += (speed / radius / 1.2) * dt;
     this.#cranks.rotation.x = pedalling || (this.#mode !== 'ride' && !rolling) ? this.#pedal : 0;
     this.#pedals[0].rotation.x = -this.#cranks.rotation.x;
@@ -952,8 +962,18 @@ export class Rider {
   }
 
   #animatePerson(dt: number, time: number): void {
-    if (this.#mode === 'ride' || this.#mode === 'arrive' || this.#mode === 'depart') {
+    if (this.#walking) {
+      // Beside the bike, walking it down.
+      this.#mug.visible = false;
+      this.#play('walk');
+      this.#person.position.set(SIDE, 0, 0);
+      this.#person.rotation.y = 0;
+      this.#personYaw = 0;
+      this.#mixer.update(dt);
+      this.#person.updateWorldMatrix(true, true);
+    } else if (this.#mode === 'ride' || this.#mode === 'arrive' || this.#mode === 'depart') {
       this.#mixer.stopAllAction();
+      this.#current = null;
       this.#person.position.set(0, 0, 0);
       this.#person.rotation.y = 0;
       this.#poseOnBike(time);
@@ -1058,7 +1078,7 @@ export class Rider {
 
   #dust(dt: number, speed: number, leg: Leg): THREE.Vector3 | null {
     this.#dustClock -= dt;
-    if (this.#dustClock > 0 || this.#mode !== 'ride' || speed < 4 || this.#air_ || (leg !== 'flow' && leg !== 'jump')) return null;
+    if (this.#dustClock > 0 || this.#mode !== 'ride' || this.#walking || speed < 4 || this.#air_ || (leg !== 'flow' && leg !== 'jump')) return null;
     this.#dustClock = 0.07;
     const fwd = this.#model.getWorldDirection(new THREE.Vector3());
     return this.root.position.clone().addScaledVector(fwd, -1.6).setY(this.root.position.y + 0.15);
@@ -1067,12 +1087,14 @@ export class Rider {
   #applyText(): void {
     const v = this.view;
     const [name, small] = this.element.children as unknown as [HTMLElement, HTMLElement];
-    name.textContent = `${BADGE[v.stage]} ${v.name}`;
+    const badge = conditionBadge(v);
+    name.textContent = `${BADGE[v.stage]} ${v.name}${badge ? ` ${badge}` : ''}`;
     small.textContent = v.stage === 'summit' ? `${v.heat.toFixed(0)}` : ago(Date.now() - v.lastTouched);
     // What clicking does (see `openRun` in main.ts).
     const rides = rideQuery(v, Rider.demo) !== null;
     const click = rides ? `\nclick: ride its run${v.url ? ' · shift-click: open on GitHub' : ''}` : v.url ? '\nclick: open its repo' : '';
-    this.element.className = `rider stage-${v.stage}`;
-    this.element.title = `${v.url || v.path}\nheat ${v.heat.toFixed(1)} · ${v.events} events · last touched ${ago(Date.now() - v.lastTouched)} ago${click}`;
+    const condition = conditionLine(v);
+    this.element.className = `rider stage-${v.stage}${v.condition && v.condition !== 'open' ? ` cond-${v.condition}` : ''}`;
+    this.element.title = `${v.url || v.path}${condition ? `\n${condition}` : ''}\nheat ${v.heat.toFixed(1)} · ${v.events} events · last touched ${ago(Date.now() - v.lastTouched)} ago${click}`;
   }
 }

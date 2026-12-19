@@ -1,3 +1,4 @@
+import { conditionOf } from './condition.ts';
 import { lastTouched, placeAll, DEFAULTS } from './trail.ts';
 import type { Config, ProjectInput, ProjectView } from './types.ts';
 
@@ -19,7 +20,7 @@ export function buildViews(
   const placements = placeAll(items, now, cfg);
   return items.map((p, i) => {
     const events = p.activity.length;
-    return {
+    const view: ProjectView = {
       ...placements[i]!,
       path: p.path,
       name: p.name,
@@ -30,5 +31,10 @@ export function buildViews(
       size: 0.8 + 0.5 * Math.min(1, Math.log10(1 + events) / 3),
       events,
     };
+    if (p.health) {
+      view.health = p.health;
+      view.condition = conditionOf(p.health, now);
+    }
+    return view;
   });
 }

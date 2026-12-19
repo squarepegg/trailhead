@@ -7,7 +7,7 @@ export const DEFAULTS: Config = {
   summitHeat: 6,
   summitCapacity: 5,
   newDays: 10,
-  pubAfterDays: 45,
+  pubAfterDays: 60,
 };
 
 /** Trail progress boundaries: [0, climbEnd) fire road, [climbEnd, summitEnd] viewpoint, then singletrack to the pub at 1. */
