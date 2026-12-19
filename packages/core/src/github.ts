@@ -127,7 +127,21 @@ export async function loadGithub(user: string, options: LoadOptions = {}): Promi
     calls++;
     return fetchFn(url, init);
   }, clock);
-  const [repos, recent] = await Promise.all([listPublicRepos(user, counted), events(user, counted)]);
+  let repos: PublicRepo[];
+  let recent: GithubEvent[];
+  try {
+    [repos, recent] = await Promise.all([listPublicRepos(user, counted), events(user, counted)]);
+  } catch (err) {
+    // Refused (or backing off after an earlier refusal): the last good list, with its cached health, rather than nothing. The game
+    // would otherwise fall back to simulated repos when opened from a dashboard showing real ones.
+    const kept = readInputs(storage, user, clock());
+    if (!kept) throw err;
+    const cache = readHealthCache(storage);
+    return kept.map((p) => {
+      const h = cache.get(p.url!);
+      return h ? { ...p, health: h } : p;
+    });
+  }
   // The repo list and events go out every load whatever the budget says. Health may only use what they leave in any hour, or a burst of
   // checks now plus the loads still to come this hour would pass the cap (GitHub allows 60).
   const perHour = Math.ceil(3_600_000 / (options.everyMs ?? 5 * 60_000)) * calls;
@@ -141,6 +155,7 @@ export async function loadGithub(user: string, options: LoadOptions = {}): Promi
     watch: (f, c) => total.watch(f, c),
   };
   const inputs = toInputs(repos, recent);
+  writeInputs(storage, user, inputs, clock());
   const lastTouched = (p: ProjectInput) => Math.max(p.firstSeen, ...p.activity.map((a) => a.ts));
   const targets = repos.map((r, i) => ({
     fullName: r.url.replace(/^https:\/\/github\.com\//, ''),
@@ -155,6 +170,28 @@ export async function loadGithub(user: string, options: LoadOptions = {}): Promi
     const h = checked.get(p.url!);
     return h ? { ...p, health: h } : p;
   });
+}
+
+/** The last good repo list for a user is kept this long, for when GitHub refuses. */
+const KEEP_INPUTS_MS = DAY_MS;
+const inputsKey = (user: string) => `trailhead.github.repos.v1:${user.toLowerCase()}`;
+
+function writeInputs(storage: StorageLike, user: string, inputs: readonly ProjectInput[], now: number): void {
+  try {
+    storage.setItem(inputsKey(user), JSON.stringify({ at: now, inputs }));
+  } catch {
+    // Refused: a later refusal shows nothing new, as before.
+  }
+}
+
+function readInputs(storage: StorageLike, user: string, now: number): ProjectInput[] | null {
+  try {
+    const raw = JSON.parse(storage.getItem(inputsKey(user)) ?? 'null') as { at?: unknown; inputs?: unknown } | null;
+    if (!raw || typeof raw.at !== 'number' || now - raw.at > KEEP_INPUTS_MS || !Array.isArray(raw.inputs)) return null;
+    return raw.inputs as ProjectInput[];
+  } catch {
+    return null;
+  }
 }
 
 interface GithubEvent {

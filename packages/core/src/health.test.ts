@@ -146,6 +146,25 @@ describe('open PRs', () => {
     expect(openPrsFromEvents(events, 'me/a')).toBe(1);
     expect(openPrsFromEvents(events, 'me/b')).toBe(0);
   });
+
+  it('go by the PR\'s author, not who acted: a bot merging a person\'s PR closes it, a bot\'s PR never counts', () => {
+    const ev = (number: number, action: string, at: number, actor: string, author: string) => ({
+      type: 'PullRequestEvent', created_at: iso(at), repo: { name: 'me/a' }, actor: { login: actor },
+      payload: { action, number, pull_request: { number, user: { login: author, type: author.endsWith('[bot]') ? 'Bot' : 'User' } } },
+    });
+    expect(openPrsFromEvents([ev(1, 'opened', NOW - MIN * 9, 'nic', 'nic'), ev(1, 'closed', NOW, 'mergify[bot]', 'nic')], 'me/a')).toBe(0);
+    expect(openPrsFromEvents([ev(2, 'opened', NOW, 'nic', 'dependabot[bot]')], 'me/a')).toBe(0);
+  });
+
+  it('keep a PR open through edits and review requests, and follow draft changes', () => {
+    const ev = (action: string, at: number, draft = false) => ({
+      type: 'PullRequestEvent', created_at: iso(at), repo: { name: 'me/a' }, actor: { login: 'nic' }, payload: { action, number: 1, pull_request: { number: 1, draft } },
+    });
+    expect(openPrsFromEvents([ev('opened', NOW - 9 * MIN), ev('edited', NOW - 5 * MIN), ev('review_requested', NOW)], 'me/a')).toBe(1);
+    expect(openPrsFromEvents([ev('opened', NOW - 9 * MIN, true)], 'me/a')).toBe(0);
+    expect(openPrsFromEvents([ev('opened', NOW - 9 * MIN, true), ev('ready_for_review', NOW)], 'me/a')).toBe(1);
+    expect(openPrsFromEvents([ev('opened', NOW - 9 * MIN), ev('converted_to_draft', NOW, true)], 'me/a')).toBe(0);
+  });
 });
 
 describe('Budget', () => {
@@ -275,6 +294,25 @@ describe('loadGithub', () => {
     expect(gh.calls.some((c) => c.url.includes('/repos/me/r1/branches/main'))).toBe(true);
   });
 
+  it('shows the last good repos, with their conditions, while GitHub is refusing', async () => {
+    const gh = fakeGithub(1, { runs: () => [run(1, 'build', 'failure')] });
+    const storage = memoryStorage();
+    await loadGithub('me', { fetch: gh.fetch, storage, clock: gh.now });
+    new Budget(storage).block(NOW + HOUR_MS, NOW);
+    let sent = 0;
+    const counting: FetchLike = (url, init) => {
+      sent++;
+      return gh.fetch(url, init);
+    };
+    gh.set(NOW + 5 * MIN);
+    const inputs = await loadGithub('me', { fetch: counting, storage, clock: gh.now });
+    expect(sent).toBe(0);
+    expect(inputs.map((p) => p.name)).toContain('r0');
+    expect(conditionOf(inputs.find((p) => p.name === 'r0')!.health, gh.now())).toBe('closed');
+    // Nothing kept for another user: the refusal stands.
+    await expect(loadGithub('someone', { fetch: counting, storage, clock: gh.now })).rejects.toThrow(/429/);
+  });
+
   it('keeps cached conditions when GitHub refuses the health checks', async () => {
     const gh = fakeGithub(1, { runs: () => [run(1, 'build', 'failure')] });
     const storage = memoryStorage();
@@ -309,7 +347,15 @@ describe('loadGithub', () => {
   }
 });
 
+const HOUR_MS = 60 * MIN;
+
 describe('refreshHealth', () => {
+  it('keeps the cached health of repos it wasn\'t asked about, such as another user\'s', async () => {
+    const other: Health = { pushedAt: NOW - DAY_MS, ci: { state: 'failed', failed: ['build'], sha: 'x', at: NOW - MIN } };
+    const out = await refreshHealth([], [], new Map([['https://github.com/them/x', other]]), async () => ({ ok: true, status: 200, json: async () => [] }), new Budget(), () => NOW);
+    expect(out.get('https://github.com/them/x')).toEqual(other);
+  });
+
   const target = (name: string, pushedDaysAgo: number): HealthTarget => ({
     fullName: `me/${name}`, defaultBranch: 'main', pushedAt: NOW - pushedDaysAgo * DAY_MS, lastTouched: NOW - pushedDaysAgo * DAY_MS, url: `https://github.com/me/${name}`,
   });

@@ -47,8 +47,12 @@ export function conditionOf(health: Health | undefined, now: number, cfg: Condit
   return 'open';
 }
 
-/** What one fetch learned. A field left out was not fetched (or the fetch failed); `release: null` means it was asked for and there is none, which clears a cached one. */
-export type HealthUpdate = Partial<Omit<Health, 'release'>> & { release?: Health['release'] | null };
+/**
+ * What one fetch learned. A field left out was not fetched (or the fetch failed). `release` is a release seen in the events feed: the
+ * newer of it and the cached one wins. `latestRelease` is the releases list's answer, which is the truth and replaces the cached one:
+ * null when the repo has none, an older tag when the newest was deleted.
+ */
+export type HealthUpdate = Partial<Health> & { latestRelease?: Health['release'] | null };
 
 /**
  * Fold a fetch into what was known. A field the fetch didn't get keeps its previous value. A pending CI result keeps the previous one
@@ -66,8 +70,8 @@ export function mergeHealth(previous: Health | undefined, fetched: HealthUpdate,
   if (openPrs !== undefined) out.openPrs = openPrs;
   const checkedAt = fetched.checkedAt ?? previous?.checkedAt;
   if (checkedAt !== undefined) out.checkedAt = checkedAt;
-  // null: the releases list says there is none (the last one was deleted), so forget the old one.
-  const release = fetched.release === undefined ? previous?.release : fetched.release === null ? undefined : newest(fetched.release, previous?.release);
+  let release = fetched.latestRelease !== undefined ? (fetched.latestRelease ?? undefined) : previous?.release;
+  if (fetched.release) release = newest(fetched.release, release);
   if (release) out.release = release;
   const releaseCheckedAt = fetched.releaseCheckedAt ?? previous?.releaseCheckedAt;
   if (releaseCheckedAt !== undefined) out.releaseCheckedAt = releaseCheckedAt;

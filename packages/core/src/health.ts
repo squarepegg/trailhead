@@ -97,9 +97,14 @@ export function openPrsFrom(json: unknown): number | undefined {
   return Math.min(100, json.filter((p) => isObject(p) && p.draft !== true && !isBot(p.user)).length);
 }
 
+/** What a PR event says about whether the PR is open and ready; undefined for actions that change neither (edited, labeled, review_requested, ...). */
+const PR_STATE: Record<string, boolean> = { opened: true, reopened: true, ready_for_review: true, closed: false, converted_to_draft: false };
+
 /**
  * PRs opened (or reopened) and not closed since, by people, from the events feed alone: how a repo idle 60 days or more, which gets no
- * requests, can still be under construction. PRs opened before the feed's reach are not counted.
+ * requests, can still be under construction. PRs opened before the feed's reach are not counted. A PR's author decides whether it is a
+ * bot's, so a bot closing or merging a person's PR still closes it; the actor stands in only when the payload doesn't name the author,
+ * and then only for the event that opens it.
  */
 export function openPrsFromEvents(events: readonly unknown[], fullName: string): number {
   const latest = new Map<number, { at: number; open: boolean }>();
@@ -108,11 +113,15 @@ export function openPrsFromEvents(events: readonly unknown[], fullName: string):
     const pr = isObject(e.payload.pull_request) ? e.payload.pull_request : {};
     const number = typeof e.payload.number === 'number' ? e.payload.number : typeof pr.number === 'number' ? pr.number : undefined;
     const at = time(e.created_at);
-    const action = e.payload.action;
-    if (number === undefined || at === undefined || isBot(e.actor) || isBot(pr.user)) continue;
+    const action = str(e.payload.action) ?? '';
+    const state = PR_STATE[action];
+    if (number === undefined || at === undefined || state === undefined) continue;
+    const bot = isObject(pr.user) ? isBot(pr.user) : state && isBot(e.actor);
+    if (bot) continue;
     const prev = latest.get(number);
     if (prev && prev.at > at) continue;
-    latest.set(number, { at, open: (action === 'opened' || action === 'reopened') && pr.draft !== true });
+    // Opened as a draft isn't ready yet; `ready_for_review` opens it later.
+    latest.set(number, { at, open: state && !((action === 'opened' || action === 'reopened') && pr.draft === true) });
   }
   return [...latest.values()].filter((p) => p.open).length;
 }
@@ -345,7 +354,8 @@ export async function refreshHealth(
   clock: () => number,
 ): Promise<Map<string, Health>> {
   const now = clock();
-  const out = new Map<string, Health>();
+  // Everything cached stays, so another user's repos (the game and the dashboard can show different users) keep their health.
+  const out = new Map<string, Health>(cache);
   const quiet = (t: HealthTarget) => t.pushedAt === null || now - t.pushedAt >= CONDITIONS.quietDays * DAY_MS;
   for (const t of targets) {
     const update: HealthUpdate = { pushedAt: t.pushedAt };
@@ -415,7 +425,7 @@ async function checkRepo(t: HealthTarget, sha: string | null, release: boolean, 
   if (release) {
     const r = releaseFrom(releases);
     if (r !== undefined) {
-      update.release = r;
+      update.latestRelease = r;
       update.releaseCheckedAt = at;
     }
   }

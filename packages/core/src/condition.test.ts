@@ -88,14 +88,17 @@ describe('mergeHealth', () => {
     expect(conditionOf(next, NOW)).toBe('open');
   });
 
-  it('keeps the newest release, and forgets it when the releases list says there is none (deleted)', () => {
+  it('keeps the newest release seen in the events feed, and takes the releases list as the truth', () => {
     const v1 = { tag: 'v1', at: ago(3) };
     const v2 = { tag: 'v2', at: ago(1) };
     expect(mergeHealth({ pushedAt: ago(1), release: v2 }, { release: v1 }, NOW).release).toEqual(v2);
     expect(mergeHealth({ pushedAt: ago(1), release: v1 }, { release: v2 }, NOW).release).toEqual(v2);
-    expect(mergeHealth({ pushedAt: ago(1), release: v1 }, { release: null }, NOW).release).toBeUndefined();
-    expect(conditionOf(mergeHealth({ pushedAt: ago(1), release: v2 }, { release: null }, NOW), NOW)).toBe('open');
-    expect(mergeHealth({ pushedAt: ago(1) }, { release: null }, NOW).release).toBeUndefined();
+    // The list says the newest is v1 again: v2 was deleted.
+    expect(mergeHealth({ pushedAt: ago(1), release: v2 }, { latestRelease: v1 }, NOW).release).toEqual(v1);
+    // The list says there are none: race day ends.
+    expect(mergeHealth({ pushedAt: ago(1), release: v1 }, { latestRelease: null }, NOW).release).toBeUndefined();
+    expect(conditionOf(mergeHealth({ pushedAt: ago(1), release: v2 }, { latestRelease: null }, NOW), NOW)).toBe('open');
+    expect(mergeHealth({ pushedAt: ago(1) }, { latestRelease: null }, NOW).release).toBeUndefined();
   });
 });
 
