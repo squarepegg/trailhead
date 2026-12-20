@@ -1,6 +1,28 @@
+import type { Health } from './condition.ts';
 import { DAY_MS } from './trail.ts';
 import { buildViews } from './view.ts';
 import type { ProjectInput, ProjectView } from './types.ts';
+
+const HOUR_MS = 3_600_000;
+
+/**
+ * The simulated repos' health, by name, as of the moment the demo starts: one of each condition on the repo lap (the six most recently
+ * touched: laceup, synth-lab, brain, recipe-bot, otel-kotlin and kanban-ugh). Kept apart from the seeded generator, so the repos'
+ * activity, and the courses built from it, are what they were before conditions existed. Quiet repos go overgrown by themselves. CI
+ * results and PR counts go stale a day after the demo starts.
+ */
+function demoHealth(at: number): Record<string, Omit<Health, 'pushedAt'>> {
+  const checked = at - HOUR_MS;
+  const passed = (sha: string) => ({ state: 'passed' as const, failed: [], sha, at: checked });
+  return {
+    laceup: { ci: passed('a1'), openPrs: 0, checkedAt: checked, release: { tag: 'v2.1.0', at: at - 2 * DAY_MS } },
+    trailhead: { ci: passed('b2'), openPrs: 2, checkedAt: checked },
+    'synth-lab': { ci: passed('f6'), openPrs: 3, checkedAt: checked },
+    brain: { ci: { state: 'failed', failed: ['build'], sha: 'c3', at: checked }, openPrs: 1, checkedAt: checked },
+    'otel-kotlin': { ci: passed('d4'), openPrs: 0, checkedAt: checked },
+    'recipe-bot': { ci: { state: 'pending', failed: [], sha: 'e5', at: checked }, openPrs: 1, checkedAt: checked },
+  };
+}
 
 const NAMES = [
   'laceup', 'trailhead', 'brain', 'otel-kotlin', 'recipe-bot', 'synth-lab', 'ledger', 'hexgrid', 'tiny-wiki', 'pocket-dj',
@@ -11,8 +33,10 @@ const NAMES = [
 /** Fake projects across every stage, so the scene works without the collector. */
 export class Demo {
   #items: ProjectInput[];
+  readonly #health: Record<string, Omit<Health, 'pushedAt'>>;
 
   constructor(now = Date.now()) {
+    this.#health = demoHealth(now);
     const rand = mulberry(42);
     this.#items = NAMES.map((name, i) => {
       const firstSeen = now - (i < 4 ? 2 + rand() * 8 : 30 + rand() * 300) * DAY_MS;
@@ -28,7 +52,9 @@ export class Demo {
   }
 
   snapshot(now = Date.now()): ProjectView[] {
-    return buildViews(this.#items, now);
+    // Every simulated activity is a push, so a repo's last push is its last activity.
+    const items = this.#items.map((p) => ({ ...p, health: { ...this.#health[p.name], pushedAt: Math.max(...p.activity.map((a) => a.ts)) } }));
+    return buildViews(items, now);
   }
 
   /** Someone commits to a long-forgotten project: it should ride back up. */

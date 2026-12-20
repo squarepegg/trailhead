@@ -1,5 +1,6 @@
 import * as THREE from 'three';
-import { appBase, buildViews, Demo, fetchGithubProjects, rideQuery, type ProjectInput, type ProjectView, type Stage as StageName } from '@viz/core';
+import { appBase, buildViews, Demo, keptNote, loadGithub, rideQuery, type ProjectInput, type ProjectView, type Stage as StageName, type StorageLike } from '@viz/core';
+import { conditionCounts, decorationOf, SHOWN } from './condition.ts';
 import { connectLive } from './live.ts';
 import { loadAssets } from './assets.ts';
 import { Rider } from './rider.ts';
@@ -139,8 +140,17 @@ function renderHud(): void {
   for (const r of riders.values()) counts[r.view.stage]++;
   hud.innerHTML = `<header><h1>TRAILHEAD</h1><span class="status">${status}</span></header>
     <ul>${STAGES.map(([key, label]) => `<li class="s-${key}"><i></i>${label}<b>${counts[key]}</b></li>`).join('')}</ul>
+    ${conditionRow()}
     <a class="ride" href="${RIDE}" title="Play the bike park; click a rider to ride its repo's run">🚵 ride the park</a>
     <button type="button" title="Sound on or off (M)">${ambience.on ? '🔊 sound on' : '🔇 sound off'}</button>`;
+}
+
+/** Trail conditions under the stage rows: how many riders are closed, racing, under construction, overgrown. Nothing when all are open. */
+function conditionRow(): string {
+  const counts = conditionCounts([...riders.values()].map((r) => r.view));
+  const shown = SHOWN.filter((c) => counts[c] > 0);
+  if (shown.length === 0) return '';
+  return `<p class="conditions">${shown.map((c) => `<span title="${decorationOf(c).label}">${decorationOf(c).glyph} ${counts[c]}</span>`).join('')}</p>`;
 }
 
 // --- sound --------------------------------------------------------------
@@ -336,6 +346,15 @@ function stopDemo(): void {
   Rider.demo = false;
 }
 
+/** `localStorage` where the browser allows it: GitHub's call count and the trail conditions' cache, shared with the game. */
+function storage(): StorageLike | undefined {
+  try {
+    return localStorage;
+  } catch {
+    return undefined;
+  }
+}
+
 /** A GitHub user's real public repos, refreshed every few minutes; falls back to simulated data if the API refuses us. */
 function startGithub(user: string): void {
   let inputs: ProjectInput[] = [];
@@ -344,10 +363,10 @@ function startGithub(user: string): void {
     if (!fellBack && inputs.length > 0) apply(buildViews(inputs, Date.now()));
   };
   const refresh = (): void => {
-    fetchGithubProjects(user)
+    loadGithub(user, { storage: storage(), everyMs: 5 * 60_000 })
       .then((next) => {
-        inputs = next;
-        status = `live · github.com/${user}`;
+        inputs = next.inputs;
+        status = next.keptAt === undefined ? `live · github.com/${user}` : `${keptNote(next.keptAt, Date.now())} · github.com/${user}`;
         render();
       })
       .catch(() => {

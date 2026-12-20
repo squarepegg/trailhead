@@ -1,6 +1,7 @@
-# Trail conditions (spec, proposed)
+# Trail conditions (spec)
 
-Status: proposed 2026-12-19, against `main` at `b8e5848`. Nothing here is built. Seven open questions for Nic are at the end.
+Status: decided 2026-12-19. Nic answered the seven open questions (see "Decisions" at the end). The first slice is built: the shared
+function in `@viz/core`, the hosted page and `?demo`, the dashboard's labels, panel and walking riders, and the game's decorations.
 
 ## Goal
 
@@ -30,8 +31,8 @@ Notes:
 - **Push runs only.** Scheduled runs attach to the same head commit. Trailhead's own nightly perf soak fails today, so counting it
   would close Trailhead the morning after this ships. Filter on `event=push` (see "Data").
 - **Cancelled, skipped and neutral runs don't count.** A run still in progress keeps the previous condition.
-- Overgrown at 60 days matches the game's `MAP.dormantDays` and the GitHub mountain's `IDLE`. The dashboard's pub is 45 days. See
-  question 3.
+- Overgrown at 60 days matches the game's `MAP.dormantDays`, the GitHub mountain's `IDLE` and the dashboard's pub (moved from 45 to 60
+  days, decision 3).
 
 ## Data
 
@@ -75,7 +76,9 @@ All unauthenticated and public-only, like the rest of the app. Checked by hand a
 2. Open PRs: `GET /repos/{o}/{r}/pulls?state=open&per_page=100`, count those with `draft: false`. One page is enough: the count only
    needs to be "one or more" for the condition and is capped at the run's jump count for drawing, so a full page is recorded as 100+
    and the `Link: rel="next"` pages are not fetched. Avoid the search API (10 requests a minute unauthenticated).
-3. Release, only when the events feed has no `ReleaseEvent` for the repo: `GET /repos/{o}/{r}/releases?per_page=1`.
+3. Release, once a day per checked repo: `GET /repos/{o}/{r}/releases?per_page=1`. Its answer replaces the cached release, so a deleted
+   release stops being race day; a `ReleaseEvent` in the feed adds a newer release between checks, and one older than the last check is
+   ignored.
 
 So usually two requests per repo (runs and pulls), at most four.
 
@@ -90,18 +93,21 @@ So the hosted page can't poll every repo:
 
 - For repos idle 60 days or more, make no requests. Their CI can't have changed. A release or a newly opened PR still shows up in
   the events feed (`ReleaseEvent`, `PullRequestEvent`), so Race day and Under construction can still outrank Overgrown from data
-  already fetched. Their older open PRs are not counted (see question 7).
+  already fetched. Their older open PRs are not counted (decision 7).
 - Of the rest, the 6 most recently touched (the repo lap's six), every 30 minutes. Worst case with the release request:
   6 x 3 x 2 = 36 an hour, 60 with the existing 24. Too tight, so the release request runs at most once a day per repo (a release is
   rare and the events feed catches recent ones): 6 x 2 x 2 + 6 x 1 / 24 is about 24 an hour, 48 with the existing calls.
 - Budget by counting, not by assumption: keep a request counter per rolling hour in `localStorage`, and skip a health refresh that
-  would take the page past 50. A user with more than 100 public repos (P > 1) then gets fewer or slower health checks instead of a
+  would take the page past 50. The repo list and events go out on every load whatever the counter says, so health only gets what they
+  leave in any hour: 50 minus the calls one load makes times the loads in an hour (12 at one every 5 minutes). Without that reserve, a
+  burst of checks on the first load plus the loads still to come that hour reached 64 in the simulated day. With one page of repos,
+  health gets 26 calls an hour; with three, the repo list and events take 48 and health waits. A user with more than 100 public repos (P > 1) then gets fewer or slower health checks instead of a
   refused repo list. This counter is per browser, and GitHub's limit is per IP, so two tabs or two people behind one router can still
   go over. It is best effort; the real guard is the backoff below, which keeps the cached conditions on screen.
 - Cache results in `localStorage` with their time, so a reload doesn't spend the budget again.
 - On a 403 or 429, stop until `x-ratelimit-reset` and keep showing the cached conditions.
 
-The collector runs on its own IP but is just as unauthenticated (question 4), so it uses the same cap: the 6 most recently touched
+The collector runs on its own IP. Until it uses the `gh` token (decision 4, not in the first slice), it is just as unauthenticated, so it uses the same cap: the 6 most recently touched
 repos every 30 minutes and the same backoff on 403 or 429. Its counter and cache persist in a file beside its token
 (`~/.config/trailhead/health.json`), so a restart doesn't reset the budget. Polling every repo every 10 minutes would cost 12
 requests per repo an hour and pass 60 at five repos.
@@ -118,7 +124,8 @@ export interface Health {
   ci?: { state: 'passed' | 'failed' | 'pending' | 'none'; failed: string[]; sha: string; at: number };
   openPrs?: number;                           // non-draft, 100 means 100 or more
   release?: { tag: string; at: number };
-  checkedAt?: number;
+  checkedAt?: number;                         // when the PR count was last checked
+  releaseCheckedAt?: number;                  // the releases list is asked for at most once a day
 }
 export function conditionOf(health: Health, now: number, cfg = CONDITIONS): Condition;
 /** Not pure over one fetch: a pending or failed fetch keeps the previous CI result. */
@@ -172,7 +179,8 @@ condition stored in recordings (it already would be, since recordings keep the v
 baseline update.
 
 The GitHub mountain (`living.ts`) should switch from its own `trailState` to `conditionOf`. Its "Under construction" means a repo under
-7 days old or with no commits, which clashes with the meaning above; see question 2. Its survey would add the two requests above.
+7 days old or with no commits, which clashes with the meaning above. Decision 2: that state becomes "New", and Under construction means
+open PRs. Its survey would add the two requests above. Not in the first slice.
 
 ## Tests
 
@@ -205,18 +213,33 @@ Not in the first slice: the collector and SpacetimeDB columns, the GitHub mounta
 Why this slice: it is visible on the live demo the day it merges, it touches no stored data and no physics, and it proves the shared
 function before three callers depend on it.
 
-## Open questions for Nic
+## Decisions
 
-1. **Should a closed trail be rideable?** This spec keeps it rideable with tape and a sign. Closing it outright would make the repo lap
-   skip a run.
-2. **What does "under construction" mean?** Open PRs (this spec) or a brand-new repo (the GitHub mountain today)? I suggest open PRs,
-   and calling a new repo's trail "New".
-3. **One idea of quiet.** Pub at 45 days, overgrown at 60. Line them up? Moving the game to 45 changes repo courses and needs a sweep
-   and replay update.
-4. **Authenticated requests in the collector?** A `gh` token gives 5000 an hour and 304s for free. The repo list would stay
-   unauthenticated, so private repos still can't appear. Or keep everything unauthenticated for simplicity.
-5. **Which CI counts?** Push runs on the default branch only (this spec), or scheduled runs too? Counting the nightly perf soak would
-   close Trailhead today.
-6. **Precedence.** Closed before race day: a release with a red build shows as closed. Agree?
-7. **Bot PRs on quiet repos.** Dependabot keeps PRs open on old repos. Counting them would leave a quiet repo Under construction
-   for ever. I suggest ignoring PRs from bot accounts, and not polling PRs for repos idle 60 days or more (as above).
+Nic answered all seven open questions with the suggested option on 2026-12-19.
+
+1. **A closed trail stays rideable**, with tape and a CLOSED sign. The repo lap never skips a run.
+2. **Under construction means open, non-draft PRs.** A brand-new repo's trail is called "New" (the GitHub mountain's current "Under
+   construction" state), when the mountain switches to `conditionOf`.
+3. **Quiet is 60 days on both sides.** The dashboard's pub moves from 45 to 60 days (`DEFAULTS.pubAfterDays`), so the game's courses
+   don't change.
+4. **The collector may use the `gh` login's token** for its GitHub requests (5000 an hour, free 304s). Collector only; the repo list stays
+   unauthenticated, so private repos still can't appear. Not in the first slice.
+5. **Only push runs on the default branch count** for CI. Scheduled runs (the nightly perf soak) never close a trail.
+6. **Closed beats race day**: a release with a red build shows as closed.
+7. **Bot PRs are ignored** (accounts of type `Bot` or logins ending in `[bot]`), and repos idle 60 days or more get no PR requests.
+
+## What the first slice built
+
+- `packages/core/src/condition.ts`: `Condition`, `Health`, `conditionOf`, `mergeHealth`, and `conditionText` for signs and labels.
+- `packages/core/src/health.ts`: the parsers (runs, branch, pulls, releases, and the events feed's pushes, releases and PRs), the rolling
+  `Budget` with its 403/429 backoff (nothing is sent while backing off), the `localStorage` cache (in memory when the page has none),
+  and `refreshHealth`. `loadGithub` in `github.ts` puts them together; while GitHub refuses, it returns the last good repo list (kept a
+  day) with its cached health, and both apps say the data is from then.
+- `Demo` has a repo in every condition on its fixed clock: on the repo lap laceup is race day, synth-lab and recipe-bot are under
+  construction, brain is closed (CI: build); quiet repos such as cli-tools are overgrown (ride them with `?demo&repo=cli-tools`). Health is drawn from no random numbers, so the demo's repos and
+  every course built from them are unchanged.
+- Dashboard: a second glyph on each label (⛔ closed, 🏁 race day, 🚧 with the PR count, 🌿 overgrown), a conditions row in the panel,
+  and closed riders get off and walk the bike down the flow trail.
+- Game: on a repo lap run, tape and a CLOSED sign at a closed run's drop-in, a start arch and flags on race day, stakes and string with
+  fresh dirt on the first N jumps under construction, ferns and deadfall beside an overgrown run, and the condition on the trail sign and
+  the HUD. The game reads the dashboard's cached health (same site), and checks within the same budget.

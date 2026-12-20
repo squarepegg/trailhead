@@ -16,7 +16,9 @@ can ride. Proposed steps, in order. Each is a play stop: Nic tries it and decide
 
 1. **Trail conditions.** Repo health as each trail's condition, on the hill and in the game: a failing build closes the trail, open
    PRs are features under construction, a quiet repo gets overgrown, a release is race day. Spec: `docs/TRAIL-CONDITIONS.md`. This is
-   the only step that makes the overview more useful to someone who never rides, so it goes first.
+   the only step that makes the overview more useful to someone who never rides, so it goes first. The first slice is built (hosted
+   page and `?demo`, decoration only). Left: the collector (with the `gh` token) and SpacetimeDB columns, and the GitHub mountain
+   switching to `conditionOf`.
 2. **Riding is reading.** Each feature knows what made it ("PR 31, merged Tuesday"), so a ride is a way to look through a repo.
 3. **Rivals are contributors.** Contributors ride with you, paced by what they've shipped lately. The GitHub mountain survey already
    puts up to five contributors in the field.
@@ -26,7 +28,7 @@ Groundwork these need:
 
 - **One repo-to-course path.** Today `course.ts` (the lap the dashboard links to) and `living.ts` (the GitHub mountain) each turn a
   repo into a course with their own rules and thresholds. Pick one, or make one feed the other, before conditions land in both.
-- **One idea of "quiet".** The dashboard sends a repo to the pub after 45 idle days; the game calls it dormant or overgrown after 60.
+- **One idea of "quiet".** Done: the pub, dormant and overgrown are all 60 days.
 
 ## Game
 

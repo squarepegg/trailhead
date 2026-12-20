@@ -25,7 +25,8 @@ Every repo is a rider in a Whistler-style park: up by the fire road or one of tw
 
 - **New repos** (under 10 days old) climb, take the jump line and throw tricks on downhill rigs with a triple-crown fork.
 - **Hot repos** hold one of five spots at the summit. Busy ones ride faster and linger longer.
-- **Idle repos** (45 days without a push) end up at the pub. Dormant ones ride slower.
+- **Idle repos** (60 days without a push) end up at the pub. Dormant ones ride slower.
+- **Trail conditions** show each repo's health on its label: ⛔ closed (the default branch's push CI failed, and the rider walks the bike down), 🏁 race day (a release in the last 7 days), 🚧 under construction (open PRs, with the count), 🌿 overgrown (no push for 60 days). The panel counts them. The game dresses the same repo's run to match. See `docs/TRAIL-CONDITIONS.md`.
 - Every rider stops at the pub for a beer, then walks back and rides out to the lift.
 
 Drag to orbit, scroll to zoom. Useful URLs:

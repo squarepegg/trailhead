@@ -55,12 +55,14 @@ describe('placeAll', () => {
   });
 
   it('rolls idle projects down the trail and parks them at the pub', () => {
-    const [fresh, mid, stale] = placeAll(
-      [proj('f', 100, [[2, 1]]), proj('m', 100, [[20, 1]]), proj('s', 100, [[45, 1]])],
+    const [fresh, mid, late, stale] = placeAll(
+      [proj('f', 100, [[2, 1]]), proj('m', 100, [[20, 1]]), proj('l', 100, [[59, 1]]), proj('s', 100, [[60, 1]])],
       NOW,
     );
     expect(fresh!.stage).toBe('descent');
     expect(mid!.stage).toBe('descent');
+    // The pub and an overgrown trail are the same 60 days (docs/TRAIL-CONDITIONS.md, decision 3).
+    expect(late!.stage).toBe('descent');
     expect(mid!.progress).toBeGreaterThan(fresh!.progress);
     expect(stale).toMatchObject({ stage: 'pub', progress: 1 });
   });
