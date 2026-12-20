@@ -30,6 +30,8 @@ import { PARTS } from './bikes.ts';
 import { bikePaint, type Sticker } from './garage.ts';
 import { A_LINE_RUSH, exposure, ridingWidth, shoulderWidth, RUSH, TROUGH, TUNNEL, type Rush } from './rush.ts';
 import { gradeAt, signText, type Course } from './course.ts';
+import { conditionScenery } from './condition-scenery.ts';
+import { freshDirt } from './trail-condition.ts';
 import { FEEL } from './feel.ts';
 import { lineStrength, openSky } from './fx.ts';
 import { reducedMotion } from './effects.ts';
@@ -1827,6 +1829,8 @@ class Group3D {
     terrain.userData.inkNoHull = true;
     this.group.add(terrain, ...this.#decks(), ...this.#signs(), ...this.#flags(), ...this.#logs(), ...this.#rocks());
     if (!this.#barren) this.group.add(...this.#trees(air));
+    // A repo lap's runs dressed for their repos' trail conditions (docs/TRAIL-CONDITIONS.md). Drawing only.
+    if (!course.trail) conditionScenery(this.group, course, (x, d) => V(...this.at(x, d)), textPlane);
     if (air) {
       const at = this.at.bind(this);
       const metres = (x: number, d: number) => this.#atMetres(x, d, course.plan.turn(x));
@@ -2119,12 +2123,16 @@ class Group3D {
     const valley = new THREE.Color('#789b9d');
     const feat = new THREE.Color();
     const tmpc = new THREE.Color();
+    // Jumps under construction: darker, freshly dug dirt.
+    const fresh = c.trail ? [] : freshDirt(c);
+    const dugDirt = new THREE.Color('#5b3a24');
     const row = (i: number, x: number, height: number) => {
       const seed = wild ? Math.round(100 * x) : i;
       const pose = c.plan.at(x);
       const k = c.plan.turn(x);
       const yb = this.#bridged(x);
       const s = c.stretches.find((st) => x >= st.x0 && x < st.x1);
+      const dug = fresh.some((f) => x >= f.x0 && x < f.x1);
       const inPit = g.pits.some((p) => x > p.x0 && x < p.x1);
       const f = c.features.find((ft) => x >= ft.x0 && x < ft.x1 && FEATURE_COLOR[ft.kind]);
       const rock = g.onRock(x);
@@ -2204,6 +2212,7 @@ class Group3D {
         } else if (Math.abs(d) <= shoulder) tmpc.copy(cut);
         else tmpc.copy(forest).lerp(dark, Math.min(1, (Math.abs(d) - shoulder) / 28 + 0.15 * (1 + Math.sin(x * 0.37 + j))));
         if (onTrail && f && !mountain) tmpc.lerp(feat.set(FEATURE_COLOR[f.kind]!), 0.7);
+        if (dug && ad <= shoulder) tmpc.lerp(dugDirt, 0.55);
         if (inPit && (onTrail || (rush && ad <= 12))) tmpc.set('#2e2419');
         if (rock) {
           if (onTrail && !rush) tmpc.set('#8e8b86');

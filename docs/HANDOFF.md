@@ -72,7 +72,8 @@ Short version of the old log. Numbers are from headless bots, not people.
 ## Open items
 
 1. **Feel is unjudged.** No agent can say it is fun. Nic plays and decides. The phone playtests are still outstanding.
-2. **Tie the two apps together.** See `docs/ROADMAP.md`. Trail conditions first.
+2. **Tie the two apps together.** See `docs/ROADMAP.md`. Trail conditions' first slice is built (`docs/TRAIL-CONDITIONS.md`); the
+   collector, the database columns and the GitHub mountain are next.
 3. **Perf soak fails on CI since #33** (the 3D view renders in software on runners; details in `TESTING.md`).
 4. **Test coverage lags the trail board.** The sweep and the browser playtests ride the classic park and the repo course only. The
    long rides, singletrack, short laps, village and rooms have unit tests only.

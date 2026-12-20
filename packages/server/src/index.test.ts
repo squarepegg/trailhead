@@ -28,7 +28,8 @@ describe('ingestProject', () => {
     const test = harness();
     test.withReducerTx(collector(), (ctx) => {
       mod.ingestProject(ctx, project('/p/hot', [{ hour: NOW_HOUR - 1, weight: 30 }]));
-      mod.ingestProject(ctx, project('/p/old', [{ hour: NOW_HOUR - 24 * 60, weight: 1 }]));
+      // Past the 60-day pub (`DEFAULTS.pubAfterDays`).
+      mod.ingestProject(ctx, project('/p/old', [{ hour: NOW_HOUR - 24 * 70, weight: 1 }]));
     });
     const byPath = Object.fromEntries([...test.db.project.iter()].map((p) => [p.path, p]));
     expect(byPath['/p/hot']?.stage).toBe('summit');

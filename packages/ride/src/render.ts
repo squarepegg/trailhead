@@ -1,4 +1,5 @@
 import { RATING_NAME, sectionAt, signText, stretchAt, type Stretch } from './course.ts';
+import { stretchConditionText } from './trail-condition.ts';
 import { lineStrength, type Fx } from './fx.ts';
 import type { TrickId } from './tricks.ts';
 import { CRASH_TEXT, type Run } from './run.ts';
@@ -581,7 +582,8 @@ function drawHud(v: View): void {
     ctx.fillStyle = '#222';
     ctx.textAlign = 'center';
     ctx.font = '600 14px system-ui, sans-serif';
-    ctx.fillText(s.view.name, W / 2, 28);
+    const condition = stretchConditionText(s);
+    ctx.fillText(condition ? `${s.view.name} · ${condition}` : s.view.name, W / 2, 28);
     ctx.font = '12px system-ui, sans-serif';
     const sec = sectionAt(s, b.x);
     // The drop-in's face is the pitch; its section grade is the run grade it lands on.

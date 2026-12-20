@@ -1,3 +1,5 @@
+import type { Condition, Health } from './condition.ts';
+
 /** Where a project is on the mountain. Mutually exclusive. */
 export type Stage = 'climb' | 'summit' | 'descent' | 'pub';
 
@@ -14,6 +16,8 @@ export interface ProjectInput {
   activity: readonly Activity[];
   /** Browsable home of the project (https), or '' when it has none. */
   url?: string;
+  /** What is known about its health, for its trail condition. Absent: Open. */
+  health?: Health;
 }
 
 export interface Config {
@@ -50,4 +54,8 @@ export interface ProjectView extends Placement {
   size: number;
   /** Total activity events seen. */
   events: number;
+  /** The trail's condition (`conditionOf`). Absent (an older recording, the collector) is Open. Decoration only: it never changes a course. */
+  condition?: Condition;
+  /** What the condition was worked out from, for its detail (failed workflows, PR count, release tag). */
+  health?: Health;
 }

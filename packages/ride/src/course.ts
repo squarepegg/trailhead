@@ -9,6 +9,7 @@ import { Plan } from './plan.ts';
 import { exp, log2 } from './fmath.ts';
 import type { Trail } from './park.ts';
 import type { CrewEvent } from './mountain.ts';
+import { stretchConditionText } from './trail-condition.ts';
 
 /** How repo fields become course. Every number here is a named mapping, not decoration. */
 export const MAP = {
@@ -292,7 +293,8 @@ export function signText(s: Stretch): string {
     return `${RATING_NAME[s.rating]} · ${s.sections.length - 1} sections · ${s.kickers} jumps · on the mountain ${r.length} m, ${r.drop} m down, ${Math.round(r.avg * 100)}% avg`;
   }
   const middle = s.sections.filter((k) => k.kind !== 'drop-in' && k.kind !== 'finish').map((k) => k.kind);
-  return `${s.style} · ${s.dropIn === 'slab' ? 'slab' : 'drop-in'} → ${[...middle, 'finish'].join(' → ')} · ${s.kickers} jumps${s.fresh ? ' · fresh gap' : ''}${s.dormant ? ' · dormant' : ''}`;
+  const condition = stretchConditionText(s);
+  return `${condition ? `${condition} · ` : ''}${s.style} · ${s.dropIn === 'slab' ? 'slab' : 'drop-in'} → ${[...middle, 'finish'].join(' → ')} · ${s.kickers} jumps${s.fresh ? ' · fresh gap' : ''}${s.dormant ? ' · dormant' : ''}`;
 }
 
 export function stretchAt(c: Course, x: number): Stretch | null {
