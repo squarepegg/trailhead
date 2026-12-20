@@ -169,16 +169,16 @@ SOAK_SECONDS=60 SOAK_TRAIL=crabapple pnpm --filter @viz/ride perf     # one trai
 the expert's key plan, pressed by synthetic key events inside the page (`perf/hook.ts`). Unlike `playtest`, the clock is the real
 one. After a 5 s warm-up it measures for `SOAK_SECONDS`: frame gaps, how long the game's frame callback runs, main-thread long tasks,
 the sim's pace against real time, page errors, and the JS heap after a forced GC at the start and the end. It fails over
-`perf/budget.json`: `local`, or `ci` when `CI` is set (a shell with `CI` set uses the `ci` budget locally; use `env -u CI`). Results go
+`perf/budget.json`: `local`, or `ci` when `CI` is set (`ci` sets only a heap limit; see below) (a shell with `CI` set uses the `ci` budget locally; use `env -u CI`). Results go
 to `perf/out/perf.jsonl` and `perf/out/perf.md` (git-ignored).
 
 The Ride perf soak workflow runs it nightly and on demand, and on pull requests that change `packages/ride/perf/**` or
 `.github/workflows/perf.yml`. It is not part of `pnpm test` or the other PR checks.
 
-**Broken on CI since #33.** The budget was set when the 2D view was the default. Now the page always draws the 3D ink view, which a
-GitHub runner renders in software: the nightly runs on 2026-12-18 and 2026-12-19 fail every trail at about 1.5 fps (p95 frame 667 ms,
-the sim at 0.15x real time). The soak needs a GPU runner, a lighter render path for the soak, or a `ci` budget that only checks page
-errors and heap growth.
+**What the `ci` budget checks.** Since #33 the page always draws the 3D ink view, which a GitHub runner renders in software (about
+1.5 fps, p95 frame near 670 ms, the sim at 0.15x real time). Frame gaps, long tasks and the sim's pace on a runner measure its software
+GL, not the game, so the `ci` budget checks only page errors, that frames were drawn, and heap growth. Every other number is still
+measured and written to the job summary. The frame, long-task and pace limits are enforced by the `local` budget on a machine with a GPU.
 
 ## Bike park numbers
 

@@ -1,8 +1,9 @@
 name: Ride perf soak
 
-# Rides every park trail and the repo course on the keyboard for SOAK_SECONDS each, in real time on a production build, and fails if the
-# frame gaps, long tasks, the sim's pace or the heap are over packages/ride/perf/budget.json (the `ci` budget). Not part of the PR checks: it
-# is slow, and a software-rendered runner is noisy. It runs nightly, on demand, and on a PR that changes the soak itself.
+# Rides every park trail and the repo course on the keyboard for SOAK_SECONDS each, in real time on a production build, and fails on page
+# errors, no frames drawn, or heap growth over packages/ride/perf/budget.json (the `ci` budget). Frame gaps, long tasks and the sim's pace
+# are measured and written to the summary, not checked: a runner draws the 3D view in software (packages/ride/TESTING.md). Not part of the
+# PR checks: it is slow. It runs nightly, on demand, and on a PR that changes the soak itself.
 on:
   schedule:
     - cron: '17 5 * * *'

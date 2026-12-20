@@ -36,8 +36,8 @@ Groundwork these need:
   speed needs a new energy source decided on feel, not another line tweak.
 - **Tests for the trail board.** The sweep and the browser playtests cover the classic park and the repo course only. Add the long
   rides, singletrack and short laps, and a playtest for the board and village.
-- **Perf soak.** Fails on CI since the 3D view became the only view. Needs a GPU runner, a lighter path for the soak, or a narrower
-  `ci` budget.
+- **Perf soak.** On CI it checks only page errors, that frames were drawn, and heap growth, because a runner draws the 3D view in
+  software. Frame, long-task and pace limits are checked only locally (`local` budget). A GPU runner would let CI check them too.
 - **Ladder questions.** Dirt Merchant's slow gap, Schleyer's `player` against `expert`, Crabapple's `expert` against `steady`.
 
 ## Dashboard

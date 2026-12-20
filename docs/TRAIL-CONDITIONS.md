@@ -28,8 +28,8 @@ Notes:
 
 - **No data is Open, never Closed.** A rate limit, a network error or a repo with no Actions must not close a trail. Keep the last
   known condition and its timestamp, and treat anything older than a day as unknown.
-- **Push runs only.** Scheduled runs attach to the same head commit. Trailhead's own nightly perf soak fails today, so counting it
-  would close Trailhead the morning after this ships. Filter on `event=push` (see "Data").
+- **Push runs only.** Scheduled runs attach to the same head commit. Trailhead's own nightly perf soak failed every night from #33 to
+  #38, so counting scheduled runs would have closed Trailhead for something that isn't its build. Filter on `event=push` (see "Data").
 - **Cancelled, skipped and neutral runs don't count.** A run still in progress keeps the previous condition.
 - Overgrown at 60 days matches the game's `MAP.dormantDays`, the GitHub mountain's `IDLE` and the dashboard's pub (moved from 45 to 60
   days, decision 3).
