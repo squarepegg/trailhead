@@ -169,7 +169,7 @@ SOAK_SECONDS=60 SOAK_TRAIL=crabapple pnpm --filter @viz/ride perf     # one trai
 the expert's key plan, pressed by synthetic key events inside the page (`perf/hook.ts`). Unlike `playtest`, the clock is the real
 one. After a 5 s warm-up it measures for `SOAK_SECONDS`: frame gaps, how long the game's frame callback runs, main-thread long tasks,
 the sim's pace against real time, page errors, and the JS heap after a forced GC at the start and the end. It fails over
-`perf/budget.json`: `local`, or `ci` when `CI` is set (a shell with `CI` set uses the `ci` budget locally; use `env -u CI`). Results go
+`perf/budget.json`: `local`, or `ci` when `CI` is set (`ci` sets only a heap limit; see below) (a shell with `CI` set uses the `ci` budget locally; use `env -u CI`). Results go
 to `perf/out/perf.jsonl` and `perf/out/perf.md` (git-ignored).
 
 The Ride perf soak workflow runs it nightly and on demand, and on pull requests that change `packages/ride/perf/**` or
