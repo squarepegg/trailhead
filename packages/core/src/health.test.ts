@@ -369,6 +369,22 @@ describe('refreshHealth', () => {
     expect(conditionOf(out.get(t.url), NOW)).toBe('open');
   });
 
+  it('checks a cheaper repo when the one before it needs more calls than are left', async () => {
+    const recent = (name: string, ago: number) => ({ ...t, fullName: `me/${name}`, url: `https://github.com/me/${name}`, lastTouched: NOW - ago });
+    const a = recent('a', MIN), b = recent('b', 2 * MIN);
+    // Both had their releases read an hour ago; only b's head is in the events feed, so a needs 3 calls and b needs 2.
+    const cache = new Map<string, Health>([a, b].map((x) => [x.url, { pushedAt: x.pushedAt, releaseCheckedAt: NOW - HOUR_MS }]));
+    const budget = new Budget(memoryStorage(), 2);
+    const urls: string[] = [];
+    const fetch: FetchLike = async (url) => {
+      urls.push(url);
+      return { ok: true, status: 200, json: async () => (url.includes('/actions/') ? { workflow_runs: [] } : []) };
+    };
+    await refreshHealth([a, b], [push('me/b', 'refs/heads/main', 'b-head', NOW)], cache, fetch, budget, () => NOW);
+    expect(urls.some((u) => u.includes('/repos/me/a/'))).toBe(false);
+    expect(urls.filter((u) => u.includes('/repos/me/b/'))).toHaveLength(2);
+  });
+
   it('ignores a release event from before the list was last read', async () => {
     const cache = new Map<string, Health>([[t.url, { pushedAt: t.pushedAt, releaseCheckedAt: NOW - HOUR_MS, checkedAt: NOW - MIN }]]);
     const deleted = await refreshHealth([t], [releaseEvent('v2', NOW - 2 * HOUR_MS)], cache, async () => ({ ok: false, status: 500, json: async () => ({}) }), new Budget(), () => NOW);

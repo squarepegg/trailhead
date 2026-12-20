@@ -390,8 +390,9 @@ export async function refreshHealth(
     // Once a day whatever the events say, so a deleted release stops being race day.
     const needsRelease = !previous.releaseCheckedAt || now - previous.releaseCheckedAt >= HEALTH.releaseEveryMs;
     const calls = 2 + (needsBranch ? 1 : 0) + (needsRelease ? 1 : 0);
-    // Reserve the whole repo's calls up front, so parallel checks can't overshoot the cap between them.
-    if (!budget.allows(calls, now)) break;
+    // Reserve the whole repo's calls up front, so parallel checks can't overshoot the cap between them. A repo that needs more than is
+    // left waits; a cheaper one after it (the events feed gave its head, so no branch call) may still fit.
+    if (!budget.allows(calls, now)) continue;
     jobs.push(checkRepo(t, needsBranch ? null : pushed!.sha, needsRelease, watched, clock).then((update) => {
       out.set(t.url, mergeHealth(out.get(t.url), update, clock()));
     }));
