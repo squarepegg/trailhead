@@ -50,6 +50,7 @@ export class Keys {
       if (this.held.has('KeyB') || this.#pressed.has('KeyB')) c.rear = true;
       if (this.held.has('KeyQ') || this.#pressed.has('KeyQ')) c.spin = true;
       if (this.held.has('KeyG') || this.#pressed.has('KeyG')) c.power = true;
+      if (this.held.has('ShiftLeft') || this.held.has('ShiftRight')) c.sprint = true;
       const x = Number(this.held.has('KeyJ')) - Number(this.held.has('KeyH'));
       const y = Number(this.held.has('KeyU')) - Number(this.held.has('KeyN'));
       if (x) c.bodyX = x;

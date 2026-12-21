@@ -3,6 +3,7 @@ import { isGhostStart, packInputs, unpackInputs } from './challenge.ts';
 import { livingCourse, trailVersion, type LivingTrail } from './living.ts';
 import { trailState, validSnapshot } from './living-data.ts';
 import { STEP } from './bike.ts';
+import { SUPPORTED_PHYSICS } from './mountain.ts';
 import { decode, type Recording } from './replay.ts';
 import { Run } from './run.ts';
 
@@ -12,26 +13,30 @@ export function trailUrl(t: LivingTrail) {
 
 export function edition(store: StorageLike | undefined, url: string, version: string) {
   const t = readEditions(store, url).find(e => e.version === version)?.snapshot;
-  if (validSnapshot(t) && trailUrl(t).toLowerCase() === url.toLowerCase() && trailVersion(t) === version) return t;
+  // A frozen survey survives a drivetrain change; only the ghost needs
+  // identical physics. Still require the entire geometry digest to match.
+  if (validSnapshot(t) && trailUrl(t).toLowerCase() === url.toLowerCase() &&
+      trailVersion(t) === version.replace(/^l2-\d+-/, `l2-${SUPPORTED_PHYSICS}-`)) return t;
+}
+
+function keep(store: StorageLike | undefined, snapshot: LivingTrail) {
+  const release = snapshot.race ? snapshot.release!.tag : undefined;
+  return archiveEdition(store, { url: trailUrl(snapshot), snapshot, version: trailVersion(snapshot), release,
+    label: release ? `${release} Cup` : snapshot.edition ? 'Trail preview' : `${snapshot.commits} commits`,
+    at: Date.now(), merges: snapshot.merges });
 }
 
 /** A Cup is the first survey seen for a release, not today's head with an old tag painted over it. */
 export function archiveTrail(store: StorageLike | undefined, t: LivingTrail) {
   const url = trailUrl(t);
-  function keep(snapshot: LivingTrail) {
-    const release = snapshot.race ? snapshot.release!.tag : undefined;
-    return archiveEdition(store, { url, snapshot, version: trailVersion(snapshot), release,
-      label: release ? `${release} Cup` : snapshot.edition ? 'Trail preview' : `${snapshot.commits} commits`,
-      at: Date.now(), merges: snapshot.merges });
-  }
-  const saved = keep(t);
+  const saved = keep(store, t);
   if (!t.release) return { saved };
   for (const { snapshot } of readEditions(store, url)) {
     if (validSnapshot(snapshot) && snapshot.race && snapshot.id === t.id && snapshot.release?.id === t.release.id &&
-        trailUrl(snapshot).toLowerCase() === url.toLowerCase()) return { saved, cup: snapshot };
+        trailUrl(snapshot).toLowerCase() === url.toLowerCase()) return { saved: keep(store, snapshot) && saved, cup: snapshot };
   }
   const cup = { ...t, race: true };
-  return { saved: keep(cup) && saved, cup };
+  return { saved: keep(store, cup) && saved, cup };
 }
 
 export function raceGoal(t: LivingTrail) {
@@ -54,7 +59,7 @@ export interface LineMatch extends Rival { trail: LivingTrail; inputs: Recording
 export function invite(rec: Recording, name: string) {
   const { run, course } = rec;
   const t = run.activity?.living;
-  if (!t || !validSnapshot(t) || run.activity?.kind !== 'living' || !rec.expect?.finished || !isGhostStart(run) || run.practice || run.party ||
+  if (course.physics !== SUPPORTED_PHYSICS || !t || !validSnapshot(t) || run.activity?.kind !== 'living' || !rec.expect?.finished || !isGhostStart(run) || run.practice || run.party ||
       run.event || run.setup || run.section !== undefined || run.condition !== 'bluebird' || rec.tuneEvents?.length || rec.strokes?.length ||
       Object.keys(run.tune).length || Object.keys(course.tune).length || rec.ticks > MAX_TICKS) throw new Error('Complete a stock trail to share a ghost.');
   const head = encodeURIComponent(JSON.stringify([t, trailVersion(t), name.trim().slice(0, 24) || 'Visitor', rec.ticks]));
@@ -145,5 +150,6 @@ export function markFinish(store: StorageLike | undefined, rec: Recording, rider
   const stamp: TrailStamp = { url: trailUrl(t), name: t.repo, rider, time: rec.expect!.time, at: Date.now(),
     clean: rec.expect!.crashes === 0, version: trailVersion(t), release: t.race ? t.release!.tag : undefined,
     challenge: invite(rec, rider) };
+  keep(store, t);
   return { result: recordStamp(store, stamp), stamp };
 }

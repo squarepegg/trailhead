@@ -209,19 +209,23 @@ export class Handling {
   /** Returns the lateral kick (radians) from striking the low pedal. The
    * crank freewheels towards level when tucked, in the air or on the brakes.
    * A deliberate extra half-turn can still drive above auto-pedal speed. */
-  pedal(b: Bike, c: Controls, freewheel: boolean, coasting: boolean, tread: Tread, carve: number): number {
+  pedal(b: Bike, c: Controls, freewheel: boolean, coasting: boolean, tread: Tread, carve: number, sprint: number): number {
     this.strike = Math.max(0, this.strike - STEP * 2.6);
     this.pedalDrive = 0;
     const duration = b.tuning.strokeTime;
-    if (freewheel || this.strike) this.#powerLeft = 0;
+    if (freewheel || this.strike || sprint) this.#powerLeft = 0;
     else if (!this.#powerLeft && !this.#powerHeld && c.power) this.#powerLeft = duration;
     this.#powerHeld = !!c.power;
-    if (this.#powerLeft > 0) {
+    if (sprint) {
+      // Continuous strokes replace, never stack with, a deliberate half-turn.
+      this.crank += (10 + 4 * sprint) * STEP;
+      this.pedalDrive = sprint * (2.6 + 1.3 * Math.abs(sin(this.crank)));
+    } else if (this.#powerLeft > 0) {
       this.crank += Math.PI * Math.min(STEP, this.#powerLeft) / duration;
       this.pedalDrive = 0.25 + 0.9 * Math.abs(sin(this.crank));
       this.#powerLeft = Math.max(0, this.#powerLeft - STEP);
     } else if (!coasting && !this.strike) {
-      this.crank += unit(b.spinRear * b.tuning.wheelRadius / b.tuning.pedalSpeed) * 10 * STEP;
+      this.crank += unit(b.spinRear * b.tuning.wheelRadius / b.pedalSpeed) * 10 * STEP;
     } else {
       const level = Math.round(this.crank / Math.PI) * Math.PI;
       this.crank += Math.max(-15 * STEP, Math.min(15 * STEP, level - this.crank));

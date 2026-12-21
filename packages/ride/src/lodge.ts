@@ -74,13 +74,14 @@ function controls(trail: TrailCard, o: RideOptions) {
   return `<h3>Riding guide</h3>
     <dl class="guide">
       <dt>A / D</dt><dd>Steer left / right. Pick a gap between trees or take the dirt around a skinny. Off-trail ground is rougher.</dd>
+      <dt>Shift</dt><dd>Hold either Shift or the Sprint button to pedal harder on a straight. Release or tuck to recover stamina. Building Flow restores some too.</dd>
       <dt>S / ↓</dt><dd>Use both brakes early for the slow line. Ease off to steer.${trail.range === 'mountain' ? ' Aim for about 23 km/h before the tightest hairpins.' : ''}</dd>
       ${brakeTurns ? '<dt>Brake turn</dt><dd>Hold B (rear brake) and steer with A / D at turn-in to flick the rear out. Release B and steer through. Countersteer with a tap the other way to catch a slide.</dd>' : ''}
-      <dt>← / →</dt><dd>Pitch nose up / down</dd><dt>Space</dt><dd>Hold to crouch. Release in a dip to pump, up a ramp to jump, or on flat dirt to hop. Hold over the crest to scrub.</dd>
+      <dt>← / →</dt><dd>Pitch nose up / down</dd><dt>Space</dt><dd>Hold to crouch and cut drag. Release in a dip to pump, up a ramp to jump, or on flat dirt to hop. Hold over the crest to scrub.</dd>
       <dt>W / ↑</dt><dd>Same as Space on dirt</dd>
       <dt>U / N</dt><dd>Shift weight forward / back. H and J move left / right without steering.</dd>
       <dt>G</dt><dd>Power stroke. Watch for pedal strikes on rough ground.</dd>
-      <dt>Gamepad</dt><dd>Left stick steers and pitches, right stick moves your body. LT / RT brake front / rear. A crouches, B brakes, LB spins and RB whips. X / Y barspin and kick.</dd>
+      <dt>Gamepad</dt><dd>Left stick steers and pitches, right stick moves your body. Press and hold the right stick (R3) to sprint. LT / RT brake front / rear. A crouches, B brakes, LB spins and RB whips. X / Y barspin and kick.</dd>
       <dt>Berms</dt><dd>Set up wide. Hold Space as you lean into the turn, then release past the apex to drive out.</dd>
       <dt>Flow</dt><dd>Link five pumps, berm exits, scrubs or clean landings. A bad landing breaks your rhythm.</dd>
       <dt>E / B</dt><dd>Front / rear brake. Lean forward to stoppie or back to manual. Feather B to balance. In air, tip the bike beneath you.</dd>
@@ -97,7 +98,7 @@ function controls(trail: TrailCard, o: RideOptions) {
 function trailBoard(s: LodgeState, selected: TrailCard, rows: TrailCard[]) {
   return `<div class="board-title"><h2>Trail board</h2>
       <button data-page="goals" aria-label="Medals and goals" title="Medals and goals">${icon('goals')} Goals ${s.trails.filter(t => t.medal).length}/${s.trails.length}</button></div>
-    <button class="dispatch learn" data-meadow><span><small>First ride · green trail</small><strong>Quick drop · Meadow Run</strong>Tap to steer. Hold crouch, release downhill to pump.</span>${icon('drop')}</button>
+    <button class="dispatch learn" data-meadow><span><small>First ride · green trail</small><strong>Quick drop · Meadow Run</strong>Tap to steer. Hold Shift to sprint. Crouch, then release downhill to pump.</span>${icon('drop')}</button>
     <button class="bulletin" data-desk="hub">${icon('lift')} Mountain village <small>Explore · Race · Play online</small>${icon('drop')}</button>
     <button class="bulletin" data-page="today">${icon('flag')} Today at the park <small>${Number(s.dailyDone) + Number(s.eventDone)}/2</small>${icon('drop')}</button>
     <div class="ranges" role="group" aria-label="Trail group">
@@ -351,7 +352,7 @@ export class Lodge {
       : 'Hold <b>Space</b> to crouch. Release low to pump or up the ramp to jump.';
     this.#caption.innerHTML = `<div class="eyebrow">${rating(t)}<span>${grades[t.grade]}${length}${riding ? ` · ${location}` : ''}</span></div><h1>${t.name}</h1>
       ${riding ? `<p>${SKY[s.options.condition]} · ${mode}${setupName(s.options)} · ${kit.name}</p>` : `<p>${t.about}</p>
-        <p>${tip}</p>
+        <p>${tip} Hold <b>Shift</b> to sprint on straights.</p>
         <div class="objective">${icon(t.mastered ? 'check' : 'flag')}<span><b>${t.mastered ? 'Mastered' : 'Challenge'}</b> ${t.challenge}</span></div>
         ${t.secretHint ? `<p class="hint">${t.secret ? 'Discovered' : 'Secret line'} · ${t.secretHint}</p>` : ''}`}`;
     let body: string;

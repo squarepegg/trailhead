@@ -106,6 +106,11 @@ it('ignores stick drift, combines independent pad axes and emits distinct, non-r
     expect(Number(input.front)).toBeGreaterThan(0);
     expect(Number(input.front)).toBeLessThan(Number(input.rear));
     expect(Number(input.rear)).toBeLessThan(1);
+    pad.buttons[11]!.pressed = true;
+    expect(rideInput({ ...NO_INPUT })).toEqual({ ...input, sprint: true });
+    pad.buttons[11]!.pressed = false;
+    expect(rideInput({ ...NO_INPUT })).toEqual(input);
+    expect(rideInput({ ...NO_INPUT, sprint: true }).sprint).toBe(true);
     const run = Run.solo(buildTrail(A_LINE_RUSH));
     run.rush!.handling.rootSeq++;
     vibrateRide(run);

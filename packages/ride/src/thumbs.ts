@@ -8,7 +8,8 @@ export function mountThumbs(keys: Keys, restart: () => void, leave: () => void) 
   root.id = 'thumbs';
   root.hidden = true;
   root.innerHTML = `<div><button data-key="KeyA" aria-label="Steer left">L</button><button data-key="KeyD" aria-label="Steer right">R</button></div>
-    <div><button data-key="KeyS">Brake</button><button data-key="Space">Crouch</button></div>
+    <div><button data-key="KeyS">Brake</button><button data-key="Space">Crouch</button>
+      <button data-key="ShiftLeft" aria-label="Sprint" aria-description="Hold to sprint">Sprint<small>Hold</small></button></div>
     <nav><button data-retry>Retry</button><button data-exit aria-label="Leave ride">Exit</button></nav>`;
   const pressed = new Map<number, HTMLButtonElement>();
   function release(id: number) {

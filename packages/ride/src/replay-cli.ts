@@ -59,13 +59,14 @@ export function recordBot(name: string, seconds = 600, at = 2, build = 'unknown'
   const rec = new Recorder({ build, rider: keyboard ? `bot:${name} on keys every ${keyboard} ticks` : `bot:${name}`, source, course, at });
   const bot = make();
   const keys = new Keys();
+  keys.steering = !!run.rush;
   for (let i = 0; i < 120 * seconds && !run.over; i++) {
     if (!keyboard) {
       rec.step(run, bot(run));
       continue;
     }
     if (i % keyboard === 0) {
-      const want = keysFor(bot(run));
+      const want = keysFor(bot(run), keys.steering);
       for (const k of [...keys.held]) if (!want.held.has(k)) keys.up(k);
       for (const k of want.held) if (!keys.held.has(k)) keys.down(k);
       for (const k of want.tap) {

@@ -142,6 +142,8 @@ export interface Controls {
   rear?: boolean | number;
   /** One powered half-turn on the rising edge, even above auto-pedal speed. */
   power?: boolean;
+  /** Hold for sustained, stamina-limited drive on downhill rides. */
+  sprint?: boolean;
   /** Rider mass relative to the frame: right and forward positive, range [-1, 1]. */
   bodyX?: number;
   bodyY?: number;
@@ -275,6 +277,7 @@ export class Bike {
     this.ground = ground;
     this.handling = handling;
     this.tuning = tuning;
+    this.pedalSpeed = tuning.pedalSpeed;
     this.x = x;
     this.angle = atan(ground.slope(x));
     this.vx = speed * fm.cos(this.angle);
@@ -294,6 +297,10 @@ export class Bike {
   get speed(): number {
     return fm.hypot(this.vx, this.vy);
   }
+
+  /** Downhill upshift and tuck, set from the rider's stance each tick. */
+  pedalSpeed: number;
+  #tuck = 0;
 
   // The profile angle is measured along the trail. The fork, drive train
   // and levers follow the frame, even on the first contact after a 180.
@@ -443,7 +450,9 @@ export class Bike {
   }
 
   step(c: Controls, contact?: { brakeBite: number; planted: boolean; checkGap?: (x: number) => boolean; gradeShort?: boolean; bodyY?: number; pedalDrive?: number;
-    wild?: { ground?: Ground; surface?: 'wood' | 'rock' } }): void {
+    tuck?: number; wild?: { ground?: Ground; surface?: 'wood' | 'rock' } }): void {
+    this.#tuck = contact?.tuck ?? 0;
+    if (!this.handling) this.pedalSpeed = this.tuning.pedalSpeed;
     this.#contactSurface = contact?.wild?.surface;
     this.frontStroke = this.rearStroke = this.stroke = 0;
     const front = Number(c.front ?? 0), rear = Number(c.rear ?? 0);
@@ -529,8 +538,10 @@ export class Bike {
     const t = this.tuning;
     const cos = fm.cos(this.angle);
     const sin = fm.sin(this.angle);
-    let fx = -t.airDrag * this.speed * this.vx;
-    let fy = -t.mass * t.gravity - t.airDrag * this.speed * this.vy;
+    // Actual compression reduces drag. Keep flight arcs independent of tricks.
+    const drag = t.airDrag * (this.#tuck && this.ext < 0 ? 1 + .38 * this.#tuck * this.ext / t.pumpDepth : 1) * this.speed;
+    let fx = -drag * this.vx;
+    let fy = -t.mass * t.gravity - drag * this.vy;
     let torque = 0;
     let rearOn = false;
     let frontOn = false;
@@ -549,7 +560,7 @@ export class Bike {
       const px = this.x + rx;
       const py = this.y + ry;
       const spin = wh.rear ? this.spinRear : this.spinFront;
-      let drive = wh.rear && c.pedal ? t.pedalTorque * Math.max(0, 1 - spin / (t.pedalSpeed / t.wheelRadius)) : 0;
+      let drive = wh.rear && c.pedal ? t.pedalTorque * Math.max(0, 1 - spin / (this.pedalSpeed / t.wheelRadius)) : 0;
       if (wh.rear && this.#strokeLeft > 0) drive += this.#strokeAmp * Math.min(t.strokeTorque, t.strokePower / Math.max(Math.abs(spin), 4));
       if (wh.rear && pedalDrive) drive += pedalDrive * Math.min(t.strokeTorque, t.strokePower / Math.max(Math.abs(spin), 4));
       if (combined) drive -= Math.sign(spin) * Math.min(t.brakeTorque * brakeBite, Math.abs(spin) * t.wheelInertia * 60);

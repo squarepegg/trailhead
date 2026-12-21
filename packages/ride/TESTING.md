@@ -35,6 +35,9 @@ pnpm --filter @viz/ride dev        # http://localhost:5200
 - `/` opens the trail board on **Long rides**. The other groups are **Mountain singletrack** and **Short laps**. Number keys pick a
   trail in the group shown, Enter takes the lift, Space drops straight in, Esc returns to the board. Conditions, assists and the riding
   guide (every control) are under Ride setup. Practice is unranked and Backspace rewinds three seconds.
+- Downhill: hold Shift, the right stick button (R3), or Sprint on touch. The amber meter covers about six seconds of
+  pedalling hard. Ease off to recover, or hold Space to tuck and cut drag on descents. Linking Flow also restores energy.
+  Times, ghosts and recordings from before sprint are separate; medals, kit and frozen surveys carry over.
 - Direct links use `?trail=<id>`. Long rides: `fern-gully`, `airtime`, `split-cedar`, `high-wire`, `talus-falls`, `skyline`.
   Singletrack: `switchback`, `ridgeline`, `the-descent`. Short laps: `meadow-run`, `crank-it-up-rush`, `b-line-rush`, `a-line-rush`,
   `dirt-merchant-rush`, `deadfall`, `the-gauntlet`. `&at=<metres>` or `&tune` skips the board.

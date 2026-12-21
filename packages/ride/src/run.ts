@@ -207,7 +207,10 @@ export class Run {
       this.rush.step(b, c, this.course.features, this.course.plan);
       if (b.last !== landing && b.last?.clean && this.activity?.living?.prs?.length) this.#creditMerge(b.last.x);
       this.freestyle.tick(this, c);
+      const links = this.flow.links;
       this.flow.tick(this);
+      // Flow already de-duplicates features across remounts.
+      if (this.flow.links > links) this.rush.stamina = Math.min(1, this.rush.stamina + .12);
       if (this.activity?.kind === 'school') schoolTick(this, c);
     } else b.step(c);
     stepRivals(this.rivals, dt, this.party ? this : undefined);

@@ -9,7 +9,7 @@ import { ridingWidth, RUSH, type Rush } from './rush.ts';
 type Surface = 'air' | 'dirt' | 'wood' | 'rock';
 type CloseTrees = readonly { x: number; d: number }[];
 type RushSound = Pick<Rush, 'slip' | 'rough' | 'braking' | 'wipeout' | 'compression' | 'drift' | 'offset'
-  | 'tread' | 'chatter' | 'bank' | 'coasting' | 'weight'>;
+  | 'tread' | 'chatter' | 'bank' | 'coasting' | 'weight' | 'sprint' | 'stamina'>;
 
 // The continuous tyre note, loose grit and individual wheel strikes are independent:
 // a slab can shake the bike hard without throwing any stones.
@@ -152,8 +152,10 @@ export class RiderSounds {
     if (!rolling || rush.wipeout || speed < 6) this.#edge = false;
     if (rush.wipeout || dt <= 0) return;
 
-    const work = clamp01(speed / 30 + rush.compression * 0.45 + (rush.coasting ? 0 : 0.3));
-    this.effort += (work - this.effort) * (1 - Math.exp(-dt / 9));
+    // A short sprint must be audible before the legs run out. Recover
+    // slowly after the drive stops, even if the next section is downhill.
+    const work = clamp01(speed / 30 + rush.compression * 0.45 + (rush.coasting ? 0 : 0.3) + 0.45 * rush.sprint);
+    this.effort += (work - this.effort) * (1 - Math.exp(-dt * (1 / 9 + 0.36 * rush.sprint)));
     if (!rolling || speed < 6) return;
     if (outside > 0.05 && !this.#edge) {
       this.#edge = true;
@@ -171,7 +173,9 @@ export class RiderSounds {
       this.grunt = true;
       this.#nextGrunt = time + 1.25;
     } else if (time >= this.#nextBreath) this.breath = true;
-    if (this.relief || this.grunt || this.brush || this.breath) this.#nextBreath = time + 2.4 - this.effort * 1.3;
+    if (this.relief || this.grunt || this.brush || this.breath) {
+      this.#nextBreath = time + 2.4 - this.effort * 1.3 - 0.18 * (1 - rush.stamina);
+    }
   }
 }
 
@@ -233,8 +237,11 @@ export function mix(s: SoundState, feel: Feel = FEEL, out: Mix = {
   out.hub = r?.coasting && !r.wipeout && wheel > 0
     ? feel.tyreGain * 1.75 * Math.sqrt(clamp01(wheel / 24)) * (enhanced && air ? 0.4 + 0.55 * hang : out.ambience) : 0;
   const flow = r && speed > 0 ? s.flow ?? 0 : 0;
-  wind.gain = feel.windGain * v * v * out.ambience * (r ? 0.85 + 0.85 * sky : 1) * (1 + flow * 0.32);
-  wind.freq = 300 + ((air ? 3200 : 2200) + 900 * sky + flow * 850) * v;
+  // Keep the wind climbing beyond the normal 25 m/s mix ceiling, whether
+  // the rider got there on the pedals or tucked down a chute.
+  const gale = r ? clamp01((speed - 14) / 20) : 0;
+  wind.gain = feel.windGain * v * v * out.ambience * (r ? 0.85 + 0.85 * sky : 1) * (1 + flow * 0.32 + gale * 0.38);
+  wind.freq = 300 + ((air ? 3200 : 2200) + 900 * sky + flow * 850) * v + 750 * gale;
   out.music = feel.chimeGain * flow * (0.5 + 0.5 * v) * (0.6 + 0.4 * out.ambience);
 
   // Sweep past the actual trunks, not a timer. Only the closest few can
@@ -313,6 +320,7 @@ export class Sound {
   #disc!: { gain: AudioParam; frequency: AudioParam };
   #hydraulic!: GainNode;
   #nextChain = 0;
+  #drivingFoot = 0;
   #nextSnap = 0;
   #flight = new FlightSounds();
   #race = new RaceSounds();
@@ -411,6 +419,7 @@ export class Sound {
     this.#state.x = run.bike.x;
     this.#state.surface = run.bike.surface;
     this.#strike = run.rush?.handling.strikeSeq ?? 0;
+    this.#drivingFoot = 0;
     this.#time = this.#nextBell = this.#nextChain = this.#nextChatter = this.#nextGrain = 0;
     this.#hits.update(null, 0);
     this.#impact = run.bike.impactSeq;
@@ -670,7 +679,7 @@ export class Sound {
       this.#breath(ctx, t + 0.025, 0.24, 0.28, 540, true);
       this.#breath(ctx, t + 0.1, 0.32, 0.22, 920);
     } else if (rider.breath) {
-      const level = 0.055 + 0.2 * rider.effort;
+      const level = 0.055 + 0.2 * rider.effort + 0.095 * (1 - rush.stamina);
       const duration = 0.54 - 0.18 * rider.effort;
       this.#breath(ctx, t, duration, level * 0.73, 1680);
       this.#breath(ctx, t + duration, duration * 1.25, level, 940);
@@ -886,6 +895,9 @@ export class Sound {
         this.#cliff.gain.setTargetAtTime(state.sky * 0.4, t, 0.08);
         cheer = this.#park(ctx, run, speed, rolling);
         if (enhanced && !this.muted && !rush.wipeout) this.#chase(ctx, run, ghost);
+        const foot = rolling && rush.sprint ? (rush.handling.crank < Math.PI ? 1 : -1) : 0;
+        const stroke = foot && foot !== this.#drivingFoot;
+        this.#drivingFoot = foot;
         if (rolling && !this.muted) {
           if (hits.bottom) {
             const g = FEEL.thudGain * (0.36 + 0.3 * hits.stroke);
@@ -920,6 +932,10 @@ export class Sound {
           if ((knock || hits.stroke > 0.25 || hits.rebound > 0.25) && m.rattle > 0.075 && t >= this.#nextChain) {
             this.#nextChain = t + 0.065 + 0.38 / Math.max(5, speed);
             this.#play('chain', m.rattle, 1.05 + Math.random() * 0.5, 0.008, 0.22);
+          } else if (stroke && t >= this.#nextChain) {
+            // One light, tight note per downstroke. A real chain slap wins.
+            this.#nextChain = t + 0.09;
+            this.#play('chain', FEEL.tyreGain * 0.8 * rush.sprint, 1.75 + 0.4 * rush.sprint, 0, 0.22);
           }
         }
       }

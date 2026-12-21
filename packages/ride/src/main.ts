@@ -1024,7 +1024,8 @@ addEventListener('keydown', (e) => {
     }
     return;
   }
-  if (!GAME_KEYS.includes(e.code)) return;
+  const sprint = run?.rush && (e.code === 'ShiftLeft' || e.code === 'ShiftRight');
+  if (!sprint && !GAME_KEYS.includes(e.code)) return;
   e.preventDefault();
   if (!playback) keys.down(e.code);
   sound.unlock();

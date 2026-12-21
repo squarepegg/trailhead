@@ -41,6 +41,7 @@ export function rideInput(c: Controls): Controls {
   if (buttons[0]?.pressed) c.pump = true;
   if (buttons[1]?.pressed) c.brake = true;
   if (buttons[4]?.pressed) c.spin = true;
+  if (buttons[11]?.pressed) c.sprint = true; // R3 leaves the steering thumb free.
   if (buttons[14]?.pressed) c.power = true;
   if (buttons[2]?.pressed || buttons[3]?.pressed || buttons[5]?.pressed || buttons[12]?.pressed || buttons[13]?.pressed || buttons[15]?.pressed) {
     c.tricks = { ...c.tricks };

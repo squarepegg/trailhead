@@ -11,8 +11,7 @@ export type Condition = typeof CONDITIONS[number];
 export const SKY: Record<Condition, string> = { bluebird: 'Bluebird', golden: 'Golden hour', overcast: 'Overcast', rain: 'After rain', dusk: 'Dusk', night: 'Night ride' };
 export type Medal = 'bronze' | 'silver' | 'gold';
 export type Gear = 'local' | 'night' | 'pine' | 'sunset' | 'glacier';
-/** Assisted long rides now support brake turns. Keep older steering out of their ghosts. */
-export const SUPPORTED_PHYSICS = 7;
+export { DOWNHILL_PHYSICS as SUPPORTED_PHYSICS } from '@viz/core';
 export const DIFFICULTIES = ['casual', 'sport', 'simulation'] as const;
 export type Difficulty = typeof DIFFICULTIES[number];
 export interface RideOptions {

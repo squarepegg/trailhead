@@ -1,4 +1,4 @@
-import { CONDITIONS, DAY_MS, readEditions, readStamps, type ProjectView, type StorageLike, type TrailStamp } from '@viz/core';
+import { CONDITIONS, DAY_MS, DOWNHILL_PHYSICS, readEditions, readStamps, type ProjectView, type StorageLike, type TrailStamp } from '@viz/core';
 import { decorationOf } from './condition.ts';
 import {
   ReportHistory, activityDays, ciKnown, favoriteUsers, filterProjects, githubUser, projectKey, releaseCalendar, reportLinks, reportProjects, signalRows, type Filter,
@@ -261,7 +261,7 @@ export function mountReport(opts: { ride: string; inspect: (v: ProjectView) => v
       const saved = editions.some(e => e.version === stamp.version);
       row.append(node('b', `${stamp.release ?? stamp.version} · ${best(stamp)}`, 'mr-pb'));
       if (saved) row.append(link('Ride version', `${links.ride}&edition=${encodeURIComponent(stamp.version)}`));
-      if (stamp.challenge.startsWith('#')) row.append(link('Race ghost', ride + stamp.challenge));
+      if (stamp.version.startsWith(`l2-${DOWNHILL_PHYSICS}-`) && stamp.challenge.startsWith('#line=')) row.append(link('Race ghost', ride + stamp.challenge));
       archive.append(row, node('small', `${stamp.rider} · ${date(stamp.at)}`));
     }
     for (const edition of editions) {

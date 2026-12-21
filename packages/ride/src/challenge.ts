@@ -13,11 +13,7 @@ export interface Challenge {
 
 // Only public park coordinates and buttons go in the fragment. Never share repo
 // views, browser identity or tune events; never apply a recording's global settings.
-const PREFIX = '#ghost=4.';
-// Older readers ignore extra header fields. Keep short links compatible, but
-// don't let those readers race a long ghost with the wrong physics.
-const LONG_PREFIX = '#ghost=5.';
-const SUPPORTED_PREFIX = `#ghost=${SUPPORTED_PHYSICS}.`;
+const PREFIX = `#ghost=${SUPPORTED_PHYSICS}.`;
 // Allow a slow summit-to-village descent. Even full analogue input every tick
 // stays below a 2 MiB URL at 120 Hz (12 base64 characters per tick).
 export const MAX_GHOST_TICKS = 20 * 60 / STEP;
@@ -41,7 +37,7 @@ export function isGhostStart(run: Recording['run']): boolean {
 export function challengeLink(rec: Recording, settings: RideOptions, page: string): string {
   const { run, course } = rec;
   const trail = trailById(course.trail);
-  if (!rec.expect?.finished || !trail?.downhill || !isGhostStart(run) || run.activity || run.practice || run.party || run.event ||
+  if (course.physics !== SUPPORTED_PHYSICS || !rec.expect?.finished || !trail?.downhill || !isGhostStart(run) || run.activity || run.practice || run.party || run.event ||
       rec.strokes?.length || rec.tuneEvents?.length || Object.keys(run.tune).length || Object.keys(course.tune).length || rec.ticks > MAX_GHOST_TICKS) {
     throw new Error('Finish a full park race to share a ghost.');
   }
@@ -50,8 +46,7 @@ export function challengeLink(rec: Recording, settings: RideOptions, page: strin
   if (trail.wild) header.push(course.difficulty ?? 'simulation');
   const url = new URL(page);
   url.search = '';
-  const supported = course.difficulty && course.difficulty !== 'simulation';
-  url.hash = (supported ? SUPPORTED_PREFIX : trail.wild ? LONG_PREFIX : PREFIX) + btoa(JSON.stringify(header)) + '.' + packInputs(rec);
+  url.hash = PREFIX + btoa(JSON.stringify(header)) + '.' + packInputs(rec);
   return url.href;
 }
 
@@ -69,21 +64,18 @@ export function packInputs(rec: Pick<Recording, 'inputs' | 'ticks'>): string {
 export function readChallenge(hash: string): Challenge {
   const invalid = new Error('Invalid ghost or incompatible physics. Ask for a new race link.');
   // Worst case: one eight-byte mask and one count byte per tick, then base64.
-  const supported = hash.startsWith(SUPPORTED_PREFIX);
-  const long = supported || hash.startsWith(LONG_PREFIX);
-  const prefix = supported ? SUPPORTED_PREFIX : long ? LONG_PREFIX : PREFIX;
-  if (!hash.startsWith(prefix) || hash.length > MAX_GHOST_TICKS * 12 + 2048) throw invalid;
-  const [head, body, extra] = hash.slice(prefix.length).split('.');
+  if (!hash.startsWith(PREFIX) || hash.length > MAX_GHOST_TICKS * 12 + 2048) throw invalid;
+  const [head, body, extra] = hash.slice(PREFIX.length).split('.');
   if (!head || head.length > 2048 || !body || extra !== undefined) throw invalid;
   const header = JSON.parse(atob(head));
-  if (!Array.isArray(header) || header.length !== (long ? 6 : 5)) throw invalid;
+  if (!Array.isArray(header)) throw invalid;
   const [id, condition, flags, setup, expectedTicks, difficulty] = header;
   if (!Number.isSafeInteger(expectedTicks) || expectedTicks < 1 || expectedTicks > MAX_GHOST_TICKS) throw invalid;
   const trail = trailById(id);
   if (!trail?.downhill || !CONDITIONS.includes(condition) || !Number.isInteger(flags) || flags < 0 || flags > 7 || (setup !== null && !validSetup(setup))) throw invalid;
-  if (long && (!trail.wild || !DIFFICULTIES.includes(difficulty) || supported !== (difficulty !== 'simulation'))) throw invalid;
+  if (header.length !== (trail.wild ? 6 : 5) || (trail.wild && !DIFFICULTIES.includes(difficulty))) throw invalid;
   const options: RideOptions = { ...DEFAULT_RIDE, condition, setup: setup ?? undefined, line: !!(flags & 1), brake: !!(flags & 2), landing: !!(flags & 4) };
-  if (trail.wild) options.difficulty = difficulty ?? 'simulation';
+  if (trail.wild) options.difficulty = difficulty;
   return { trail, options, inputs: unpackInputs(body, expectedTicks), ticks: expectedTicks };
 }
 

@@ -15,8 +15,8 @@ const course = buildTrail(trail);
 const meta = { build: 'test', rider: 'rider', source: 'park', at: 2, course: { trail: trail.id, now: 0, views: [], tune: {} } };
 
 it('keeps both levers and both signed axes at every hundredth, including masks above 2^52', () => {
-  for (let i = 1; i <= 100; i++) for (const sign of [-1, 1]) {
-    const c = { ...NO_INPUT, pedal: true, spin: true, ...(i % 2 === 0 && { power: true }), steer: sign * i / 100,
+  for (let i = 1; i <= 100; i++) for (const sign of [-1, 1]) for (const sprint of [false, true]) {
+    const c = { ...NO_INPUT, pedal: true, spin: true, ...(sprint && { sprint }), ...(i % 2 === 0 && { power: true }), steer: sign * i / 100,
       bodyX: -sign * i / 100, bodyY: sign * i / 100, front: i / 100, rear: (101 - i) / 100 };
     const mask = encode(c);
     expect(validMask(mask)).toBe(true);
@@ -27,10 +27,26 @@ it('keeps both levers and both signed axes at every hundredth, including masks a
   expect(validMask(Number.MAX_SAFE_INTEGER + 1)).toBe(false);
 });
 
+it('keeps sprint independent of digital and full-pressure braking at the limit of both sticks', () => {
+  for (const front of [true, 1]) for (const rear of [true, 1]) {
+    const c = { ...NO_INPUT, pedal: true, power: true, sprint: true, steer: -0.99, bodyX: -1, bodyY: -1, front, rear };
+    const mask = encode(c);
+    expect(validMask(mask)).toBe(true);
+    expect(decode(mask)).toEqual(c);
+  }
+});
+
+it('rejects stale downhill physics even for short laps with no difficulty', () => {
+  const tape = new Recorder(meta).recording(new Run(course));
+  for (const physics of [undefined, tape.course.physics! - 1]) {
+    expect(() => check({ ...tape, course: { ...tape.course, physics } })).toThrow(/physics/);
+  }
+});
+
 it('reproduces keyboard shifts and power without converting fractional sticks to full deflection', () => {
   const keys = new Keys();
   keys.steering = true;
-  for (const key of ['KeyU', 'KeyH', 'KeyD', 'KeyG']) keys.down(key);
+  for (const key of ['KeyU', 'KeyH', 'KeyD', 'KeyG', 'ShiftLeft']) keys.down(key);
   const c = keys.take();
   expect(keysFor(decode(encode(c)), true).held).toEqual(keys.held);
   const rec = new Recorder(meta), run = new Run(course);
@@ -44,7 +60,7 @@ it('preserves the same bike and trail contacts through a stored PB and portable 
   const run = Run.solo(course), rec = new Recorder(meta), lap = new Lap(course);
   while (!run.over && rec.ticks < 7000) {
     const c = rec.ticks < 35 ? { ...NO_INPUT, pedal: true, steer: 0.38, bodyX: -0.47, bodyY: -0.94, front: 0.11, rear: 0.08 } :
-      { ...NO_INPUT, pedal: true, power: rec.ticks === 55 };
+      { ...NO_INPUT, pedal: true, power: rec.ticks === 55, sprint: rec.ticks < 95 };
     rec.step(run, c);
     lap.tick(run);
   }

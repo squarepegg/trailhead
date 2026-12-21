@@ -35,6 +35,7 @@ export function keysFor(c: Controls, downhill = false): { held: Set<string>; tap
   if (c.rear) held.add('KeyB');
   if (c.spin) held.add('KeyQ');
   if (c.power) held.add('KeyG');
+  if (c.sprint) held.add('ShiftLeft');
   if (c.bodyX) held.add(c.bodyX < 0 ? 'KeyH' : 'KeyJ');
   if (c.bodyY) held.add(c.bodyY < 0 ? 'KeyN' : 'KeyU');
   if (c.lean < 0) held.add(BACK);

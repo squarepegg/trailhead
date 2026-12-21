@@ -3,16 +3,18 @@ import { leagueTrail } from './league-course.ts';
 import { advanced, calendar, entry, newBoard, nextRound, riderName, rounds, scoreHeat, seconds, stagger, teams, total, validBoard, validHeat, type Board, type Format } from './league-grid.ts';
 import { CREW } from './rivals.ts';
 import type { Run } from './run.ts';
+import { SUPPORTED_PHYSICS } from './mountain.ts';
 
-const key = 'trailhead.league.v1';
+const key = `trailhead.league.v1.physics${SUPPORTED_PHYSICS}`;
 let session: string | undefined;
 
 export function loadBoard(): Board {
   try {
-    const raw = session ?? globalThis.localStorage?.getItem(key);
+    const current = session ?? globalThis.localStorage?.getItem(key);
+    const raw = current ?? globalThis.localStorage?.getItem('trailhead.league.v1');
     if (raw && raw.length < 5000) {
       const b: Board = JSON.parse(raw);
-      if (validBoard(b)) return b;
+      if (validBoard(b)) return current ? b : { ...b, enduro: [], best: 0 };
     }
   } catch (e) {
     if (!(e instanceof SyntaxError || e instanceof DOMException)) throw e;

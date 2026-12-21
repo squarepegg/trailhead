@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { memoryStorage, readEditions, readStamps } from '@viz/core';
+import { archiveEdition, memoryStorage, readEditions, readStamps } from '@viz/core';
 import { livingCourse, trailVersion, type LivingTrail } from './living.ts';
 import { Run } from './run.ts';
 import { Recorder } from './replay.ts';
@@ -56,6 +56,17 @@ it('awards only stock, complete rides and preserves a compatible ghost on retrie
   expect(personalGhost(storage, trail)?.ticks).toBe(tape.ticks);
   expect(personalGhost(storage, { ...trail, commits: 28 })).toBeUndefined();
 });
+it('keeps pre-sprint Cup geometry playable without carrying over its ghosts', () => {
+  const storage = memoryStorage(), url = trailUrl(trail);
+  const cup = { ...trail, race: true };
+  const version = trailVersion(cup).replace(/^l2-\d+-/, 'l2-7-');
+  archiveEdition(storage, { url, version, at, label: 'Cup', merges: cup.merges, snapshot: cup });
+  expect(edition(storage, url, version)).toEqual(cup);
+  expect(archiveTrail(storage, { ...trail, commits: 40 }).cup).toEqual(cup);
+  expect(edition(storage, url, trailVersion(cup))).toEqual(cup);
+  expect(personalGhost(storage, cup)).toBeUndefined();
+});
+
 it('only opens the exact archived observation, keeping the Cup stable through later merges', () => {
   const storage = memoryStorage(), url = trailUrl(trail);
   const cup = archiveTrail(storage, trail).cup!;

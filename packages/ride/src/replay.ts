@@ -113,19 +113,19 @@ const SPIN = 32768;
 const TRICK_BIT: Record<TrickId, number> = { whip: 32, barspin: 64, kick: 128, hands: 256, table: 512, superman: 1024 };
 const TRICK_IDS = Object.keys(TRICK_BIT) as TrickId[];
 
-// Keep the low 16 bits exactly as recorded by the original keyboard.
-// Above them pack hundredths by mixed radix, *not* bit shifts (JS truncates
-// to int32). 65536 × 2 × 100 × 101² × 201² < 2^53, including both triggers
-// at once. A zero steering digit means full deflection if a direction is set.
+// Keep the low 16 keyboard bits. Pack the rest by mixed radix, not shifts
+// (JS truncates to int32). For analogue front braking, FRONT selects the
+// upper 50 hundredths. Digit zero still means digital on/off. This leaves
+// room for sprint even at full deflection on both sticks and both triggers.
 const BUTTONS = 65536;
-const MAX_MASK = BUTTONS * 2 * 100 * 101 * 101 * 201 * 201 - 1;
+const MAX_MASK = BUTTONS * 4 * 100 * 51 * 101 * 201 * 201 - 1; // < 2^53
 const axis = (v: number) => Math.round(Math.max(-1, Math.min(1, v)) * 100);
 const signed = (n: number) => n < 0 ? 100 - n : n;
 const unpack = (n: number) => (n > 100 ? 100 - n : n) / 100;
 
 export function validMask(m: number): boolean {
   if (!Number.isSafeInteger(m) || m < 0 || m > MAX_MASK || (m & 24) === 24 || (m & (LEFT | RIGHT)) === (LEFT | RIGHT)) return false;
-  // Reject extensions without their direction or with conflicting lever bits.
+  // Reject steering without a direction or simultaneous digital and analogue rear brakes.
   return m < BUTTONS || encode(decode(m)) === m;
 }
 
@@ -134,15 +134,16 @@ export function encode(c: Controls): number {
   let m = (c.pedal ? 1 : 0) | (c.pump ? 2 : 0) | (c.brake ? 4 : 0) | (c.lean < 0 ? LEAN_BACK : c.lean > 0 ? LEAN_FWD : 0);
   const steer = c.steer ? axis(c.steer) : 0;
   if (steer) m |= steer < 0 ? LEFT : RIGHT;
-  if (c.front === true) m |= FRONT;
+  const front = typeof c.front === 'number' ? Math.max(0, axis(c.front)) : 0;
+  if (c.front === true || front > 50) m |= FRONT;
   if (c.rear === true) m |= REAR;
   if (c.spin) m |= SPIN;
   for (const id of TRICK_IDS) if (c.tricks[id]) m |= TRICK_BIT[id];
-  const front = typeof c.front === 'number' ? Math.max(0, axis(c.front)) : 0;
   const rear = typeof c.rear === 'number' ? Math.max(0, axis(c.rear)) : 0;
   const body = signed(axis(c.bodyX ?? 0)) + 201 * signed(axis(c.bodyY ?? 0));
-  const levers = front + 101 * (rear + 101 * body);
-  return m + BUTTONS * (Number(!!c.power) + 2 * (Math.abs(steer) % 100 + 100 * levers));
+  const levers = (front > 50 ? front - 50 : front) + 51 * (rear + 101 * body);
+  const drive = (c.power ? 1 : 0) + (c.sprint ? 2 : 0);
+  return m + BUTTONS * (drive + 4 * (Math.abs(steer) % 100 + 100 * levers));
 }
 
 export function decode(m: number, stroke = 0): Controls {
@@ -156,11 +157,12 @@ export function decode(m: number, stroke = 0): Controls {
   if (m >= BUTTONS) {
     let n = Math.floor(m / BUTTONS);
     if (n % 2) c.power = true;
-    n = Math.floor(n / 2);
+    if (n % 4 >= 2) c.sprint = true;
+    n = Math.floor(n / 4);
     if (n % 100 && c.steer) c.steer *= (n % 100) / 100;
     n = Math.floor(n / 100);
-    if (n % 101) c.front = (n % 101) / 100;
-    n = Math.floor(n / 101);
+    if (n % 51) c.front = (n % 51 + (c.front ? 50 : 0)) / 100;
+    n = Math.floor(n / 51);
     if (n % 101) c.rear = (n % 101) / 100;
     n = Math.floor(n / 101);
     if (n % 201) c.bodyX = unpack(n % 201);
@@ -299,11 +301,9 @@ export class Recorder {
     const head = structuredClone(this.#head);
     if (run.rush) {
       head.run.condition = run.condition;
+      head.course.physics = SUPPORTED_PHYSICS;
       if (run.activity) head.run.activity = run.activity;
-      else if (run.course.trail?.wild) {
-        head.course.difficulty = run.course.trail.wild.difficulty ?? 'simulation';
-        if (head.course.difficulty !== 'simulation') head.course.physics = SUPPORTED_PHYSICS;
-      }
+      else if (run.course.trail?.wild) head.course.difficulty = run.course.trail.wild.difficulty ?? 'simulation';
       if (run.setup) head.run.setup = run.setup;
       if (run.startSpeed !== 12) head.run.speed = run.startSpeed;
       if (run.initialRuts?.length) head.run.initialRuts = run.initialRuts;
@@ -341,13 +341,14 @@ export function check(x: unknown): Recording {
   if (n !== r.ticks) throw new Error(`recording has ${n} ticks of input for ${r.ticks} ticks`);
   if (!isOverrides(r.course.tune)) throw new Error('recording has bad course tunables');
   if (!r.run || typeof r.run !== 'object' || !Number.isFinite(r.run.at) || !isOverrides(r.run.tune)) throw new Error('recording is missing its run');
+  const trail = r.course.trail === undefined ? undefined : trailById(r.course.trail);
   if (r.run.activity !== undefined) validateActivity(r.run.activity);
-  else if (r.course.trail !== undefined && !trailById(r.course.trail)) throw new Error(`recording rides the trail ${String(r.course.trail)}, which this build does not have`);
-  if (r.course.difficulty !== undefined && (r.run.activity || !trailById(r.course.trail)?.wild || !DIFFICULTIES.includes(r.course.difficulty))) {
+  else if (r.course.trail !== undefined && !trail) throw new Error(`recording rides the trail ${String(r.course.trail)}, which this build does not have`);
+  if (r.course.difficulty !== undefined && (r.run.activity || !trail?.wild || !DIFFICULTIES.includes(r.course.difficulty))) {
     throw new Error('invalid long ride difficulty');
   }
-  if (r.course.difficulty && r.course.difficulty !== 'simulation' && r.course.physics !== SUPPORTED_PHYSICS) {
-    throw new Error('This recording uses incompatible long ride physics.');
+  if ((r.run.activity || trail?.downhill) && r.course.physics !== SUPPORTED_PHYSICS) {
+    throw new Error('This recording uses incompatible downhill physics.');
   }
   if (r.run.setup !== undefined && !validSetup(r.run.setup)) throw new Error('invalid bike setup');
   if (r.run.initialRuts !== undefined && !validRuts(r.run.initialRuts)) throw new Error('invalid trail wear');
@@ -358,7 +359,7 @@ export function check(x: unknown): Recording {
   if (r.run.event !== undefined && !EVENTS.includes(r.run.event)) throw new Error('unknown trail event');
   if (r.run.section !== undefined && (!r.run.practice || !Number.isInteger(r.run.section) || r.run.section < 0)) throw new Error('invalid practice section');
   const livingDrill = r.run.activity?.kind === 'living' && r.run.section !== undefined && !r.run.party && !r.run.event;
-  if (!livingDrill && (r.run.party || r.run.event || r.run.section !== undefined) && !trailById(r.course.trail)?.downhill) throw new Error('expected downhill trail');
+  if (!livingDrill && (r.run.party || r.run.event || r.run.section !== undefined) && !trail?.downhill) throw new Error('expected downhill trail');
   // Playback walks strokes and tune events in tick order.
   let last = -1;
   for (const e of r.strokes ?? []) {

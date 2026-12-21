@@ -158,7 +158,7 @@ export async function openTrail(params: URLSearchParams, desk: Desk, root: HTMLE
   }
   const trail = t;
   root.innerHTML = `<div class="welcome"><small></small><h2></h2><p></p><button class="primary">Ride trail</button></div>
-    <p role="status"></p><p>Tap A / D to steer. Brake early with S. Hold Space to compress, release downhill for speed or up the face to jump.</p>`;
+    <p role="status"></p><p>Tap A / D to steer. Hold Shift to sprint. Brake early with S. Hold Space to tuck and recover, release downhill for speed or up the face to jump.</p>`;
   const date = trail.demo ? '' : ` · ${new Date(trail.surveyed).toLocaleDateString()}`;
   root.querySelector('small')!.textContent = `${trail.demo ? 'Simulation' : trail.owner} / ${trailState(trail)}${date}`;
   if (matchMedia('(any-pointer: coarse)').matches) {

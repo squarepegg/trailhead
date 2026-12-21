@@ -85,6 +85,7 @@ export function leagueHold(r: Run): boolean {
   if (left === 1) holds.delete(r);
   else holds.set(r, left - 1);
   r.bike.time += STEP;
+  r.rush!.sprint = 0;
   if (r.rivals.length) {
     stepRivals(r.rivals, STEP);
     leagueStep(r);

@@ -8,7 +8,7 @@ import { Digest } from './digest.ts';
 import { REVIEWED } from './gallery.ts';
 import { Keys } from './input.ts';
 import { keyPlan } from './keyplan.ts';
-import { DEFAULT_RIDE, DIFFICULTIES } from './mountain.ts';
+import { DEFAULT_RIDE, DIFFICULTIES, SUPPORTED_PHYSICS } from './mountain.ts';
 import { buildTrail, DOWNHILL, RIDES } from './park.ts';
 import { Ghost } from './passport.ts';
 import { check, Playback, Recorder, replay } from './replay.ts';
@@ -24,7 +24,7 @@ it('races the actual finished ride from a portable link, including bike wear and
   const course = buildTrail(DOWNHILL[0]!);
   const run = new Run(course, undefined, 2, 12, true, options);
   const rec = recorder(course.trail!.id);
-  while (!run.over && rec.ticks < 10000) rec.step(run, assist(run, { ...NO_INPUT, pedal: true }, options));
+  while (!run.over && rec.ticks < 10000) rec.step(run, assist(run, { ...NO_INPUT, pedal: true, sprint: rec.ticks < 240 }, options));
   expect(run.over && !run.dead).toBe(true);
   const tape = rec.recording(run);
   expect(tape.course.difficulty).toBeUndefined();
@@ -62,9 +62,11 @@ it('races the actual finished ride from a portable link, including bike wear and
   }
   const header = [trail.id, 'bluebird', 0, null, 1];
   const body = btoa('\x01\x01');
-  expect(readChallenge(`#ghost=4.${btoa(JSON.stringify(header))}.${body}`).options.difficulty).toBe('simulation');
-  for (const bad of [header, [...header, 'extreme'], [...header, null], [...header, 'sport'], [...header, 'casual']]) {
-    expect(() => readChallenge(`#ghost=5.${btoa(JSON.stringify(bad))}.${body}`)).toThrow();
+  for (const version of [4, 5, 7]) {
+    expect(() => readChallenge(page.hash.replace(/^#ghost=\d+/, `#ghost=${version}`))).toThrow(/physics/);
+  }
+  for (const bad of [header, [...header, 'extreme'], [...header, null]]) {
+    expect(() => readChallenge(`#ghost=${SUPPORTED_PHYSICS}.${btoa(JSON.stringify(bad))}.${body}`)).toThrow();
   }
 });
 
@@ -77,8 +79,7 @@ it.each(DIFFICULTIES)('rebuilds the recorded long ride in %s, including the even
   const tape = check(JSON.parse(JSON.stringify(rec.recording(run))));
   expect(tape.course.difficulty).toBe(difficulty);
   expect(() => check({ ...tape, course: { ...tape.course, difficulty: 'extreme' } })).toThrow(/difficulty/);
-  if (difficulty === 'simulation') delete tape.course.difficulty; // Legacy tape.
-  else expect(() => check({ ...tape, course: { ...tape.course, physics: undefined } })).toThrow(/physics/);
+  expect(() => check({ ...tape, course: { ...tape.course, physics: undefined } })).toThrow(/physics/);
   const playback = new Playback(tape);
   try {
     expect(playback.course.trail!.wild!.difficulty ?? 'simulation').toBe(difficulty);

@@ -228,6 +228,11 @@ export class Rush {
   /** Signed pressure into the outside bank, positive for a right turn. */
   bankPress = 0;
   coasting = false;
+  /** Remaining legs and actual effort at the rear wheel, both normalised. */
+  stamina = 1;
+  sprint = 0;
+  #lowTime = 0;
+  tuck = 0;
   drive = 0;
   #wallLoad = 0;
   #press = 0;
@@ -309,10 +314,12 @@ export class Rush {
     d.num(this.slip).num(this.braking).num(this.rough).num(this.wipeout).bool(this.washedOut);
     d.num(this.drift).num(this.compression).num(this.#preload).num(this.#bias);
     d.num(this.weight).num(this.bank).num(this.#wallLoad).num(this.#press).num(this.drive).str(this.tread).num(this.chatter).bool(this.coasting);
+    d.num(this.stamina).num(this.sprint).num(this.#lowTime);
     for (const x of this.#cleared) d.num(x);
   }
 
   crash(): void {
+    this.sprint = 0;
     this.#routes.crash();
     this.#onBranch = false;
     this.#armed = this.#flight = null;
@@ -328,6 +335,7 @@ export class Rush {
 
   remount(): void {
     this.handling.remount();
+    this.sprint = this.tuck = this.#lowTime = 0;
     this.wild?.remount();
     this.#brakeSlide = false;
     this.#onBranch = false;
@@ -438,7 +446,8 @@ export class Rush {
       const traction = this.#traction;
       if (natural || support) this.#rotateRear(b, c, steer, soil.hold * traction);
       const pivot = this.#brakeSlide ? -this.drift : 0;
-      const grip = (RUSH.grip + wall * (natural ? .65 : 5) + 3 * press) * soil.hold * traction * (1 - 0.46 * loose) * (1 - 0.48 * this.braking)
+      const help = this.trail.wild?.difficulty === 'casual' ? 1 + .18 * unit((v - 12) / 5) : 1;
+      const grip = (RUSH.grip + wall * (natural ? .65 : 5) + 3 * press) * soil.hold * traction * help * (1 - 0.46 * loose) * (1 - 0.48 * this.braking)
         * (b.tuning.grip / 1.1) * (b.jumpTricks.fakie ? 0.72 : 1) * (1 + 0.19 * hips * this.carve);
       const frontLock = c.front && !c.brake && !(c.front === true && c.rear === true) ?
         unit(1 - Math.abs(b.spinFront) * b.tuning.wheelRadius / Math.max(1, v)) : 0;
@@ -690,12 +699,27 @@ export class Rush {
     // Don't drive against the brakes. Preloading or braking before contact
     // must not start a superman or tabletop on the way down.
     const freewheel = braking || c.pump || !b.grounded || b.jumpTricks.fakie;
-    this.coasting = freewheel || !c.pedal || b.spinRear * b.tuning.wheelRadius >= b.tuning.pedalSpeed;
-    const kick = this.handling.pedal(b, c, freewheel, this.coasting, this.tread, this.carve);
+    // Stay in the climbing gear through slow corners. A quick pump or
+    // jump preload is not an aero tuck: settle low on an open straight.
+    const straight = unit(1 - 3 * Math.abs(this.carve) - 5 * this.slip);
+    b.pedalSpeed = b.tuning.pedalSpeed * (1 + .25 * straight * unit((b.vx - 11) / 2));
+    this.#lowTime = c.pump && !braking ? Math.min(3, this.#lowTime + STEP) : 0;
+    this.tuck = b.grounded ? unit((this.#lowTime - 1.5) / 1.5) * straight : 0;
+    this.coasting = freewheel || !c.pedal || b.spinRear * b.tuning.wheelRadius >= b.pedalSpeed;
+    // Fade over the final fifth of the tank. Above sprint cadence gravity
+    // takes over: tuck instead. Holding an empty sprint cannot pulse drive.
+    const rest = !c.sprint || freewheel || !b.rearOn || !!this.handling.strike;
+    this.sprint = rest ? 0 : unit(this.stamina * 5) * unit((20 - b.speed) / 4);
+    const kick = this.handling.pedal(b, c, freewheel, this.coasting, this.tread, this.carve, this.sprint);
     if (kick) {
+      this.sprint = 0;
       this.heading += kick;
       this.drift -= kick * 1.35;
       this.slip = Math.max(this.slip, Math.abs(kick) * 3);
+    } else if (this.sprint) this.stamina = Math.max(0, this.stamina - STEP / 6);
+    else if (rest && this.stamina < 1 && !this.pedalDrive) {
+      const recovery = this.trail.wild?.difficulty === 'casual' ? 1.5 : 1;
+      this.stamina = Math.min(1, this.stamina + STEP * recovery / (c.pump || !b.grounded ? 5 : 9));
     }
     if (this.pedalDrive) this.coasting = false;
     if (this.handling.strike) this.coasting = true;

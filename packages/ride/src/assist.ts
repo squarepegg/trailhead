@@ -25,13 +25,15 @@ export function assist(run: Run, c: Controls, options: RideOptions): Controls {
   if (!r || r.wipeout) return c;
   const b = run.bike;
   if (b.grounded) {
+    // A deliberate G stroke overrides the aid. Holding sprint never does.
+    const manualStroke = c.power || (r.pedalDrive && !r.sprint);
     if (r.wild) {
       // Don't steer the bars back to the scouted line or brake both wheels
       // as the rider feathers the rear and lets it roll free again.
       if ((!options.line && !options.brake) || c.rear || r.brakeTurn) return c;
       const aid = wildControls(run, run.condition === 'rain' ? 11 : 13);
       if (options.line && !c.steer && !c.bodyX && !run.freestyle.on) c.steer = aid.steer! * b.facing;
-      if (options.brake && !c.front && !c.rear && !c.power && !r.pedalDrive && aid.brake) c.brake = true;
+      if (options.brake && !c.front && !c.rear && !manualStroke && aid.brake) c.brake = true;
       return c;
     }
     if (options.line && !c.steer && !c.bodyX && !run.freestyle.on) {
@@ -39,7 +41,7 @@ export function assist(run: Run, c: Controls, options: RideOptions): Controls {
       const aim = run.course.plan.turn(b.x + 2) * 18 - r.offset * 1.25 - r.heading * 5;
       if (Math.abs(aim) > 0.23) c.steer = aim * b.facing > 0 ? 1 : -1;
     }
-    if (options.brake && !c.brake && !c.front && !c.rear && !c.power && !r.pedalDrive && b.speed > (run.condition === 'rain' ? 12 : 14)) {
+    if (options.brake && !c.brake && !c.front && !c.rear && !manualStroke && b.speed > (run.condition === 'rain' ? 12 : 14)) {
       for (const bend of run.course.plan.turns) {
         if (bend.x0 > b.x + b.speed * 1.3) break;
         if (b.x < bend.x1 - 10) {

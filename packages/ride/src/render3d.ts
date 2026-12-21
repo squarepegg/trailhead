@@ -223,6 +223,12 @@ function steering(carve: number, drift: number, buzz: number): number {
   return -0.31 * carve - 0.8 * drift + 0.08 * buzz;
 }
 
+// Rock away from the driving foot just after it passes horizontal. Both
+// rigs read the pedals themselves, so a seek can't put the bars out of step.
+function pedalRock(sprint: number, crank: number): number {
+  return sprint && !reducedMotion() ? -0.11 * sprint * Math.cos(crank - 0.55) : 0;
+}
+
 // Shape a short, sim-timed impulse into a pose that relaxes before the
 // notification clears. No renderer-owned animation clocks to rewind.
 function activePose(remaining: number, duration: number): number {
@@ -522,7 +528,10 @@ class BikeModel {
     const bank = contact?.bank ?? 0;
     // Follow the loaded outside tyre into the turn, not the bars during a save.
     const press = (contact?.bankPress ?? 0) * (1 - slip);
-    const lean = steer * (0.69 + 0.09 * bank - 0.18 * slip) - 0.34 * drift + 0.22 * press + 0.43 * balance;
+    const sprint = contact && !id ? contact.sprint : 0;
+    const crank = rush?.handling.crank ?? 0;
+    const rock = pedalRock(sprint, crank);
+    const lean = steer * (0.69 + 0.09 * bank - 0.18 * slip) - 0.34 * drift + 0.22 * press + 0.43 * balance + rock;
     const pivot = 0.7 + b.ext - (b.frontOn && b.rearOn ? (travel + rearTravel) / 2 : travel + rearTravel);
     const stretch = rush ? 0 : squash;
     // Roll about the tyre patches, not the chassis. Only rubber deforms.
@@ -583,7 +592,6 @@ class BikeModel {
       whip * (1 + 0.22 * tweak) - 1.05 * scrub, -0.15 * scrub - dive - 0.19 * Math.abs(lowWhip), 'YXZ');
     this.#bars.rotation.y = barspin + 0.55 * scrub + barYaw - 0.44 * kick - 0.47 * whip + hold.tableTweak * 0.31;
     kit.downhill(!!rush);
-    const crank = rush?.handling.crank ?? 0;
     const strike = ride?.handling.strike ?? 0;
     this.#cranks.visible = !!rush;
     this.#cranks.rotation.z = -crank;
@@ -628,6 +636,12 @@ class BikeModel {
     hip.y += 0.1 * stop - 0.055 * manual + 0.085 * bonk - 0.11 * tuck;
     shoulders.x -= 0.085 * stop + 0.16 * manual + 0.1 * bonk;
     shoulders.y += 0.085 * stop + 0.09 * manual - 0.064 * bottom + 0.05 * bonk - 0.18 * tuck;
+    // Stand over the bracket and reach over the stem. The pelvis rises
+    // twice per revolution; the arms absorb most of the bike's sideways roll.
+    hip.x += 0.15 * sprint;
+    hip.y += 0.13 * sprint + 0.24 * Math.abs(rock);
+    shoulders.x += 0.13 * sprint;
+    shoulders.y += 0.068 * sprint + 0.1 * Math.abs(rock);
     // The crew's stance complements their riding style: racing tuck, local
     // counter-lean, stretched sends, quiet technical crouch and loose style.
     const bib = ride && kit.race?.number;
@@ -651,8 +665,8 @@ class BikeModel {
     if (bib === 5) shoulders.z -= 0.085 * whip;
     // The rider can hang off either side with the bars held straight.
     // Lead from the hips, dropping the inside shoulder toward the grip.
-    hip.z += 0.29 * sideways + 0.12 * lowWhip - 0.08 * cork;
-    shoulders.z += 0.21 * sideways - 0.18 * lowWhip + 0.11 * cork;
+    hip.z += 0.29 * sideways + 0.12 * lowWhip - 0.08 * cork - 0.64 * rock;
+    shoulders.z += 0.21 * sideways - 0.18 * lowWhip + 0.11 * cork - 0.91 * rock;
     hip.y += 0.11 * strike - 0.08 * Math.abs(sideways) - 0.12 * Math.abs(lowWhip);
     shoulders.y -= 0.09 * Math.abs(sideways) + 0.25 * Math.abs(lowWhip);
     shoulders.x -= 0.12 * strike;
@@ -901,7 +915,8 @@ class Cockpit {
     const barspin = pose?.id === 'barspin' ? dir * 4 * Math.PI * pose.p : 0;
     const release = pose?.id === 'barspin' ? 0.12 * Math.sin(Math.PI * pose.p) : 0;
     const glance = 0.5 - 0.5 * Math.cos(b.jumpTricks.yaw);
-    const roll = -0.21 * carve + 0.16 * drift - 0.038 * buzz + 0.23 * hold.table - 0.17 * v.run.freestyle.balance
+    const rock = pedalRock(rush.sprint, handling.crank);
+    const roll = -0.21 * carve + 0.16 * drift - 0.038 * buzz + 0.23 * hold.table - 0.17 * v.run.freestyle.balance - 0.7 * rock
       - 0.09 * handling.dab + 0.16 * handling.bodyX + 0.24 * b.jumpTricks.cork + (pose?.scrub ? 0.17 * whip : 0);
     // Fit the bar in the lower part of the lens, including at full lock.
     this.root.position.copy(cam.position);
@@ -912,7 +927,7 @@ class Cockpit {
     const height = depth * Math.tan(cam.fov * Math.PI / 360);
     // Looking back over the shoulder in fakie shifts the stem to the edge
     // of the lens without rotating the horizon away from the landing.
-    this.#fork.position.set(0.053 * carve - 0.087 * whip - 0.32 * width * glance - 0.13 * handling.bodyX,
+    this.#fork.position.set(0.053 * carve - 0.087 * whip - 0.32 * width * glance - 0.13 * handling.bodyX + 0.3 * width * rock,
       -0.59 * height + clamp(nod, -0.065, 0.085) + 0.12 * Math.abs(roll) - 0.1 * glance, -depth);
     this.#fork.rotation.set(0, clamp(0.7 * steer + 0.32 * whip, -0.32, 0.32) + 0.46 * glance, clamp(roll, -0.24, 0.24), 'ZYX');
     this.#bars.rotation.y = barspin;
@@ -1518,12 +1533,16 @@ export class Scene3D {
       const pit = fallen && g.pits.find(p => b.x > p.x0 && b.x < p.x1);
       // Give up the low lens before a corner, rough patch or vertical transition.
       // Keep the normal clearance clamp and road-gap reveal in charge throughout.
-      const live = enhanced && !film && !fallen && !reducedMotion() && v.phase === 'run';
+      const responsive = enhanced && !film && !reducedMotion();
+      const live = responsive && !fallen && v.phase === 'run';
       const clear = live && !pit && !run.rush.activeLine ? (1 - Math.max(tech, bend, flight, reveal, open, v.fx.pressure)) : 0;
       const tuck = clear && v.fx.motion.tuck > .01 ? clear * v.fx.motion.tuck *
         (1 - smoothstep(Math.abs(g.slope(b.x + lead) - g.slope(b.x)), .06, .26)) : 0;
-      const chase = 4.85 - 1.32 * pace - 0.75 * this.#tech + 1.32 * this.#send + 2.1 * this.#wide;
-      const back = (natural ? THREE.MathUtils.lerp(3.85 + this.#send, 2.55, bend)
+      // Ease back as speed builds, separately from the short acceleration
+      // lag. The switchback and gap shots still close in on their own marks.
+      const pull = responsive ? 0.62 * pace : 0;
+      const chase = (responsive ? 4.05 + pull : 4.85 - 1.32 * pace) - 0.75 * this.#tech + 1.32 * this.#send + 2.1 * this.#wide;
+      const back = (natural ? THREE.MathUtils.lerp(3.85 + 0.7 * pull + this.#send, 2.55, bend)
         : pit ? Math.min(5, 0.85 * (b.x - pit.x0)) : THREE.MathUtils.lerp(chase, 4.85, reveal)) + clear * v.fx.motion.lag;
       const rx = b.x - back;
       const rear = plan.at(rx);
@@ -1717,9 +1736,10 @@ export class Scene3D {
       this.#renderer.getDrawingBufferSize(this.#res);
       this.#ink.update(dt, b.speed, this.#res, this.#renderer.getPixelRatio());
     }
-    const moving = run.rush && v.phase === 'run' && !this.#fallen && !v.film && !this.#spectating && !reducedMotion();
-    if (moving && run.rush && !this.#helmet) {
-      const paint = !b.grounded && Math.max(Math.abs(run.rush.whip), Math.abs(b.jumpTricks.pose?.whip ?? 0)) > .36;
+    const rush = run.rush;
+    const moving = rush && v.phase === 'run' && !this.#fallen && !v.film && !this.#spectating && !reducedMotion();
+    if (moving && !this.#helmet) {
+      const paint = !b.grounded && Math.max(Math.abs(rush.whip), Math.abs(b.jumpTricks.pose?.whip ?? 0)) > .36;
       if (paint && !this.#paint) {
         this.#paint = new WheelPaint();
         this.#scene.add(this.#paint.mesh);
@@ -1727,14 +1747,15 @@ export class Scene3D {
       this.#paint?.update(b.time, paint, this.#bike.wheels, cam);
     } else this.#paint?.clear();
     this.#renderer.render(this.#scene, cam);
-    if (run.rush) setWaterView(v, this.creekX, cam);
+    if (rush) setWaterView(v, this.creekX, cam);
     if (moving) {
       const blur = lineStrength(b.speed);
       if (blur > .12) {
         this.#blur ??= new PeripheralBlur();
         // Intensify an existing pass only; never trigger the framebuffer copy at low speed.
         const strength = (blur - .12) / .88;
-        this.#blur.draw(this.#renderer, cam, Math.min(1, strength * (1 + .32 * v.fx.pressure + .28 * v.fx.surge)));
+        const energy = 1 + .32 * v.fx.pressure + .28 * v.fx.surge + .22 * rush.sprint;
+        this.#blur.draw(this.#renderer, cam, Math.min(1, strength * energy));
       }
       if (v.fx.burst && !this.#helmet) {
         tmp.copy(this.#bike.root.position);

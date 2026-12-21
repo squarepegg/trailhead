@@ -97,7 +97,7 @@ const quiet = typeof matchMedia !== 'undefined' && matchMedia('(prefers-reduced-
 function kineticInk({ ctx, W, H, run, fx, helmet }: View, speed: number): void {
   if (quiet && quiet.matches) return;
   const rush = run.rush!;
-  const pace = Math.min(1, lineStrength(speed) * (1 + .3 * fx.pressure + .45 * fx.surge));
+  const pace = Math.min(1, lineStrength(speed) * (1 + .3 * fx.pressure + .45 * fx.surge) + .38 * rush.sprint);
   const hit = Math.min(1, Math.max(0, (fx.squash - .045) * 4));
   if (!pace && !hit) return;
   const focus = W * (.5 - .08 * rush.carve);
@@ -238,15 +238,21 @@ function drawRush(v: View): void {
   const kind = run.activity?.kind;
   const demo = v.replay && kind === 'school';
   ctx.fillText(demo ? 'COACH' : v.replay ? 'REPLAY' : kind === 'room' ? 'LIVE' : run.party ? 'CREW' : field === 1 ? 'SOLO' : `${run.rank} / ${field}`, 114, 39, 44);
+  ctx.font = 'bold 11px system-ui';
+  ctx.fillText(run.flow.links >= 5 ? `×${run.flow.links} ${run.flow.last}` : 'FLOW', 22, 54, 51);
+  for (let i = 0; i < 5; i++) {
+    ctx.fillStyle = i < run.flow.links ? (run.flow.level === 1 ? '#4af7ff' : orange) : '#456068';
+    ctx.fillRect(76 + i * 16, 46, 13, 8);
+  }
+  ctx.fillStyle = rush.sprint ? '#fffdf4' : orange;
+  ctx.fillText('SPRINT', 22, 69);
+  ctx.fillStyle = '#456068';
+  ctx.fillRect(76, 61, 77, 8);
+  ctx.fillStyle = rush.sprint ? '#ffdc73' : orange;
+  ctx.fillRect(76, 61, 77 * rush.stamina, 8);
   if (b.ext < 0 && !rush.wipeout) {
     ctx.fillStyle = '#4af7ff';
     ctx.fillRect(22, 74, 132 * -b.ext / b.tuning.pumpDepth, 4);
-    ctx.fillStyle = orange;
-  }
-  ctx.fillText(run.flow.links >= 5 ? `×${run.flow.links} ${run.flow.last}` : 'FLOW', 22, 66, 51);
-  for (let i = 0; i < 5; i++) {
-    ctx.fillStyle = i < run.flow.links ? (run.flow.level === 1 ? '#4af7ff' : orange) : '#456068';
-    ctx.fillRect(76 + i * 16, 56, 13, 10);
   }
   ctx.fillStyle = ink;
   racePanel(ctx, W - 155 - cut, W - 12, -cut);
@@ -393,9 +399,9 @@ function drawRush(v: View): void {
   ctx.fillText(v.replay ? 'REPLAY ENDED' : ready ? run.course.trail!.name.toUpperCase() : run.dead ? 'WIPED OUT' : run.rank === 1 ? 'YOU WON' : `FINISHED ${run.rank} / ${field}`, x, y + 38, width - 24);
   ctx.fillStyle = '#fffdf4';
   ctx.font = 'bold 15px system-ui';
-  ctx.fillText(ready ? 'A/D choose your line   ·   S or ↓ brake early' : `${raceClock(b.time)} · ${rush.skips} high lines · ${run.score} pts`, x, y + 65, width - 24);
+  ctx.fillText(ready ? 'A/D steer   ·   Hold Shift to sprint   ·   S brake' : `${raceClock(b.time)} · ${rush.skips} high lines · ${run.score} pts`, x, y + 65, width - 24);
   ctx.font = '14px system-ui';
-  ctx.fillText(ready ? 'Hold Space to crouch. Release on gold to pump for speed.' : `${b.clean} clean · ${b.sketchy} sketchy · ${run.crashes} crashes`, x, y + 87, width - 24);
+  ctx.fillText(ready ? 'Hold Space to tuck and recover. Release on gold to pump.' : `${b.clean} clean · ${b.sketchy} sketchy · ${run.crashes} crashes`, x, y + 87, width - 24);
   ctx.fillText(ready ? 'Release up the ramp to jump. Hold over the crest to scrub.' : run.dead ? CRASH_TEXT[run.lastCrash!] : `${b.flips} flips · ${run.lives} ${run.lives === 1 ? 'life' : 'lives'} left`, x, y + 107, width - 24);
   ctx.fillText(`← manual / nose up   ·   → nose down   ·   F ${v.helmet ? 'chase' : 'helmet'} cam`, x, y + 127, width - 24);
   ctx.fillStyle = orange;

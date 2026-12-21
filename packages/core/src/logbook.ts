@@ -1,5 +1,8 @@
 import type { StorageLike } from './health.ts';
 
+/** The dashboard can link a historical survey, but only race current inputs. */
+export const DOWNHILL_PHYSICS = 8;
+
 /** A personal record is never a GitHub signal or a claim about another rider. */
 export interface TrailStamp {
   url: string;

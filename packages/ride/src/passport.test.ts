@@ -189,7 +189,7 @@ it('does not replace a personal ghost with a faster rolling start or a worn trai
   expect(gates(profile, sections.map(() => 11)).previous).toBe(first.time);
 });
 
-it('keeps legacy long ghosts in Simulation and isolates assisted bests, not short laps', () => {
+it('excludes pre-sprint ghosts and isolates difficulty bests on long rides, not short laps', () => {
   const store = storage(), trail = trailById('fern-gully')!;
   const legacy = { time: 123, inputs: [[1, 20]], splits: [] };
   store.setItem(`trailhead.downhill.v1.physics4.${trail.id}.bluebird.000`, JSON.stringify(legacy));
@@ -197,12 +197,12 @@ it('keeps legacy long ghosts in Simulation and isolates assisted bests, not shor
   const best = (p: Passport, options: RideOptions) => p.cards(options).find(t => t.id === trail.id)!.best;
   const sim = { ...DEFAULT_RIDE, difficulty: 'simulation' } as const;
   const original = buildTrail(trail);
-  expect(best(profile, sim)).toBe(legacy.time);
-  expect(profile.ghost(original, sim)?.inputs).toEqual(legacy.inputs);
+  expect(best(profile, sim)).toBeUndefined();
+  expect(profile.ghost(original, sim)).toBeUndefined();
   for (const [difficulty, seconds] of [['casual', 4], ['sport', 6]] as const) {
     const options = { ...DEFAULT_RIDE, difficulty };
     const course = buildTrail(trail, undefined, difficulty);
-    store.setItem(`trailhead.downhill.v1.physics4.${trail.id}.${difficulty}.bluebird.000`, JSON.stringify(legacy));
+    store.setItem(`trailhead.downhill.v1.physics7.${trail.id}.${difficulty}.bluebird.000`, JSON.stringify(legacy));
     expect(best(profile, options)).toBeUndefined();
     expect(profile.ghost(course, options)).toBeUndefined();
     const times = course.stretches[0]!.sections.map(() => seconds);
@@ -213,7 +213,7 @@ it('keeps legacy long ghosts in Simulation and isolates assisted bests, not shor
     const saved = new Passport(store);
     expect(best(saved, options)).toBe(times.length * seconds);
     expect(saved.ghost(course, options)).toBeDefined();
-    expect(saved.ghost(original, sim)?.inputs).toEqual(legacy.inputs);
+    expect(saved.ghost(original, sim)).toBeUndefined();
   }
   const times = sections.map(() => 10);
   const short = gates(profile, times, 10, sim);

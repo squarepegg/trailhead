@@ -237,9 +237,8 @@ const PROFILE = 'trailhead.downhill.v1';
 /** Keep times against the same conditions and help, but let any completed
  * ride count toward trail mastery. Practice can chase a ghost, not earn one. */
 function category(id: string, o: RideOptions, difficulty: Difficulty | undefined): string {
-  // Short rides and Simulation still use the original physics4 records.
   const mode = difficulty && difficulty !== 'simulation' ? `.${difficulty}` : '';
-  return `${PROFILE}.physics${mode ? SUPPORTED_PHYSICS : 4}.${id}${mode}.${o.condition}.${+o.line}${+o.brake}${+o.landing}${o.setup ? '.' + setupKey(o.setup) : ''}`;
+  return `${PROFILE}.physics${SUPPORTED_PHYSICS}.${id}${mode}.${o.condition}.${+o.line}${+o.brake}${+o.landing}${o.setup ? '.' + setupKey(o.setup) : ''}`;
 }
 
 /** A recorded rider, never a member of the field. It shares the terrain,
