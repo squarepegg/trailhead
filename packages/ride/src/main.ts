@@ -200,7 +200,8 @@ function launch(a: Activity, speed = 12, section?: number) {
     document.getElementById('tune')!.inert = true;
     set();
   }
-  const course = activityCourse(a);
+  // Retrying a frozen repo edition needs a new run, not a new mountain.
+  const course = t && built?.course.activity === a ? built.course : activityCourse(a);
   pending = rebuild = null;
   built = { course, at: a.kind === 'custom' ? customStart(course) : 2, speed, views: [], now: DEMO_NOW, tune: changed(),
     trail: course.trail!.id, why: course.trail!.name };

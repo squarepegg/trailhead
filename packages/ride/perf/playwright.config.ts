@@ -17,6 +17,7 @@ export default defineConfig({
   reporter: process.env.CI ? [['list'], ['html', { open: 'never', outputFolder: 'out/playwright-report' }]] : [['list']],
   outputDir: 'out/test-results',
   use: { baseURL: `http://localhost:${PORT}`, viewport: { width: 1280, height: 720 }, deviceScaleFactor: 1 },
-  projects: [{ name: 'chromium', use: { ...devices['Desktop Chrome'], viewport: { width: 1280, height: 720 }, deviceScaleFactor: 1 } }],
+  projects: [{ name: 'chromium', use: { ...devices['Desktop Chrome'], viewport: { width: 1280, height: 720 }, deviceScaleFactor: 1,
+    launchOptions: process.platform === 'darwin' ? { args: ['--enable-gpu'] } : {} } }],
   webServer: { command: `pnpm exec vite preview --port ${PORT} --strictPort`, cwd: '..', url: `http://localhost:${PORT}/?demo`, reuseExistingServer: !process.env.CI },
 });

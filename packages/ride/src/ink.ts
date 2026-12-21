@@ -626,7 +626,8 @@ export class Ink {
     const mat = this.#hullMat(g);
     let hull: THREE.Mesh;
     if (m instanceof THREE.InstancedMesh) {
-      const ih = new THREE.InstancedMesh(geo, mat, m.instanceMatrix.count);
+      // Share the source matrices without first filling a throwaway identity buffer.
+      const ih = new THREE.InstancedMesh(geo, mat, 0);
       ih.instanceMatrix = m.instanceMatrix;
       ih.count = m.count;
       this.#pairs.push({ src: m, hull: ih });

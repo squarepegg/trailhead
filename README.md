@@ -54,6 +54,8 @@ Number keys pick a trail in the group shown. Enter takes the lift, Space drops s
 
 **Classic park** is the earlier set of nine trails modelled on Whistler lines (`?trail=a-line`, `crank-it-up`, `b-line`, `freight-train`, `duffman`, `dirt-merchant`, `joyride`, `schleyer`, `crabapple`).
 
+On high-resolution displays, rides limit the moving 3D view to 2.56 megapixels. The HUD and photo mode stay sharp. For lighter graphics use `/ride/?trail=a-line&q=low` (smaller shadows and up to 1.1 megapixels); `q=high` restores full resolution up to 2× pixel density.
+
 **Mountain village** (button on the board) holds the rest: ride from the summit or explore the base area, marked routes, signature trails, riding school, race series, freestyle, race office and clubhouse, GitHub mountain, bike shop and repair stand, trick book, trail builder and community trails, line analysis, photo and film, and the newsstand.
 
 ### Multiplayer rooms

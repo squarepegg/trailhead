@@ -77,10 +77,11 @@ export function openPhoto(scene: Scene3D, view: View, close: () => void): () => 
     if (autoFocus) focus.set(rig.focus());
     const condition = (light.value || run.condition) as Condition;
     scene.expose(camera, condition, (renderer, world) => {
-      if (width !== innerWidth || height !== innerHeight) {
+      const ratio = Math.min(2, devicePixelRatio || 1);
+      if (width !== innerWidth || height !== innerHeight || renderer.getPixelRatio() !== ratio) {
         width = innerWidth;
         height = innerHeight;
-        renderer.setSize(width, height, false);
+        renderer.setDrawingBufferSize(width, height, ratio);
       }
       camera.aspect = scene.canvas.width / scene.canvas.height;
       camera.setFocalLength(focal.field.valueAsNumber);

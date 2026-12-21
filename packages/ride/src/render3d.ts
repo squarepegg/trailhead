@@ -1002,8 +1002,7 @@ export class Scene3D {
   #dust: THREE.InstancedMesh | null = null;
   #course: Course | null = null;
   #run: View['run'] | null = null;
-  #w = 0;
-  #h = 0;
+  readonly #quality = new URLSearchParams(location.search).get('q');
   #ch = 0;
   #cy = 0;
   #ly = 0;
@@ -1048,14 +1047,13 @@ export class Scene3D {
     parent.prepend(this.canvas);
     this.#plainSky = this.canvas.style.background;
     this.#renderer = new THREE.WebGLRenderer({ canvas: this.canvas, antialias: true });
-    this.#renderer.setPixelRatio(Math.min(2, devicePixelRatio || 1));
     this.#renderer.setClearColor(0x000000, 0);
     this.#renderer.shadowMap.enabled = true;
     this.#renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     this.#scene.fog = new THREE.Fog(0xdbe6ea, 70, 360);
     this.#scene.add(this.#sky);
     this.#sun.castShadow = true;
-    this.#sun.shadow.mapSize.set(2048, 2048);
+    this.#sun.shadow.mapSize.setScalar(this.#quality === 'low' ? 1024 : 2048);
     const sc = this.#sun.shadow.camera;
     Object.assign(sc, { left: -38, right: 38, top: 38, bottom: -38, near: 1, far: 160 });
     this.#sun.shadow.bias = -0.0004;
@@ -1328,12 +1326,15 @@ export class Scene3D {
     if (!course) return;
     const dt = Math.min(0.1, Math.max(0, v.time - this.#time));
     this.#time = v.time;
-    if (v.W !== this.#w || v.H !== this.#h) {
-      this.#w = v.W;
-      this.#h = v.H;
-      this.#renderer.setSize(v.W, v.H, false);
-      this.#camera.aspect = v.W / v.H;
+    // Only budget the moving 3D image. The HUD and photo mode retain their own resolution.
+    const low = this.#quality === 'low';
+    const pixels = low ? 1_100_000 : this.#quality === 'high' ? Infinity : 2_560_000;
+    const ratio = Math.min(devicePixelRatio || 1, low ? 1 : 2, Math.sqrt(pixels / (v.W * v.H)));
+    const size = this.#renderer.getSize(this.#res);
+    if (v.W !== size.x || v.H !== size.y || ratio !== this.#renderer.getPixelRatio()) {
+      this.#renderer.setDrawingBufferSize(v.W, v.H, ratio);
     }
+    this.#camera.aspect = v.W / v.H;
     const run = v.run;
     const b = run.bike;
     const g = course.ground;
@@ -1767,6 +1768,15 @@ export class Scene3D {
     }
     ctx.lineWidth = 1;
   }
+}
+
+// Three culls a whole InstancedMesh at once, including in the sun's much smaller
+// shadow frustum. Keep nearby trail sections together across all scatter passes.
+function scatter<T>(sections: Map<number, T[]>, metres: number, item: T): void {
+  const key = Math.floor(metres / 96);
+  const section = sections.get(key);
+  if (section) section.push(item);
+  else sections.set(key, [item]);
 }
 
 /** Everything that stands still: terrain, trail, decks, signs, trees. */
@@ -2689,7 +2699,7 @@ class Group3D {
   /** Granite outcrops at the cut, smaller loose stones on the downhill shoulder. */
   #rocks(): THREE.Object3D[] {
     const c = this.#course;
-    const at: { x: number; y: number; z: number; s: number; q: number; clod?: boolean }[] = [];
+    const at = new Map<number, { x: number; y: number; z: number; s: number; q: number; clod?: boolean; grit?: boolean }[]>();
     const rush = !!c.trail?.downhill;
     const gaps = rush ? c.ground.pits : [];
     if (rush) {
@@ -2706,7 +2716,7 @@ class Group3D {
           const clod = tread === 'blown';
           const s = (clod ? 0.055 : 0.025) + rand(x * 51 + side) ** 2 * (clod ? 0.085 : 0.047);
           const [wx, y, z] = this.#atMetres(x, d, k);
-          at.push({ x: wx, y: y - 0.36 * s, z, s, q: rand(x * 8 - side), clod });
+          scatter(at, x, { x: wx, y: y - 0.36 * s, z, s, q: rand(x * 8 - side), clod, grit: true });
         }
       }
       // Broken flecks of scree inside the washout line, in the existing rock batch.
@@ -2715,10 +2725,9 @@ class Group3D {
         const q = rand(x * 23);
         const d = edge + 0.12 + (RUSH.shoulder - 0.2) * rand(x * 9.2);
         const [wx, y, z] = this.at(x, q < 0.5 ? d : -d);
-        at.push({ x: wx, y: y - 0.055, z, s: 0.035 + 0.066 * rand(x * 71), q });
+        scatter(at, x, { x: wx, y: y - 0.055, z, s: 0.035 + 0.066 * rand(x * 71), q, grit: true });
       }
     }
-    const grit = at.length;
     for (let x = 0; x < c.ground.length; x += 1.9) {
       if (gaps.some(p => x > p.x0 - 2 && x < p.x1 + 2)) continue;
       const q = rand(x * 5.87);
@@ -2727,7 +2736,7 @@ class Group3D {
       const s = side > 0 ? 0.14 + q * 0.65 : 0.25 + 1.1 * rand(x + 212);
       const setback = rush && this.#inWeave(x, 3) ? 1.6 : 0;
       const [wx, y, z] = this.at(x, side * ((rush ? looseEdge : shoulder) + setback + s + 2.2 * rand(x + 67)));
-      at.push({ x: wx, y, z, s, q });
+      scatter(at, x, { x: wx, y, z, s, q });
     }
     for (const r of c.ground.rocks) {
       for (let x = r.x0; x < r.x1; x += 2.2) {
@@ -2738,26 +2747,30 @@ class Group3D {
           const d = this.#lat(x, side * (side > 0 ? 7 + q * 4 : 3.4 + q * 5), k);
           const pose = c.plan.at(x);
           const y = this.#side(x, d, pose, c.ground.height(x), this.#bridged(x), k);
-          at.push({ x: pose.x - Math.sin(pose.h) * d, y, z: pose.z + Math.cos(pose.h) * d, s: 0.5 + q * 1.4, q });
+          scatter(at, x, { x: pose.x - Math.sin(pose.h) * d, y, z: pose.z + Math.cos(pose.h) * d, s: 0.5 + q * 1.4, q });
         }
       }
     }
-    if (!at.length) return [];
-    const mesh = new THREE.InstancedMesh(new THREE.IcosahedronGeometry(1, 0), new THREE.MeshStandardMaterial({ roughness: 1, flatShading: true }), at.length);
+    if (!at.size) return [];
+    const stone = new THREE.IcosahedronGeometry(1, 0);
+    const material = new THREE.MeshStandardMaterial({ roughness: 1, flatShading: true });
     const m = new THREE.Matrix4();
     const e = new THREE.Euler(), q = new THREE.Quaternion();
     const p = V(0, 0), scale = V(0, 0);
     const color = new THREE.Color();
-    at.forEach((b, i) => {
-      m.compose(p.set(b.x, b.y + 0.3 * b.s, b.z), q.setFromEuler(e.set(b.q * 6, b.q * 11, b.q * 3)), scale.set(b.s * 1.2, b.s * 0.8, b.s));
-      mesh.setMatrixAt(i, m);
-      if (b.clod) color.setHSL(0.05, 0.5, 0.2 + b.q * 0.24, THREE.SRGBColorSpace);
-      else if (i < grit) color.setHSL(0.08, 0.38, 0.29 + b.q * 0.45, THREE.SRGBColorSpace);
-      else color.setHSL(0.08, 0.05, 0.42 + b.q * 0.2, THREE.SRGBColorSpace);
-      mesh.setColorAt(i, color);
+    return Array.from(at.values(), section => {
+      const mesh = new THREE.InstancedMesh(stone, material, section.length);
+      section.forEach((b, i) => {
+        m.compose(p.set(b.x, b.y + 0.3 * b.s, b.z), q.setFromEuler(e.set(b.q * 6, b.q * 11, b.q * 3)), scale.set(b.s * 1.2, b.s * 0.8, b.s));
+        mesh.setMatrixAt(i, m);
+        if (b.clod) color.setHSL(0.05, 0.5, 0.2 + b.q * 0.24, THREE.SRGBColorSpace);
+        else if (b.grit) color.setHSL(0.08, 0.38, 0.29 + b.q * 0.45, THREE.SRGBColorSpace);
+        else color.setHSL(0.08, 0.05, 0.42 + b.q * 0.2, THREE.SRGBColorSpace);
+        mesh.setColorAt(i, color);
+      });
+      mesh.castShadow = mesh.receiveShadow = true;
+      return mesh;
     });
-    mesh.castShadow = mesh.receiveShadow = true;
-    return [mesh];
   }
 
   /** A flag at each lip, so a jump reads from the side. */
@@ -2896,7 +2909,7 @@ class Group3D {
     const c = this.#course;
     const g = c.ground;
     const rush = !!c.trail?.downhill;
-    const trees: { x: number; y: number; z: number; s: number; seed: number; width: number }[] = [];
+    const trees = new Map<number, { x: number; y: number; z: number; s: number; seed: number; width: number }[]>();
     const bases: { x: number; d: number }[] = [];
     const right = rush ? 4 : 20;
     const plant = (x: number, d: number, seed: number, close: boolean, frameJump = false) => {
@@ -2929,7 +2942,7 @@ class Group3D {
         }
       }
       const [wx, y, z] = this.at(x, d);
-      trees.push({ x: wx, y, z, seed, s, width });
+      scatter(trees, x, { x: wx, y, z, seed, s, width });
     };
     for (const [near, far, spacing] of [[-3.6, -8, 5], [-9, -21, 3.2], [-21, -48, 4], [right, 48, 5], [right, right + 8, 4]] as const) {
       for (let x = -30; x < g.length + 30; x += spacing) {
@@ -2986,7 +2999,7 @@ class Group3D {
       fir.setAttribute('color', tint);
       fir.computeVertexNormals();
     }
-    const crowns = new THREE.InstancedMesh(fir, new THREE.MeshStandardMaterial({ roughness: 1, flatShading: true, vertexColors: rush }), trees.length);
+    const foliage = new THREE.MeshStandardMaterial({ roughness: 1, flatShading: true, vertexColors: rush });
     const trunk = new THREE.CylinderGeometry(.72, 1.47, 1, 8, 3);
     const bark = trunk.getAttribute('position');
     const tones = new THREE.BufferAttribute(new Float32Array(bark.count * 3), 3);
@@ -2996,24 +3009,39 @@ class Group3D {
       tones.setXYZ(i, stripe * (1 - .52 * moss), stripe * (.63 + .35 * moss), stripe * .51);
     }
     trunk.setAttribute('color', tones);
-    const trunks = new THREE.InstancedMesh(trunk, new THREE.MeshStandardMaterial({ color: '#936f5c', vertexColors: true, roughness: 1 }), trees.length);
+    const timber = new THREE.MeshStandardMaterial({ color: '#936f5c', vertexColors: true, roughness: 1 });
     const pine = new THREE.Color(area?.pine), light = new THREE.Color(area?.sun), needles = new THREE.Color();
     const m = new THREE.Matrix4();
     const q = new THREE.Quaternion();
-    trees.forEach(({ x, y, z, seed, s, width }, i) => {
-      q.setFromAxisAngle(UP, seed);
-      m.compose(V(x, y, z), q, V(width, s, width));
-      crowns.setMatrixAt(i, m);
-      crowns.setColorAt(i, area ? needles.copy(pine).lerp(light, rand(seed + 3) ** 2) :
-        srgb(0.39 + rand(seed + 2) * 0.08, 0.35, 0.16 + rand(seed + 3) * 0.15));
-      m.compose(V(x, y + 1.5 * s, z), q, V(0.22 * width, 4.5 * s, 0.22 * width));
-      trunks.setMatrixAt(i, m);
-    });
-    crowns.castShadow = trunks.castShadow = true;
-    crowns.receiveShadow = trunks.receiveShadow = rush;
-    if (!air) return [crowns, trunks];
-    const wood = this.#deadwood(bases);
-    air.forest(crowns, wood.material);
-    return [crowns, trunks, wood];
+    const position = V(0, 0), scale = V(0, 0);
+    const out: THREE.Object3D[] = [];
+    let depth: THREE.MeshDepthMaterial | undefined;
+    if (air) {
+      const wood = this.#deadwood(bases);
+      depth = air.forest(foliage, wood.material);
+      out.push(wood);
+    }
+    for (const section of trees.values()) {
+      const crowns = new THREE.InstancedMesh(fir, foliage, section.length);
+      const trunks = new THREE.InstancedMesh(trunk, timber, section.length);
+      section.forEach(({ x, y, z, seed, s, width }, i) => {
+        q.setFromAxisAngle(UP, seed);
+        m.compose(position.set(x, y, z), q, scale.set(width, s, width));
+        crowns.setMatrixAt(i, m);
+        crowns.setColorAt(i, area ? needles.copy(pine).lerp(light, rand(seed + 3) ** 2) :
+          srgb(0.39 + rand(seed + 2) * 0.08, 0.35, 0.16 + rand(seed + 3) * 0.15));
+        m.compose(position.set(x, y + 1.5 * s, z), q, scale.set(0.22 * width, 4.5 * s, 0.22 * width));
+        trunks.setMatrixAt(i, m);
+      });
+      crowns.castShadow = trunks.castShadow = true;
+      crowns.receiveShadow = trunks.receiveShadow = rush;
+      if (depth) {
+        // A static outline would separate from the wind-blown tips.
+        crowns.userData.inkNoHull = true;
+        crowns.customDepthMaterial = depth;
+      }
+      out.push(crowns, trunks);
+    }
+    return out;
   }
 }

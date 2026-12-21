@@ -4,6 +4,7 @@ import type { Outcome, Recording } from '../src/replay.ts';
 declare global {
   interface Window {
     __ride: {
+      readonly scene3d: { readonly canvas: HTMLCanvasElement };
       readonly run: { crashes: number; over: boolean } | null;
       readonly playback: { done: boolean; tick: number; outcome(): Outcome } | null;
       readonly ticks: number;

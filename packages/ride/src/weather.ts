@@ -439,13 +439,12 @@ export class MountainAir {
     this.#lastRun = undefined;
   }
 
-  forest(crowns: THREE.InstancedMesh<THREE.BufferGeometry, THREE.MeshStandardMaterial>, wood: THREE.MeshStandardMaterial) {
+  forest(foliage: THREE.MeshStandardMaterial, wood: THREE.MeshStandardMaterial) {
     this.#wood = wood;
-    // A static ink outline would separate from the wind-blown tips.
-    crowns.userData.inkNoHull = true;
-    sway(crowns.material, this.#time, this.#wake, false);
-    crowns.customDepthMaterial = new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking });
-    sway(crowns.customDepthMaterial, this.#time, this.#wake, false);
+    const depth = new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking });
+    sway(foliage, this.#time, this.#wake, false);
+    sway(depth, this.#time, this.#wake, false);
+    return depth;
   }
 
   banks(course: Course, at: Surface, trees: readonly { x: number; d: number }[], terrain: THREE.MeshStandardMaterial, world: THREE.Group) {
