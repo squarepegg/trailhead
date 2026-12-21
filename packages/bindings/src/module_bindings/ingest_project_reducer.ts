@@ -11,6 +11,7 @@ import {
 } from "spacetimedb";
 
 import {
+  TrailHealth,
   BucketArg,
 } from "./types.ts";
 
@@ -22,5 +23,8 @@ export default {
   events: __t.u32(),
   get buckets() {
     return __t.array(BucketArg);
+  },
+  get health() {
+    return __t.option(TrailHealth);
   },
 };

@@ -28,14 +28,11 @@ function select(part: string, value: unknown): boolean {
 
 // The renderer is also imported by headless course tools without browser storage.
 if (typeof window !== 'undefined') {
-  const saved = localStorage.getItem(KEY);
-  if (saved) {
-    try {
-      const values = JSON.parse(saved);
-      for (const part of [...parts, 'sticker']) select(part, values?.[part]);
-    } catch (error) {
-      if (!(error instanceof SyntaxError)) throw error;
-    }
+  try {
+    const values = JSON.parse(localStorage.getItem(KEY) ?? 'null');
+    if (values) for (const part of [...parts, 'sticker']) select(part, values[part]);
+  } catch (error) {
+    if (!(error instanceof SyntaxError || error instanceof DOMException)) throw error;
   }
 }
 
@@ -44,8 +41,8 @@ export function choosePart(button: HTMLButtonElement): void {
   if (!select(part!, value)) return;
   try { localStorage.setItem(KEY, JSON.stringify(selected)); }
   catch (error) {
-    if (!(error instanceof DOMException && error.name === 'QuotaExceededError')) throw error;
-    console.warn('Local storage full. Bike paint will only be saved for this session.');
+    if (!(error instanceof DOMException)) throw error;
+    console.warn('Local storage unavailable. Bike paint will only be saved for this session.');
   }
 }
 

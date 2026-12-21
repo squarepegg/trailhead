@@ -11,7 +11,8 @@
     "test:rooms": "vitest run rooms/",
     "replay": "node src/replay-cli.ts",
     "playtest": "playwright test",
-    "playtest:pr": "playwright test engine.pw.ts park.pw.ts -g \"replays|page's own Math|overshot|Duffman\"",
+    "playtest:joined": "MOUNTAIN_BUILD=1 playwright test returns.pw.ts -g 'keyboard lap' --project=chromium",
+    "playtest:pr": "playwright test engine.pw.ts park.pw.ts mountain.pw.ts returns.pw.ts -g \"replays|page's own Math|overshot|Duffman|named repo|missing edition|keyboard lap to saved best|quick drop\"",
     "sweep": "node sweep/run.ts && node sweep/report.ts",
     "sweep:update": "node sweep/run.ts && node sweep/report.ts --update",
     "perf": "vite build && playwright test -c perf/playwright.config.ts"

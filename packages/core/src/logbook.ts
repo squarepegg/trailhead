@@ -1,0 +1,69 @@
+import type { StorageLike } from './health.ts';
+
+/** A personal record is never a GitHub signal or a claim about another rider. */
+export interface TrailStamp {
+  url: string;
+  version: string;
+  name: string;
+  time: number;
+  at: number;
+  clean: boolean;
+  release?: string;
+  rider: string;
+  challenge: string;
+}
+
+export interface Edition {
+  url: string;
+  version: string;
+  at: number;
+  release?: string;
+  label: string;
+  merges: number;
+  /** Only the ride understands (and validates) the frozen course recipe. */
+  snapshot: unknown;
+}
+
+const TIMES = 'trailhead.stamps.v1', ARCHIVE = 'trailhead.editions.v1';
+function entries<T extends Edition | TrailStamp>(store: StorageLike | undefined, key: string): T[] {
+  try {
+    const rows: T[] = JSON.parse(store?.getItem(key) ?? '[]');
+    if (!Array.isArray(rows)) return [];
+    return rows.filter(row => row && typeof row.url === 'string' && typeof row.version === 'string' && Number.isFinite(row.at)
+      && (row.release === undefined || typeof row.release === 'string')
+      && (key === ARCHIVE ? 'label' in row && typeof row.label === 'string' && Number.isSafeInteger(row.merges) && row.merges >= 0 :
+        'time' in row && Number.isFinite(row.time) && row.time > 0 && typeof row.name === 'string' && typeof row.rider === 'string'
+        && typeof row.clean === 'boolean' && typeof row.challenge === 'string' && (!row.challenge || row.challenge.startsWith('#line='))));
+  } catch { return []; }
+}
+function save(store: StorageLike | undefined, key: string, rows: (Edition | TrailStamp)[], limit: number): boolean {
+  if (!store) return false;
+  rows.sort((a,b) => b.at - a.at);
+  if (rows.length > limit) rows.length = limit;
+  try { store.setItem(key, JSON.stringify(rows)); return true; }
+  catch { return false; }
+}
+function same(a: Edition | TrailStamp, b: Edition | TrailStamp) {
+  return a.version === b.version && a.url.toLowerCase() === b.url.toLowerCase();
+}
+export function readStamps(store: StorageLike | undefined): TrailStamp[] {
+  return entries<TrailStamp>(store, TIMES);
+}
+export function recordStamp(store: StorageLike | undefined, stamp: TrailStamp): 'best' | 'held' | 'unsaved' {
+  const rows = readStamps(store);
+  const i = rows.findIndex(r => same(r, stamp));
+  if (i !== -1 && rows[i]!.time <= stamp.time) return 'held';
+  if (i === -1) rows.push(stamp);
+  else rows[i] = stamp;
+  return save(store, TIMES, rows, 36) ? 'best' : 'unsaved';
+}
+export function readEditions(store: StorageLike | undefined, url: string): Edition[] {
+  const key = url.toLowerCase();
+  return entries<Edition>(store, ARCHIVE).filter(row => row.url.toLowerCase() === key);
+}
+export function archiveEdition(store: StorageLike | undefined, edition: Edition): boolean {
+  const rows = entries<Edition>(store, ARCHIVE);
+  if (rows.some(r => same(r, edition))) return true;
+  rows.push(edition);
+  return save(store, ARCHIVE, rows, 96);
+}

@@ -42,6 +42,10 @@ export const Project = __t.object("Project", {
   size: __t.f64(),
   events: __t.u32(),
   url: __t.string(),
+  get health() {
+    return __t.option(TrailHealth);
+  },
+  condition: __t.string(),
 });
 export type Project = __Infer<typeof Project>;
 
@@ -50,4 +54,32 @@ export const TickTimer = __t.object("TickTimer", {
   scheduledAt: __t.scheduleAt(),
 });
 export type TickTimer = __Infer<typeof TickTimer>;
+
+export const TrailCi = __t.object("TrailCi", {
+  state: __t.string(),
+  failed: __t.array(__t.string()),
+  sha: __t.string(),
+  at: __t.f64(),
+});
+export type TrailCi = __Infer<typeof TrailCi>;
+
+export const TrailHealth = __t.object("TrailHealth", {
+  pushedAt: __t.option(__t.f64()),
+  get ci() {
+    return __t.option(TrailCi);
+  },
+  openPrs: __t.option(__t.u32()),
+  checkedAt: __t.option(__t.f64()),
+  get release() {
+    return __t.option(TrailRelease);
+  },
+  releaseCheckedAt: __t.option(__t.f64()),
+});
+export type TrailHealth = __Infer<typeof TrailHealth>;
+
+export const TrailRelease = __t.object("TrailRelease", {
+  tag: __t.string(),
+  at: __t.f64(),
+});
+export type TrailRelease = __Infer<typeof TrailRelease>;
 

@@ -60,6 +60,7 @@ export interface Finish {
   crown?: boolean;
   theoretical?: number;
   coaching?: string;
+  lineReport?: string;
   focus?: number;
   session?: string;
   section?: number;
@@ -90,6 +91,8 @@ export interface LodgeActions {
   wear(gear: Gear): void;
   paint(): void;
   practice(index: number): void;
+  /** Replay the full lap from the approach to this zero-based section. */
+  review?(index: number): void;
   special(kind: 'daily' | 'event'): void;
   board(): LodgeState;
   start(spaceHeld?: boolean): void;

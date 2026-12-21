@@ -56,8 +56,8 @@ export interface RepoHistory {
   url: string;
   /** Epoch ms of the earliest root commit. */
   firstSeen: number;
-  /** Epoch ms of each commit in the window. */
-  commits: number[];
+  /** Different checkouts may share history, including multiple commits in the same second. */
+  commits: Map<string, number>;
 }
 
 async function git(repo: string, args: string[]): Promise<string> {
@@ -73,12 +73,17 @@ export async function repoHistory(repo: string, windowDays: number): Promise<Rep
   try {
     const [roots, recent, remote] = await Promise.all([
       git(repo, ['log', '--max-parents=0', '--format=%ct']),
-      git(repo, ['log', `--since=${windowDays}.days.ago`, '--format=%ct']),
+      git(repo, ['log', `--since=${windowDays}.days.ago`, '--format=%H %ct']),
       git(repo, ['config', '--get', 'remote.origin.url']).catch(() => ''),
     ]);
     const rootTimes = secs(roots);
     if (rootTimes.length === 0) return null;
-    return { url: browsableUrl(remote), firstSeen: Math.min(...rootTimes), commits: secs(recent) };
+    const commits = new Map<string, number>();
+    for (const line of recent.trimEnd().split('\n')) {
+      const [sha, sec] = line.split(' ');
+      if (sha && sec) commits.set(sha, Number(sec) * 1000);
+    }
+    return { url: browsableUrl(remote), firstSeen: Math.min(...rootTimes), commits };
   } catch {
     return null;
   }

@@ -1,4 +1,5 @@
 import type { Activity, Desk, Season } from './activity.ts';
+import { trophyCase } from './journey-club.ts';
 import { LOCAL_NAMES, localName } from './locals.ts';
 import { SKY, type Condition, type RideOptions } from './mountain.ts';
 import { DOWNHILL, trailById } from './park.ts';
@@ -6,7 +7,7 @@ import { CREW } from './rivals.ts';
 import type { Run } from './run.ts';
 import { loadCareer, saveCareer, type Career, type Sponsor } from './sponsors.ts';
 
-const seasons: Record<Season, { name: string; trail: string; condition: Condition; surface: string }> = {
+export const seasons: Record<Season, { name: string; trail: string; condition: Condition; surface: string }> = {
   autumn: { name: 'Leaf Peepers', trail: 'b-line-rush', condition: 'golden', surface: 'Loose leaves on the shoulders. Hold the centre.' },
   winter: { name: 'Frost Line', trail: 'meadow-run', condition: 'overcast', surface: 'Ice cuts grip. Start braking before the turn.' },
   spring: { name: 'Mud March', trail: 'crank-it-up-rush', condition: 'rain', surface: 'Heavy mud builds deep ruts. Keep your speed.' },
@@ -188,6 +189,7 @@ export function clubhousePanel(desk: Desk): HTMLElement {
       const record = data.rivals[c.name];
       return `<section style="border-top:5px solid hsl(${c.hue} 75% 55%)"><small>${c.name}</small><h3>${localName(c.name)} · ${Number(record?.wins ?? 0)} W / ${Number(record?.losses ?? 0)} L</h3><p>${c.bio}</p></section>`;
     }).join('')}</div>`;
+  el.prepend(trophyCase(desk));
   el.querySelector<HTMLElement>('[data-tour]')!.onclick = () => desk.show('career');
   el.querySelector<HTMLElement>('[data-shop]')!.onclick = () => desk.show('shop');
   return el;

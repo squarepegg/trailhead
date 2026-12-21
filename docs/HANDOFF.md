@@ -1,6 +1,6 @@
 # Trailhead handoff
 
-State of `main` at `b8e5848` (PR #34, 2026-12-19). For what to build next, read `docs/ROADMAP.md`. For how to test the game, read
+For what to build next, read `docs/ROADMAP.md`. For how to test the game, read
 `packages/ride/TESTING.md`. The dated working log this file used to hold (stages, experiments, measurements from 2026-12-10 to 12-16)
 is in git history: `git show b8e5848:docs/HANDOFF.md`.
 
@@ -13,11 +13,11 @@ One site, two apps over the same repos:
 
 - **The mountain** (`packages/web`): a living dashboard. Every public repo is a rider on a low-poly hill. Its stage (`climb`,
   `summit`, `descent`, `pub`) comes from `@viz/core` placement: heat with a 4-day half-life, five summit spots, new under 10 days, pub
-  after 45 idle days.
+  after 60 idle days.
 - **The ride** (`packages/ride`): a downhill bike game. A deterministic side-profile sim, drawn as a hand-drawn 2.5D ink scene.
 
-They meet at links only (`core/src/links.ts`): a click on a rider opens `ride/?user=<owner>&repo=<name>`, which builds a lap from the
-repos starting on that repo's run, and the game links back. Nothing in the game feeds the dashboard.
+Inspect a rider or open Mountain report. `ride/?user=<owner>&repo=<name>` opens its surveyed trail. Both apps share local
+editions, times and ghosts when served on the same origin. Owner-only and demo-only links still build the older aggregate tour.
 
 ## Dashboard (`packages/web`)
 
@@ -88,7 +88,7 @@ Short version of the old log. Numbers are from headless bots, not people.
   database).
 - Add new `project` columns last with `.default()`, or publish needs a manual migration.
 - A project's key (`path`) is its GitHub URL. The collector hides local repos that aren't on the public list.
-- CI uses Node 24. `fmath.test.ts` fails on Node 26 locally and passes on 24.
+- CI uses Node 24. The native `Math.sin` comparison in `fmath.test.ts` is architecture-sensitive; macOS ARM64 also differs on Node 24. The fixed-bit replay test checks the sim independently of native Math.
 - Any change to physics, a bot or a course: run the sweep, read the diff, and `sweep:update` only when the change is deliberate.
   Replays need `UPDATE_REPLAYS=1` after a deliberate sim change.
 - The playtest config runs 2 workers on CI and 3 locally: one 3D ride uses about six cores of software WebGL.

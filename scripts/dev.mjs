@@ -61,6 +61,9 @@ if (publish.status !== 0) {
 }
 console.log(`[dev] module published as "${DATABASE}"`);
 
-const apps = spawn('pnpm', ['--filter', '@viz/collector', '--filter', '@viz/web', '--filter', '@viz/ride', '--parallel', 'dev'], { stdio: 'inherit' });
+// Serve the two pages on one origin, just as on Pages: the logbook and cached observations are browser-local.
+const apps = spawn('pnpm', ['--filter', '@viz/collector', '--filter', '@viz/web', '--filter', '@viz/ride', '--parallel', 'dev'], {
+  stdio: 'inherit', env: { ...process.env, VITE_JOINED: '1' },
+});
 children.push(apps);
 apps.once('exit', (code) => shutdown(code ?? 0));

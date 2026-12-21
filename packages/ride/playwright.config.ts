@@ -6,7 +6,8 @@ import { defineConfig, devices } from '@playwright/test';
  * runner, so they get a longer timeout. `waitForFunction` polls on a timer: the clock owns `requestAnimationFrame`.
  */
 const all = process.env.PLAYTEST_ENGINES === 'all';
-const PORT = 5210;
+const built = process.env.MOUNTAIN_BUILD === '1';
+const PORT = built ? 5211 : 5210;
 
 export default defineConfig({
   testDir: 'playtest',
@@ -19,7 +20,8 @@ export default defineConfig({
   reporter: process.env.CI ? [['list'], ['html', { open: 'never' }]] : [['list']],
   use: { baseURL: `http://localhost:${PORT}`, viewport: { width: 960, height: 540 }, acceptDownloads: true },
   projects: [
-    { name: 'chromium', use: { ...devices['Desktop Chrome'], viewport: { width: 960, height: 540 } } },
+    { name: 'chromium', use: { ...devices['Desktop Chrome'], viewport: { width: 960, height: 540 },
+      launchOptions: process.platform === 'darwin' ? { args: ['--enable-gpu'] } : {} } },
     ...(all
       ? [
           { name: 'firefox', timeout: 15 * 60_000, use: { ...devices['Desktop Firefox'], viewport: { width: 960, height: 540 } } },
@@ -27,5 +29,8 @@ export default defineConfig({
         ]
       : []),
   ],
-  webServer: { command: `pnpm exec vite --port ${PORT} --strictPort`, url: `http://localhost:${PORT}/?demo`, reuseExistingServer: !process.env.CI },
+  webServer: {
+    command: built ? `pnpm --filter @viz/web exec vite preview --port ${PORT} --strictPort` : `pnpm exec vite --port ${PORT} --strictPort`,
+    url: `http://localhost:${PORT}/?demo`, reuseExistingServer: !process.env.CI,
+  },
 });

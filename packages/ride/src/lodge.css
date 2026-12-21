@@ -192,6 +192,27 @@
 .lodge th:first-child { text-align: left; white-space: normal; overflow-wrap: anywhere; }
 .lodge .ahead { color: #116954; }
 .lodge .behind { color: #a13f24; }
+.lodge .learn { margin: 0 0 9px; padding: 10px 13px; background: #126159; }
+.lodge .learn small { color: #b4ffe2; }
+.lodge .learn strong { font-size: 19px; }
+.lodge .podium { border-radius: 9px; padding: 14px; color: var(--paper); background: linear-gradient(115deg, var(--ink) 62%, #1c5654 62% 70%, #126159 70%); }
+.lodge .podium h2, .lodge .podium .result-time b { color: #ffc375; }
+.lodge .podium h3 { margin: .65em 0 0; }
+.lodge .podium .result-time { margin-top: 6px; }
+.lodge .podium p { margin-bottom: 0; font-size: 14px; font-variant-numeric: tabular-nums; }
+.lodge .podium .ahead { color: #98ffd2; }
+.lodge .podium .behind { color: #ffbc9f; }
+.lodge .next { display: grid; gap: 4px; margin-bottom: 8px; }
+.lodge .next b { display: flex; align-items: center; gap: 5px; text-transform: uppercase; font-size: 12px; letter-spacing: .1em; }
+.lodge .sector-actions { display: flex; gap: 6px; margin-bottom: 10px; }
+.lodge .sector-actions button { flex: 1; background: #d2ebd9; min-height: 44px; font-size: 14px; gap: 6px; padding: 6px; }
+.lodge [data-resume] { min-height: 44px; }
+.lodge details { border-top: 1px solid var(--line); }
+.lodge summary { padding: 12px 0; cursor: pointer; font-weight: 800; min-height: 44px; }
+.lodge summary:focus-visible { outline: 3px solid #166cc5; }
+.lodge details .bulletin { margin-top: 8px; min-height: 44px; }
+.lodge tr.target { background: #f8e8c8; }
+.lodge th [data-drill] { min-height: 42px; }
 
 /* Mood inks shared by the large illustration and the small condition prints. */
 .lodge, .lodge [data-sky=bluebird] {
@@ -264,6 +285,8 @@
   .lodge { background: var(--ink); }
   .lodge .scene { display: block; margin: -63px calc(-1 * var(--edge)) 0; padding: 63px var(--edge) 0; overflow: clip; background: var(--sky); }
   .lodge .terrain { width: 100%; height: min(52vw, 315px); }
+  .lodge[data-page=finish] .terrain { height: min(32vw, 155px); }
+  .lodge[data-page=finish] .caption { padding-bottom: 8px; }
   .lodge .wordmark { font-size: clamp(16px, 4.7vw, 25px); gap: 4px; }
   .lodge .wordmark small { letter-spacing: .35em; font-size: .49em; }
   .lodge .wordmark svg { width: 1.95em; }

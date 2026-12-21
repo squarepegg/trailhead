@@ -41,11 +41,24 @@ pnpm --filter @viz/ride dev        # http://localhost:5200
 - **Classic park** (button on the board) has the nine earlier trails modelled on Whistler lines: `crank-it-up`, `b-line` (blues),
   `a-line`, `freight-train`, `duffman` (blacks), `dirt-merchant`, `joyride`, `schleyer` (double blacks), `crabapple` (pro line). These
   open straight into a run, and keys 1 to 9 on the start and end cards switch trail. The browser playtests and the sweep ride these.
-- `/?demo` builds the repo course from simulated repos, so it is always the same. `?user=<name>` builds it from that GitHub user's
-  public repos, and `&repo=<name>` starts on that repo's run (this is where a click on the dashboard lands).
+- `/?demo` and `?user=<name>` build aggregate tours. Add `&repo=<name>` to open a single surveyed trail, not a tour.
+  `?demo&repo=brain` is a closed but rideable trail. `?demo&repo=laceup` also has a release Cup.
 - `?tune` adds the tuning sliders. F swaps helmet and chase cameras. M mutes, R restarts.
 
 There is one view: the 2.5D ink scene (`render3d.ts`, `ink.ts`). It needs WebGL and says so if it can't start.
+
+### One mountain
+
+Run `pnpm build` and then `pnpm --filter @viz/ride playtest:joined`. This drives the production dashboard, pins a repo,
+finishes by keyboard, checks its record and frozen edition on the dashboard, watches and drills a section and sends a
+ghost to another browser context. `pnpm --filter @viz/ride playtest mountain.pw.ts returns.pw.ts` tests standalone entry,
+missing history, restart, release and touch controls. A bot finishing is evidence of reachability, not of fun.
+
+With five first-time players, show only the dashboard. Ask which repository needs attention; record the time and reason.
+Observe first ride, voluntary retries, what cost them time and whether they return another day without a reminder.
+Pass separately: four identify the condition in ten seconds, four start unaided, three voluntarily try a third run,
+three can explain a time loss, three return unprompted. Record device/input and any help given. Compare an early brake
+against a late pivot, check legibility on a phone and ask about sound, rumble and pacing on hardware.
 
 ### Course spots on the demo course
 

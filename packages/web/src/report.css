@@ -1,0 +1,81 @@
+#mountain-report {
+  --mr-ink: #eff4ff;
+  --mr-paper: linear-gradient(155deg, #172548fa, #0b1128fa 70%);
+  --mr-line: #ffffff26;
+  position: fixed;
+  z-index: 15;
+  top: max(12px, env(safe-area-inset-top));
+  right: max(12px, env(safe-area-inset-right));
+  color: var(--mr-ink);
+  font-size: 13px;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+.riding #mountain-report, #mountain-report [hidden] { display: none; }
+#mountain-report * { box-sizing: border-box; min-width: 0; }
+#mountain-report :is(button, a, input, select, textarea) {
+  min-height: 40px;
+  padding: 7px 10px;
+  border-radius: 7px;
+  border: 1px solid var(--mr-line);
+  background: #ffffff0e;
+  font: inherit;
+  color: inherit;
+}
+#mountain-report :is(button, a, select, summary) { cursor: pointer; }
+#mountain-report :is(button, a, summary):hover { background: #ffffff22; }
+#mountain-report :focus-visible { outline: 2px solid #9adeff; outline-offset: -2px; }
+#mountain-report a { display: inline-flex; align-items: center; justify-content: center; color: #a9dcff; text-underline-offset: 3px; }
+#mountain-report :is(aside, .mr-toggle) {
+  border-radius: 12px;
+  background: var(--mr-paper);
+  border: 1px solid var(--mr-line);
+  box-shadow: 0 8px 28px #0005;
+}
+#mountain-report .mr-toggle { padding: 9px 14px; font-weight: bold; }
+#mountain-report .mr-toggle:hover { background: #243662; }
+#mountain-report aside {
+  width: min(398px, calc(100vw - 24px - env(safe-area-inset-right) - env(safe-area-inset-left)));
+  max-height: calc(100dvh - 32px - env(safe-area-inset-top) - env(safe-area-inset-bottom));
+  display: flex;
+  flex-direction: column;
+  padding: 12px;
+  gap: 8px;
+  backdrop-filter: blur(8px);
+  color-scheme: dark;
+}
+#mountain-report :where(header, nav, .mr-row) { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
+#mountain-report nav { gap: 2px; }
+#mountain-report nav button { flex: auto; padding-inline: 3px; }
+#mountain-report .mr-row { flex-wrap: wrap; }
+#mountain-report .mr-row :is(input, select) { flex: 1 1 108px; background: #080e21; }
+#mountain-report textarea { display: block; width: 100%; margin: 4px 0; }
+#mountain-report button[aria-pressed='true'] { border-color: #9adeff99; color: #c4eaff; background: #5cc8ff21; }
+#mountain-report .mr-body { overflow: auto; overscroll-behavior: contain; scrollbar-width: thin; padding: 1px 5px 2px 1px; }
+#mountain-report .mr-body:focus { outline: none; }
+#mountain-report :is(h2, h3, p) { margin: 6px 0; }
+#mountain-report h2 { font-size: 16px; }
+#mountain-report h3 { font-size: 12px; letter-spacing: .1em; text-transform: uppercase; color: #adccff; margin: 12px 0 6px; }
+#mountain-report small { display: block; font-size: 11px; color: #bdcbe6; }
+#mountain-report .mr-body small { margin: 2px 0 8px; }
+#mountain-report .mr-trail { margin: 5px 0; }
+#mountain-report .mr-trail button:first-child, #mountain-report .mr-row b { flex: 1; text-align: left; }
+#mountain-report .mr-trail small { margin: 2px 0 0; }
+#mountain-report .mr-story { width: 100%; text-align: left; }
+#mountain-report .mr-ride { color: #0b172a; background: #6ee08a; text-decoration: none; font-weight: bold; flex: auto; }
+#mountain-report .mr-ride:hover { background: #97f3ab; }
+#mountain-report :is(.mr-warning, .mr-building, .mr-pb) { color: #ffd586; }
+#mountain-report :is(.mr-news, .mr-race) { color: #95f2b9; }
+#mountain-report .mr-closed { color: #ffaaa7; }
+#mountain-report section { border-top: 1px solid var(--mr-line); margin-top: 12px; }
+#mountain-report summary { color: #a9dcff; padding: 10px 2px; }
+#mountain-report .mr-bars { display: flex; gap: 3px; align-items: end; height: 52px; margin: 12px 0 3px; }
+#mountain-report .mr-bars i { flex: 1; min-height: 2px; background: #6ee08a; border-radius: 2px; }
+@media (pointer: coarse) {
+  #mountain-report :is(button, a, input, select, summary) { min-height: 44px; }
+  #mountain-report :is(input, select, textarea) { font-size: 16px; }
+}
+@media (max-height: 420px) {
+  #mountain-report aside { display: block; overflow: auto; overscroll-behavior: contain; }
+  #mountain-report .mr-body { overflow: visible; }
+}

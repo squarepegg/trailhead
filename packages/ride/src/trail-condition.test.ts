@@ -2,7 +2,7 @@ import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { Demo, type ProjectView } from '@viz/core';
 import { describe, expect, it } from 'vitest';
-import { buildCourse, DEMO_NOW, lapWith, signText } from './course.ts';
+import { buildCourse, DEMO_NOW, signText } from './course.ts';
 import { buildingJumps, freshDirt, jumpsOf, stretchCondition, stretchConditionText } from './trail-condition.ts';
 
 const views = new Demo(DEMO_NOW).snapshot(DEMO_NOW);
@@ -39,7 +39,7 @@ describe('trail conditions on the repo lap', () => {
 
   it('dresses an overgrown run when the lap includes a quiet repo', () => {
     const quiet = views.find((v) => v.condition === 'overgrown')!;
-    const lap = buildCourse(lapWith(views, quiet.name), DEMO_NOW);
+    const lap = buildCourse([quiet], DEMO_NOW);
     const s = lap.stretches.find((st) => st.view.name === quiet.name)!;
     expect(stretchCondition(s)).toBe('overgrown');
     expect(stretchConditionText(s)).toBe('overgrown');

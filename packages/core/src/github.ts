@@ -81,13 +81,13 @@ async function events(user: string, fetchFn: FetchLike): Promise<GithubEvent[]> 
 function toInputs(repos: readonly PublicRepo[], recent: readonly GithubEvent[]): ProjectInput[] {
   const byRepo = new Map<string, Activity[]>();
   for (const e of recent) {
-    const name = e.repo.name.split('/')[1] ?? e.repo.name;
+    const name = e.repo.name.toLowerCase();
     const list = byRepo.get(name) ?? [];
     list.push({ ts: Date.parse(e.created_at), weight: e.type === 'PushEvent' ? PUSH_WEIGHT : OTHER_WEIGHT });
     byRepo.set(name, list);
   }
   return repos.map((r) => {
-    const activity = byRepo.get(r.name) ?? [];
+    const activity = byRepo.get(r.url.slice('https://github.com/'.length).toLowerCase()) ?? [];
     // Events only reach back a few weeks; fall back to the last push for older repos.
     if (activity.length === 0 && r.pushedAt) activity.push({ ts: r.pushedAt, weight: PUSH_WEIGHT });
     return { path: r.url, name: r.name, url: r.url, firstSeen: r.createdAt, activity };

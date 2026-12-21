@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import { promisify } from 'node:util';
 import { DEFAULT_DATABASE, DEFAULT_URI } from '@viz/bindings';
 import { buildViews } from '@viz/core';
+import { ghActions, healthFile, POLL_MS } from './health.ts';
 import { connect } from './sync.ts';
 import { Tracker } from './tracker.ts';
 
@@ -26,7 +27,10 @@ async function githubUser(): Promise<string> {
 }
 
 const user = await githubUser();
-const tracker = new Tracker({ roots, claudeDir });
+const health = await healthFile(join(homedir(), '.config', 'trailhead', 'health.json'));
+const loggedIn = await promisify(execFile)('gh', ['auth', 'status', '--hostname', 'github.com'], { timeout: 5000 })
+  .then(() => true, () => false);
+const tracker = new Tracker({ roots, claudeDir, health, actions: loggedIn ? ghActions : undefined });
 const t0 = Date.now();
 try {
   await Promise.all([tracker.refreshPublic(user, fetch), tracker.refreshGit(), tracker.refreshClaude(t0)]);
@@ -63,7 +67,7 @@ setInterval(() => void tracker.refreshGit().then(sync), 120_000);
 // A failed refresh keeps the last good list; it never falls back to showing more.
 setInterval(
   () => void tracker.refreshPublic(user, fetch).then(sync, (error) => console.error('public repo refresh failed:', error)),
-  10 * 60_000,
+  POLL_MS,
 );
 process.on('SIGINT', () => {
   uplink.close();

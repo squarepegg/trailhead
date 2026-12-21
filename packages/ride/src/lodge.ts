@@ -97,6 +97,7 @@ function controls(trail: TrailCard, o: RideOptions) {
 function trailBoard(s: LodgeState, selected: TrailCard, rows: TrailCard[]) {
   return `<div class="board-title"><h2>Trail board</h2>
       <button data-page="goals" aria-label="Medals and goals" title="Medals and goals">${icon('goals')} Goals ${s.trails.filter(t => t.medal).length}/${s.trails.length}</button></div>
+    <button class="dispatch learn" data-meadow><span><small>First ride · green trail</small><strong>Quick drop · Meadow Run</strong>Tap to steer. Hold crouch, release downhill to pump.</span>${icon('drop')}</button>
     <button class="bulletin" data-desk="hub">${icon('lift')} Mountain village <small>Explore · Race · Play online</small>${icon('drop')}</button>
     <button class="bulletin" data-page="today">${icon('flag')} Today at the park <small>${Number(s.dailyDone) + Number(s.eventDone)}/2</small>${icon('drop')}</button>
     <div class="ranges" role="group" aria-label="Trail group">
@@ -142,32 +143,37 @@ function settings(page: 'conditions' | 'setup' | 'goals' | 'kit' | 'garage' | 't
     }).join('')}`;
   }
 }
-function result(f: Finish) {
-  const focus = f.splits.find(s => s.index === f.focus);
+function result(f: Finish, review: boolean) {
+  const focus = f.focus === undefined ? undefined : f.splits.find(s => s.index === f.focus);
+  const drill = f.section !== undefined;
   const speed = focus?.speedDelta === undefined ? 0 : Math.round(focus.speedDelta * 36) / 10;
-  return `<h2>${f.dead ? 'Wiped out' : f.personalBest ? 'Personal best!' : 'Finish corral'}</h2>
-    <div class="result-time">${raceClock(f.time)}<b>${f.dead ? 'DNF' : f.exhibition ? 'Unranked' : `Place #${f.rank}`}</b></div>
-    ${f.previous === undefined ? '' : `<p>Previous best ${raceClock(f.previous)} ${f.dead || f.exhibition ? '' : delta(f.time - f.previous)}</p>`}
-    ${f.session ? `<p class="note">${f.session}</p>` : ''}
+  return `<div class="podium">
+    <h2>${f.dead ? 'Wiped out' : drill ? 'Section complete' : f.personalBest ? 'Personal best!' : 'Finish corral'}</h2>
+    <div class="result-time">${raceClock(f.time)}<b>${f.dead ? 'DNF' : drill ? 'Practice' : f.exhibition ? 'Unranked' : `Place #${f.rank}`}</b></div>
+    ${f.previous === undefined ? '' : `<p>${drill ? 'Race PB split' : 'Previous best'} ${raceClock(f.previous)} ${f.dead || focus?.partial && drill ? '' : delta(f.time - f.previous)}</p>`}
+    ${f.medal ? `<h3><i class="medal ${f.medal}"></i>${f.medal} medal${f.crown ? ' · Trail crown earned' : ''}</h3>` : ''}
+    </div>
+    ${f.session ? '<p data-session></p>' : ''}
+    <p>${f.clean} clean landings · ${f.crashes} ${f.crashes === 1 ? 'crash' : 'crashes'}${f.lineReport ? '<br><b data-lines></b>' : ''}</p>
+    ${f.coaching ? `<div class="note next"><b>${icon('flag')} Next try</b><span data-coaching></span>${speed ? `<small>Exit: ${Math.abs(speed)} km/h ${speed < 0 ? 'slower' : 'faster'} than your PB.</small>` : ''}</div>` : ''}
+    ${focus && !drill ? `<div class="sector-actions">${review ? `<button data-review="${f.focus}">${icon('replay')} Watch section</button>` : ''}<button data-drill="${f.focus}">Practice section <kbd>P</kbd></button></div>` : ''}
+    ${drill ? '<button data-resume class="bulletin">Ride full trail from the start</button>' : ''}
     ${f.career ? '<p data-career class="note"></p>' : ''}
-    ${f.share ? '<button class="bulletin" data-share>Copy ghost link</button>' : ''}
-    ${f.press ? '<button class="bulletin" data-desk="press">See the front page</button>' : ''}
-    <button class="bulletin" data-desk="analysis">Compare riding lines</button>
-    <button class="bulletin" data-desk="studio">Photo & film studio</button>
-    ${f.crown ? `<h3>${icon('goals')} Trail crown earned</h3>` : ''}
-    ${f.theoretical === undefined ? '' : `<p>Theoretical best <b>${raceClock(f.theoretical)}</b></p>`}
-    ${f.coaching ? `<p class="note">${f.coaching}${speed ? `<small>Exit: ${Math.abs(speed)} km/h ${speed < 0 ? 'slower' : 'faster'} than your PB.</small>` : ''}</p>` : ''}
-    ${focus && f.section === undefined ? `<button data-drill="${f.focus}" class="bulletin">Practice ${focus.name} <kbd>P</kbd></button>` : ''}
-    <p>${f.clean} clean landings · ${f.crashes} ${f.crashes === 1 ? 'crash' : 'crashes'}</p>
-    ${f.medal ? `<h3><i class="medal ${f.medal}"></i>${f.medal} medal</h3>` : ''}
     ${f.exhibition ? '' : `<p><b>${f.mastered ? 'Challenge complete' : 'Challenge'}</b> · ${f.challenge}</p>`}
     ${f.secret ? '<p class="note">Secret line discovered</p>' : ''}
     ${f.unlocked.length ? `<p class="note">New kit: ${f.unlocked.map(id => KITS[id].name).join(', ')} · Equip in the village</p>` : ''}
-    ${f.splits.length ? `<table><thead><tr><th>Section</th><th>Time</th><th>vs PB</th><th>km/h</th></tr></thead><tbody>${f.splits.map(s => `<tr>
+    <details><summary>Splits & riding lines</summary>
+    ${f.theoretical === undefined ? '' : `<p>Theoretical best <b>${raceClock(f.theoretical)}</b></p>`}
+    ${f.splits.length ? `<table><thead><tr><th>Section</th><th>Time</th><th>vs PB</th><th>km/h</th></tr></thead><tbody>${f.splits.map(s => `<tr${s.index === f.focus ? ' class="target"' : ''}>
       <th>${s.index === undefined || f.section !== undefined ? s.name : `<button data-drill="${s.index}" aria-label="Practice ${s.name}">${s.name}</button>`}${s.partial ? ' (partial)' : ''}</th>
       <td>${raceClock(s.time)}</td><td>${s.delta === undefined ? '—' : delta(s.delta)}</td><td>${s.speed === undefined ? '—' : Math.round(s.speed * 3.6)}</td></tr>`).join('')}</tbody></table>
       ${f.section === undefined ? '<small>Choose a section to practise it. Speed is measured at the exit.</small>' : ''}` : ''}
-    <p><small>Shift + P · Save recording</small></p>`;
+    <button class="bulletin" data-desk="analysis">Compare riding lines</button></details>
+    <details><summary>Film, photos & sharing</summary>
+    ${f.share ? '<button class="bulletin" data-share>Copy ghost link</button>' : ''}
+    ${f.press ? '<button class="bulletin" data-desk="press">See the front page</button>' : ''}
+    <button class="bulletin" data-desk="studio">Photo & film studio</button>
+    <p><small>Shift + P · Save recording</small></p></details>`;
 }
 
 const village = `<button data-page="trails">${icon('back')} Village</button>`;
@@ -211,6 +217,19 @@ export class Lodge {
       if (button.dataset.desk) return this.#actions.desk(button.dataset.desk);
       if (button.dataset.share !== undefined) return this.#actions.share(button);
       if (button.dataset.drill !== undefined) return this.#actions.practice(Number(button.dataset.drill));
+      if (button.dataset.review !== undefined && this.#actions.review) {
+        this.hide();
+        return this.#actions.review(Number(button.dataset.review));
+      }
+      if (button.dataset.meadow !== undefined) {
+        this.#actions.select('meadow-run', this.#state.options);
+        return this.#leave('start');
+      }
+      if (button.dataset.resume !== undefined) {
+        const board = this.#actions.board();
+        this.#actions.select(this.#state.selected, board.options);
+        return this.#leave('start');
+      }
       if (button.dataset.special) return this.#actions.special(button.dataset.special as 'daily' | 'event');
       if (button.dataset.part !== undefined) {
         choosePart(button as HTMLButtonElement);
@@ -264,7 +283,7 @@ export class Lodge {
   #key(e: KeyboardEvent) {
     if (e.metaKey || e.ctrlKey || e.altKey || e.shiftKey || e.isComposing || e.defaultPrevented) return;
     const activate = e.code === 'Space' || e.code === 'Enter' || e.code === 'NumpadEnter';
-    if (activate && (e.target as Element).closest('a,button')) {
+    if (activate && (e.target as Element).closest('a,button,summary')) {
       if (e.repeat) e.preventDefault();
       return; // Native activation for tabbed controls.
     }
@@ -352,8 +371,8 @@ export class Lodge {
         footer = `<button class="primary" data-action="start">${icon('drop')} Drop in <kbd>Space</kbd></button>`;
         break;
       case 'finish':
-        body = result(s.finish!);
-        footer = `<button class="primary" data-action="retry">${icon('retry')} ${s.finish!.section === undefined ? 'One more lap' : 'Retry section'} <kbd>R</kbd></button><div><button data-page="trails">${icon('back')} Trail board</button><button data-action="replay">${icon('replay')} Film replay</button></div>`;
+        body = result(s.finish!, !!this.#actions.review);
+        footer = `<button class="primary" data-action="retry">${icon('retry')} ${s.finish!.section === undefined ? 'Restart now' : 'Retry section'} <kbd>R</kbd></button><div><button data-page="trails">${icon('back')} Trail board</button><button data-action="replay">${icon('replay')} Film replay</button></div>`;
         break;
       default:
         body = settings(page, s, t);
@@ -361,7 +380,12 @@ export class Lodge {
     }
     const scroll = changed ? this.#board.firstElementChild!.scrollTop : 0;
     this.#board.innerHTML = `<div class="sheet">${body}</div><footer>${footer}</footer>`;
-    if (s.finish?.career) this.#board.querySelector<HTMLElement>('[data-career]')!.textContent = s.finish.career;
+    if (page === 'finish') {
+      const f = s.finish!;
+      for (const [key, text] of Object.entries({ career: f.career, lines: f.lineReport, coaching: f.coaching, session: f.session })) {
+        if (text) this.#board.querySelector<HTMLElement>(`[data-${key}]`)!.textContent = text;
+      }
+    }
     this.#board.firstElementChild!.scrollTop = scroll;
     // Keep tab order on the actual option, not the first button with the same class.
     // Pointer picks instead return Space and Enter to the quick-start shortcuts.

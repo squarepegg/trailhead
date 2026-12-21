@@ -357,7 +357,8 @@ export function check(x: unknown): Recording {
   if (r.run.party !== undefined && (typeof r.run.party !== 'boolean' || (r.run.party && r.run.practice))) throw new Error('invalid party setting');
   if (r.run.event !== undefined && !EVENTS.includes(r.run.event)) throw new Error('unknown trail event');
   if (r.run.section !== undefined && (!r.run.practice || !Number.isInteger(r.run.section) || r.run.section < 0)) throw new Error('invalid practice section');
-  if ((r.run.party || r.run.event || r.run.section !== undefined) && !trailById(r.course.trail)?.downhill) throw new Error('expected downhill trail');
+  const livingDrill = r.run.activity?.kind === 'living' && r.run.section !== undefined && !r.run.party && !r.run.event;
+  if (!livingDrill && (r.run.party || r.run.event || r.run.section !== undefined) && !trailById(r.course.trail)?.downhill) throw new Error('expected downhill trail');
   // Playback walks strokes and tune events in tick order.
   let last = -1;
   for (const e of r.strokes ?? []) {

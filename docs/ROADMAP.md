@@ -1,34 +1,13 @@
 # Trailhead roadmap
 
-Updated 2026-12-19, at `b8e5848`. Read `docs/HANDOFF.md` first for how things work today.
+## One bike park
 
-## Where it stands
+The report, a named ride and its village survey share a trail. The hill shows personal bests; report history opens frozen
+editions and ghost races. Local and hosted mountains show public health separately from placement. A release Cup is the
+first observed survey, not a build of the release tag. Contributor riders are simulated opponents, not other players.
 
-Trailhead is two apps on one site. The mountain (`/`) is a living dashboard of repos as riders. The ride (`/ride/`) is a
-player-steered downhill game with a trail board, a mountain village, multiplayer rooms and a GitHub trail survey. They share the repo
-data but meet only at links: a click on a rider opens a lap built from the repos, and nothing you do in the game shows on the
-mountain.
-
-## Direction: one bike park
-
-The mountain is the overview and the trails are the detail. A repo's health should read at a glance on the hill and be something you
-can ride. Proposed steps, in order. Each is a play stop: Nic tries it and decides before the next.
-
-1. **Trail conditions.** Repo health as each trail's condition, on the hill and in the game: a failing build closes the trail, open
-   PRs are features under construction, a quiet repo gets overgrown, a release is race day. Spec: `docs/TRAIL-CONDITIONS.md`. This is
-   the only step that makes the overview more useful to someone who never rides, so it goes first. The first slice is built (hosted
-   page and `?demo`, decoration only). Left: the collector (with the `gh` token) and SpacetimeDB columns, and the GitHub mountain
-   switching to `conditionOf`.
-2. **Riding is reading.** Each feature knows what made it ("PR 31, merged Tuesday"), so a ride is a way to look through a repo.
-3. **Rivals are contributors.** Contributors ride with you, paced by what they've shipped lately. The GitHub mountain survey already
-   puts up to five contributors in the field.
-4. **The loop back.** Your best time and ghost show on the hill as a rider, so the game feeds the dashboard too.
-
-Groundwork these need:
-
-- **One repo-to-course path.** Today `course.ts` (the lap the dashboard links to) and `living.ts` (the GitHub mountain) each turn a
-  repo into a course with their own rules and thresholds. Pick one, or make one feed the other, before conditions land in both.
-- **One idea of "quiet".** Done: the pub, dormant and overgrown are all 60 days.
+The next decision needs people, not a feature count. Use the five-person playtest in `packages/ride/TESTING.md`.
+Measure dashboard comprehension separately from retry and return behavior. Don't infer retention from passing replays.
 
 ## Game
 

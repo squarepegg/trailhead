@@ -145,7 +145,26 @@ export class Lap {
     this.#time = b.time;
   }
 
-  report(run: Run, before: Best | null): Pick<Finish, 'splits' | 'coaching' | 'focus'> {
+  #lineReport(run: Run): string {
+    const r = run.rush!;
+    const stats = [];
+    if (r.completedLine) stats.push(`Cleared ${r.completedLine}`);
+    if (r.failedLine && r.failedLine !== r.completedLine) stats.push(`Missed ${r.failedLine}`);
+    if (run.section === undefined) {
+      switch (r.trail.id) {
+        case 'meadow-run': stats.push(`${this.#pumps}/2 pumps`); break;
+        case 'a-line-rush': case 'dirt-merchant-rush':
+          stats.push(`${r.skips}/${r.trail.id === 'a-line-rush' ? 2 : 3} high lines`); break;
+        case 'b-line-rush': case 'deadfall': stats.push(`${(this.#sliding * STEP).toFixed(2)} s sliding`); break;
+        case 'the-gauntlet': stats.push(`${this.#longest}/5 clean in a row`); break;
+        case 'high-wire': stats.push(`${r.wild!.crossings} deck crossings`); break;
+      }
+    }
+    return stats.join(' · ');
+  }
+
+  report(run: Run, before: Best | null): Pick<Finish, 'splits' | 'coaching' | 'focus' | 'lineReport'> {
+    const lineReport = this.#lineReport(run);
     const sections = run.course.stretches[0]!.sections;
     const splits = this.splits.map(s => {
       const pb = !s.partial && before?.splits[s.index];
@@ -178,11 +197,11 @@ export class Lap {
         pace = secondsPerMetre;
       }
     }
-    if (!target) return { splits };
+    if (!target) return { splits, lineReport };
     const focus = target.index;
     const gap = loss > 0 ? ` +${loss.toFixed(3)} s vs PB` : '';
     const coaching = `${target.name}${gap} · ${advice(sections[focus]!.kind, this.#trouble[focus]!, !!run.course.trail?.track?.natural)}`;
-    return { splits, coaching, focus };
+    return { splits, coaching, focus, lineReport };
   }
 
   mastered(run: Run): boolean {
@@ -262,16 +281,20 @@ export class Passport {
   }
 
   #read<T>(key: string): T | null {
-    const value = this.#store.getItem(key);
-    if (!value) return null;
-    try { return JSON.parse(value); } catch { return null; }
+    try {
+      const value = this.#store.getItem(key);
+      return value ? JSON.parse(value) : null;
+    } catch (error) {
+      if (error instanceof SyntaxError || (error instanceof DOMException && error.name === 'SecurityError')) return null;
+      throw error;
+    }
   }
 
   #save(key: string, data: unknown): void {
     try { this.#store.setItem(key, JSON.stringify(data)); }
     catch (error) {
-      if (!(error instanceof DOMException && error.name === 'QuotaExceededError')) throw error;
-      console.warn('Local storage full. This ride will only be saved for this session.');
+      if (!(error instanceof DOMException && (error.name === 'QuotaExceededError' || error.name === 'SecurityError'))) throw error;
+      console.warn('Local storage unavailable. This ride will only be saved for this session.');
     }
   }
 
@@ -323,7 +346,9 @@ export class Passport {
     const exhibition = !!run.activity || run.practice || run.party || !!run.event || options.practice || !!options.party || !!options.event || !!options.daily || !!options.friend ||
       !isGhostStart(rec.run) || !!rec.tuneEvents?.length || !!Object.keys(rec.course.tune).length || !!Object.keys(rec.run.tune).length;
     const key = category(id, options, wild?.difficulty);
-    const before = exhibition ? null : this.#best(key, options, true);
+    // A section can borrow its race split as a target, never set a record.
+    const drill = run.section !== undefined && run.practice && !run.activity && !run.event && !run.party;
+    const before = exhibition && !drill ? null : this.#best(key, options, true);
     const report = lap.report(run, before);
     const time = run.section === undefined ? run.bike.time : report.splits[0]?.time ?? 0;
     const completed = run.over && !run.dead && !exhibition && lap.splits.length === run.course.stretches[0]!.sections.length;
@@ -377,7 +402,8 @@ export class Passport {
       }
     }
     return { time, clean: run.bike.clean, dead: run.dead, crashes: run.crashes, rank, ...report, medal, crown, personalBest,
-      theoretical, section: run.section, previous: before?.time, challenge: challenge(id), mastered, secret,
+      theoretical, section: run.section, previous: run.section === undefined ? before?.time : before?.splits[run.section]?.time,
+      challenge: challenge(id), mastered, secret,
       unlocked: this.kits().filter(k => !kits.includes(k)), exhibition };
   }
 }

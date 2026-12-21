@@ -1,6 +1,15 @@
 import { ScheduleAt } from 'spacetimedb';
 import { schema, SenderError, t, table, type InferSchema, type ReducerCtx } from 'spacetimedb/server';
-import { buildViews, fromBuckets, type ProjectInput } from '@viz/core';
+import { buildViews, fromBuckets, type Health, type ProjectInput } from '@viz/core';
+
+const health = t.option(t.object('TrailHealth', {
+  pushedAt: t.option(t.f64()),
+  ci: t.option(t.object('TrailCi', { state: t.string(), failed: t.array(t.string()), sha: t.string(), at: t.f64() })),
+  openPrs: t.option(t.u32()),
+  checkedAt: t.option(t.f64()),
+  release: t.option(t.object('TrailRelease', { tag: t.string(), at: t.f64() })),
+  releaseCheckedAt: t.option(t.f64()),
+}));
 
 /**
  * One row per project, with its placement on the mountain. The collector writes
@@ -21,8 +30,10 @@ const project = table(
     hue: t.u32(),
     size: t.f64(),
     events: t.u32(),
-    /** Browsable remote, '' when the repo has none. Appended last so existing databases migrate in place. */
+    /** Append defaulted columns so existing databases migrate in place. */
     url: t.string().default(''),
+    health: health.default(undefined),
+    condition: t.string().default('open'),
   },
 );
 
@@ -67,13 +78,15 @@ function replaceAll(ctx: Ctx): void {
     path: p.path,
     name: p.name,
     firstSeen: p.firstSeen,
+    health: p.health && { ...p.health, pushedAt: p.health.pushedAt ?? null, ci: p.health.ci as Health['ci'] },
     activity: fromBuckets([...ctx.db.activityBucket.path.filter(p.path)].map((b) => ({ hour: b.hour, weight: b.weight }))),
   }));
   const views = buildViews(inputs, now);
   rows.forEach((row, i) => {
     const v = views[i]!;
-    const next = { ...row, lastTouched: v.lastTouched, heat: v.heat, stage: v.stage, progress: v.progress, hue: v.hue, size: v.size };
+    const next = { ...row, lastTouched: v.lastTouched, heat: v.heat, stage: v.stage, progress: v.progress, hue: v.hue, size: v.size, condition: v.condition ?? 'open' };
     if (
+      next.condition !== row.condition ||
       next.lastTouched !== row.lastTouched ||
       next.heat !== row.heat ||
       next.stage !== row.stage ||
@@ -110,15 +123,16 @@ export const ingestProject = spacetimedb.reducer(
     firstSeen: t.f64(),
     events: t.u32(),
     buckets: t.array(BucketArg),
+    health,
   },
-  (ctx, { path, name, url, firstSeen, events, buckets }) => {
+  (ctx, { path, name, url, firstSeen, events, buckets, health }) => {
     requireOwner(ctx);
     for (const old of [...ctx.db.activityBucket.path.filter(path)]) ctx.db.activityBucket.id.delete(old.id);
     for (const b of buckets) ctx.db.activityBucket.insert({ id: 0n, path, hour: b.hour, weight: b.weight });
 
     const existing = ctx.db.project.path.find(path);
-    if (existing) ctx.db.project.path.update({ ...existing, name, url, firstSeen, events });
-    else ctx.db.project.insert({ path, name, url, firstSeen, events, lastTouched: firstSeen, heat: 0, stage: 'climb', progress: 0, hue: 0, size: 1 });
+    if (existing) ctx.db.project.path.update({ ...existing, name, url, firstSeen, events, health });
+    else ctx.db.project.insert({ path, name, url, firstSeen, events, health, condition: 'open', lastTouched: firstSeen, heat: 0, stage: 'climb', progress: 0, hue: 0, size: 1 });
     replaceAll(ctx);
   },
 );

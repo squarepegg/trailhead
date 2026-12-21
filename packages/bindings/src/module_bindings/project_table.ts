@@ -9,6 +9,10 @@ import {
   type AlgebraicTypeType as __AlgebraicTypeType,
   type Infer as __Infer,
 } from "spacetimedb";
+import {
+  TrailHealth,
+} from "./types.ts";
+
 
 export default __t.row({
   path: __t.string().primaryKey(),
@@ -22,4 +26,8 @@ export default __t.row({
   size: __t.f64(),
   events: __t.u32(),
   url: __t.string(),
+  get health() {
+    return __t.option(TrailHealth);
+  },
+  condition: __t.string(),
 });

@@ -41,6 +41,13 @@ export async function connect(uri: string, database: string): Promise<Uplink> {
     (token ? builder.withToken(token) : builder).build();
   });
 
+  return uplink(conn.reducers, () => conn.disconnect());
+}
+
+type Writers = Pick<DbConnection['reducers'], 'ingestProject' | 'keepProjects'>;
+
+export function uplink(reducers: Writers, close: () => void): Uplink {
+  let reconciled = false;
   /** JSON of what we last sent per path, so quiet projects cost nothing. */
   const sent = new Map<string, string>();
 
@@ -55,21 +62,31 @@ export async function connect(uri: string, database: string): Promise<Uplink> {
           firstSeen: p.firstSeen,
           events: p.activity.length,
           buckets: toBuckets(p.activity),
+          health: p.health && {
+            pushedAt: p.health.pushedAt ?? undefined,
+            ci: p.health.ci,
+            openPrs: p.health.openPrs,
+            checkedAt: p.health.checkedAt,
+            release: p.health.release,
+            releaseCheckedAt: p.health.releaseCheckedAt,
+          },
         };
         const fingerprint = JSON.stringify(args);
         if (sent.get(p.path) === fingerprint) continue;
-        await conn.reducers.ingestProject(args);
+        await reducers.ingestProject(args);
+        if (!sent.has(p.path)) reconciled = false;
         sent.set(p.path, fingerprint);
         count++;
       }
       const live = new Set(items.map((p) => p.path));
       const gone = [...sent.keys()].filter((path) => !live.has(path));
-      if (gone.length > 0 || count > 0) {
-        await conn.reducers.keepProjects({ paths: [...live] });
+      if (gone.length > 0 || !reconciled) {
+        await reducers.keepProjects({ paths: [...live] });
+        reconciled = true;
         for (const path of gone) sent.delete(path);
       }
       return { sent: count, dropped: gone.length };
     },
-    close: () => conn.disconnect(),
+    close,
   };
 }

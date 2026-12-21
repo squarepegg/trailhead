@@ -9,6 +9,7 @@ import type { Recording } from './replay.ts';
 import { analysisPanel, closeAnalysis } from './analysis.ts';
 import { leaguePanel } from './league.ts';
 import { livingPanel } from './living.ts';
+import { journeyPanel, journeyWelcome } from './journey.ts';
 import { pressPanel } from './press.ts';
 import { schoolPanel } from './school.ts';
 import { signaturesPanel } from './signature.ts';
@@ -23,6 +24,8 @@ import './editor.css';
 import './workshop.css';
 
 const rooms = [
+  ['journey', 'Rider journal', 'Choose a name, find your next milestone and challenge a local.', journeyPanel],
+  ['living', 'GitHub mountain', 'Ride a project, race a release or revisit a past edition.', livingPanel],
   ['signature', 'Signature trails', 'Six destinations, from treetops to mine tunnels.', signaturesPanel],
   ['school', 'Riding school', 'Watch a local, then try the same line.', schoolPanel],
   ['rooms', 'Ride together', 'Invite friends, race or build a trail together.', roomsPanel],
@@ -30,7 +33,6 @@ const rooms = [
   ['festivals', 'Freestyle', 'Best Trick, Slopestyle, Style Jam and BIKE.', festivalsPanel],
   ['career', 'Race office', 'Weekly stages, seasons and one-life descents.', careerPanel],
   ['freeride', 'Marked routes', 'Follow the forks with pins and rewind.', freeridePanel],
-  ['living', 'GitHub mountain', 'Ride a trail shaped by a public project.', livingPanel],
   ['clubhouse', 'Clubhouse', 'Locals, rivalries, sponsors and your passport.', clubhousePanel],
   ['shop', 'Bike shop', 'Pick a frame and dial in its handling.', shopPanel],
   ['repair', 'Repair stand', 'Inspect your ride and service worn parts.', repairPanel],
@@ -52,6 +54,8 @@ function hub(desk: Desk): HTMLElement {
   for (const start of ['base', 'summit'] as const) {
     root.querySelector<HTMLButtonElement>(`[data-explore="${start}"]`)!.onclick = () => desk.explore!(start);
   }
+  const greeting = journeyWelcome();
+  if (greeting) root.querySelector('.welcome p')!.textContent = greeting;
   const grid = root.querySelector('.directory')!;
   for (const [page, title, tagline] of rooms) {
     const button = document.createElement('button');
@@ -152,6 +156,12 @@ export class Village implements Desk {
     this.#body.replaceChildren(content());
     this.#body.scrollTop = 0;
     this.#body.focus({ preventScroll: true });
+  }
+  station() {
+    const panel = document.createElement('section');
+    panel.className = 'receipt';
+    this.#open('station', () => panel);
+    return panel;
   }
   message(title: string, text: string, actions: [string, () => void][]) {
     this.#open('result', () => {

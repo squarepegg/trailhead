@@ -1,31 +1,30 @@
-import { hash32 } from '@viz/core';
+import { conditionOf, hash32 } from '@viz/core';
 import type { Activity } from './activity.ts';
 import { drawPiece } from './blueprint.ts';
 import { rollers } from './chunks.ts';
 import { sectionAt, type Course } from './course.ts';
 import { log2 } from './fmath.ts';
 import { trailState, validSnapshot, type LivingTrail } from './living-data.ts';
+import { livingTrack } from './living-track.ts';
 import { buildTrail } from './park.ts';
 import type { Run } from './run.ts';
 
-export type { LivingTrail } from './living-data.ts';
+export { fromView, type LivingTrail } from './living-data.ts';
+export { trailVersion } from './living-track.ts';
 export { livingPanel, livingFinish } from './living-panel.ts';
 
 export function validLiving(a: Activity): boolean {
   return a?.kind === 'living' && a.trail === 'living' && validSnapshot(a.living);
 }
 
-/** Same survey, same line forever. A commit lengthens the pump way; the newest
- * six merges each fund one tabletop. Old tables rotate out rather than making
- * a large open-source project a multi-hour descent. */
-export function livingCourse(a: Activity): Course {
-  if (!validLiving(a)) throw new Error('Invalid GitHub trail survey');
-  const t = a.living!;
+/** Original surveys had no health or PR metadata. Their geometry (including
+ * roots, narrowed tread and cumulative table positions) is part of replay. */
+function legacyTrack(t: LivingTrail): Course {
   const state = trailState(t), wild = state === 'Overgrown';
   const seed = hash32(String(t.id)), hue = seed % 360;
   const pumps: number[] = [], roots: { x: number; skew: number }[] = [];
   const width = wild ? 1.35 : state === 'Under construction' ? 1.7 : 2;
-  const course = buildTrail({
+  return buildTrail({
     id: 'living', name: t.race ? `${t.repo} · ${t.release!.tag} Cup` : t.repo,
     grade: wild || t.merges ? 'blue' : 'green', hue, downhill: true, real: null,
     about: `${t.owner}/${t.repo} · ${state} · ${t.commits} commits · ${t.merges} merges`,
@@ -78,11 +77,21 @@ export function livingCourse(a: Activity): Course {
       });
     },
   });
+}
+
+export function livingCourse(a: Activity): Course {
+  if (!validLiving(a)) throw new Error('Invalid GitHub trail survey');
+  const t = a.living!;
+  const course = t.health || t.prs ? livingTrack(t) : legacyTrack(t);
   const stretch = course.stretches[0]!;
-  const url = `https://github.com/${t.owner}/${t.repo}`;
-  Object.assign(stretch.view, { path: url, url, name: t.repo, firstSeen: t.created, lastTouched: t.pushed, events: t.commits });
-  stretch.dormant = wild;
-  stretch.rolls = pumps.length * 2;
+  const url = t.demo ? '' : `https://github.com/${t.owner}/${t.repo}`;
+  Object.assign(stretch.view, { path: url || `/demo/${t.repo}`, url, name: t.repo, firstSeen: t.created, lastTouched: t.pushed, events: t.commits });
+  if (t.health || t.prs) {
+    stretch.view.health = t.health ?? { pushedAt: t.pushed };
+    stretch.view.condition = conditionOf(stretch.view.health, t.surveyed);
+  }
+  stretch.dormant = trailState(t) === 'Overgrown';
+  stretch.rolls = course.trail!.track!.rollers!.length * 2;
   course.field = t.contributors.map((name, i) => ({
     ...stretch.view, path: `${url}/${name}`, name, url: `https://github.com/${name}`,
     hue: hash32(name) % 360, heat: t.contributors.length - i,
@@ -95,5 +104,11 @@ export function livingHint(r: Run): string {
   const t = r.activity!.living!;
   const section = sectionAt(r.course.stretches[0]!, r.bike.x);
   const event = t.race ? `${t.release!.tag} Cup · ${r.rivals.length ? `P${r.rank}/${r.rivals.length + 1}` : 'Time trial'}` : t.repo;
+  const cut = r.course.trail?.secret;
+  if (cut && r.bike.x < cut.x1) {
+    return `${trailState(t)} · ${cut.side < 0 ? 'Left' : 'Right'} cut · Hold the edge past the loose dirt`;
+  }
+  if (cut && r.rush?.secret && r.bike.x < cut.x1 + 24) return `${cut.name} · Clean line`;
+  if (section?.kind === 'send') return `${event} · ${section.label} · Scrub for speed or pop for air`;
   return `${event} · ${section?.label ?? trailState(t)}`;
 }

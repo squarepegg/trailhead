@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, before, test } from 'node:test';
 import type { FetchLike } from '@viz/core';
-import { Tracker } from './tracker.ts';
+import { Tracker, checkoutContains } from './tracker.ts';
 
 let root: string;
 const git = (cwd: string, ...args: string[]) =>
@@ -60,6 +60,22 @@ test('a cloned repo gets its commits; an uncloned one falls back to its last pus
   assert.equal(byName['not-cloned']!.activity.length, 1);
   assert.equal(byName['not-cloned']!.activity[0]!.ts, Date.parse('2026-02-01T00:00:00Z'));
   assert.ok(byName['public-one']!.activity[0]!.ts > Date.parse('2026-02-01T00:00:00Z'), 'uses the fresh local commit');
+});
+
+test('excludes nested checkouts and deduplicates the common history of separate worktrees', async () => {
+  const dir = clone('project', 'git@github.com:me/project.git');
+  const nested = clone('project/nested', 'git@github.com:me/private.git');
+  assert.equal(checkoutContains(dir, join(nested, 'subdir')), false);
+  assert.equal(checkoutContains(dir, dir), true);
+  const other = join(root, 'also-project');
+  git(root, 'clone', dir, other);
+  git(other, 'remote', 'set-url', 'origin', 'https://github.com/Me/Project');
+  git(dir, 'commit', '--allow-empty', '-m', 'main');
+  git(other, 'commit', '--allow-empty', '-m', 'other');
+  const t = new Tracker({ roots: [root], claudeDir: join(root, 'no-claude') });
+  await t.refreshPublic('me', github('project'));
+  await t.refreshGit();
+  assert.equal(t.inputs(Date.now())[0]!.activity.length, 3);
 });
 
 test('a failed GitHub lookup throws and leaves nothing shown', async () => {

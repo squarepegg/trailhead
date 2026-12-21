@@ -1098,7 +1098,7 @@ export class Rider {
     small.textContent = v.stage === 'summit' ? `${v.heat.toFixed(0)}` : ago(Date.now() - v.lastTouched);
     // What clicking does (see `openRun` in main.ts).
     const rides = rideQuery(v, Rider.demo) !== null;
-    const click = rides ? `\nclick: ride its run${v.url ? ' · shift-click: open on GitHub' : ''}` : v.url ? '\nclick: open its repo' : '';
+    const click = rides ? `\nclick: trail report · cmd/ctrl-click: ride${v.url ? ' · shift-click: open on GitHub' : ''}` : v.url ? '\nclick: open its repo' : '';
     const condition = conditionLine(v);
     this.element.className = `rider stage-${v.stage}${v.condition && v.condition !== 'open' ? ` cond-${v.condition}` : ''}`;
     this.element.title = `${v.url || v.path}${condition ? `\n${condition}` : ''}\nheat ${v.heat.toFixed(1)} · ${v.events} events · last touched ${ago(Date.now() - v.lastTouched)} ago${click}`;

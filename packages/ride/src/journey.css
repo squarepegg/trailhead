@@ -1,0 +1,31 @@
+.desk .journey { overflow-wrap: anywhere; }
+.desk .journey .welcome canvas { float: right; width: min(22%, 104px); transform: rotate(8deg); }
+.desk .journey .welcome h2 { text-transform: none; }
+.desk .journey .welcome p { margin-top: 4px; }
+.desk .journey form { display: flex; gap: 8px; flex-wrap: wrap; align-items: end; }
+.desk .journey label { min-width: 0; flex: 1 1 14rem; }
+.desk .journey form small { padding: 10px 0; color: var(--muted); }
+.desk .journey h3 { margin-top: 24px; }
+.desk .journey .grid, .desk .pennants { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(100%, 19rem),1fr)); gap: 12px; margin-bottom: 12px; }
+.desk .journey :is(.grid,.pennants) > section {
+  display: flex; flex-direction: column; border: 2px solid var(--ink); border-top-width: 5px;
+  border-radius: 10px; background: #fffef7; padding: 14px; min-width: 0;
+}
+.desk .journey section strong { display: block; font: italic 900 20px/1.2 var(--title); margin-top: 4px; }
+.desk .journey section small { text-transform: uppercase; letter-spacing: .06em; color: var(--muted); }
+.desk .journey a { text-align: center; color: inherit; font-weight: 800; text-decoration: none; border: 2px solid var(--ink); padding: 9px; border-radius: 7px; }
+.desk .journey a:hover { background: #9fe3c6; }
+.desk .journey :is(button, a, input) { min-height: 44px; }
+.desk .journey :is(.grid,.pennants) :is(button,a) { margin-top: auto; }
+.desk .journey .pennants section { border-top-width: 2px; }
+.desk .pennants svg { float: right; width: min(20%, 48px); margin: -14px 0 0 6px; fill: var(--ribbon, #eeeedd); stroke: var(--ink); stroke-width: 2; stroke-linejoin: round; }
+.desk .pennants svg path + path { fill: none; stroke-linecap: round; stroke-width: 2.6; }
+.desk .pennants [data-stage='1'] { --ribbon: #ffa571; }
+.desk .pennants [data-stage='2'] { --ribbon: #96dcdb; }
+.desk .pennants [data-stage='3'] { --ribbon: #ffca4e; background: #fff4cf; }
+.desk .journey ol { list-style: none; padding: 0; }
+.desk .journey li { border-top: 1px dashed #809086; padding: 8px 0; }
+.desk .journey time { display: inline-block; font-variant-numeric: tabular-nums; margin-right: 14px; color: var(--muted); }
+.desk .journey .results { display: flex; gap: 5px; }
+.desk .journey .results span { font-weight: 900; display: grid; place-items: center; width: 2em; height: 2em; border-radius: 50%; background: #91deb6; }
+.desk .journey .results .loss { background: #ffd1ac; }

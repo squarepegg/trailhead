@@ -347,10 +347,12 @@ it('times only the requested drill after the checkpoint run-in, including the fi
   gates(profile, times);
   for (const section of [0, 2, sections.length - 1]) {
     const run = new Run(hill, TUNING, 2, 12, false, { practice: true, section });
-    const drill = gates(profile, times, 10, DEFAULT_RIDE, run);
-    expect(drill).toMatchObject({ exhibition: true, focus: section, time: times[section] });
-    expect(drill.splits.map(s => s.index)).toEqual([section]);
-    expect(drill.splits[0]!.delta).toBeUndefined();
+    const faster = times.map(t => t - 1);
+    const drill = gates(profile, faster, 12, { ...DEFAULT_RIDE, practice: true }, run);
+    expect(drill).toMatchObject({ exhibition: true, focus: section, time: faster[section], personalBest: false });
+    expect(drill.splits).toMatchObject([{ index: section, delta: -1, speedDelta: 2 }]);
+    expect(drill.previous).toBe(times[section]);
+    expect(drill.theoretical).toBeUndefined();
   }
 });
 
@@ -364,6 +366,32 @@ it('awards the crown when the last rival ahead runs out of lives', () => {
   expect(run.rank).toBe(1);
   const finish = gates(new Passport(storage()), sections.map(() => 10), 10, DEFAULT_RIDE, run);
   expect(finish).toMatchObject({ rank: 1, crown: true });
+});
+
+it('keeps a race ghost in memory when storage is blocked or full', () => {
+  for (const name of ['SecurityError', 'QuotaExceededError']) {
+    const profile = new Passport({
+      getItem() { if (name === 'SecurityError') throw new DOMException('', name); return null; },
+      setItem() { throw new DOMException('', name); },
+    });
+    const first = gates(profile, sections.map(() => 10));
+    expect(gates(profile, sections.map(() => 11)).previous).toBe(first.time);
+    expect(profile.ghost(hill, DEFAULT_RIDE)).toBeDefined();
+  }
+});
+
+it('reports actual Meadow pump progress rather than counting a decaying stroke twice', () => {
+  const meadow = buildTrail(trailById('meadow-run')!);
+  for (const count of [0, 1, 2]) {
+    const run = Run.solo(meadow), lap = new Lap(meadow);
+    for (let i = 0; i < count; i++) {
+      for (const drive of [1, .8, .5, 0]) {
+        run.rush!.drive = drive;
+        lap.tick(run);
+      }
+    }
+    expect(lap.report(run, null).lineReport).toContain(`${count}/2 pumps`);
+  }
 });
 
 it('awards a trail crown once, only for beating the full field without help', () => {

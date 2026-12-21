@@ -21,9 +21,34 @@ const project = (path: string, buckets: { hour: number; weight: number }[], firs
   firstSeen: (NOW_HOUR - firstSeenDaysAgo * 24) * HOUR,
   events: buckets.length,
   buckets,
+  health: undefined,
 });
 
 describe('ingestProject', () => {
+  it('ages facts on scheduler ticks even with no activity or collector writes', () => {
+    const test = harness();
+    const now = NOW_HOUR * HOUR;
+    const day = 24 * HOUR;
+    const health = {
+      pushedAt: now - 52 * day, openPrs: 3, checkedAt: now, releaseCheckedAt: now,
+      ci: { state: 'failed', at: now, failed: ['build, test', 'lint'], sha: 'head' },
+      release: { tag: 'v1', at: now },
+    };
+    test.withReducerTx(collector(), (ctx) => {
+      mod.ingestProject(ctx, project('/empty', []));
+      mod.ingestProject(ctx, { ...project('/hot', []), health });
+      mod.ingestProject(ctx, { ...project('/building', []), health: { ...health, ci: undefined, release: undefined } });
+    });
+    expect(test.db.project.path.find('/hot')).toMatchObject({ condition: 'closed', health });
+    expect(test.db.project.path.find('/building')?.condition).toBe('building');
+    for (const [elapsed, expected] of [[day, 'closed'], [day + 1, 'race'], [7 * day + 1, 'open'], [8 * day, 'overgrown']] as const) {
+      test.clock.set(new Timestamp(BigInt(now + elapsed) * 1000n));
+      test.withReducerTx(TestAuth.internal(), (ctx) => mod.tick(ctx, { timer: [...ctx.db.tickTimer.iter()][0]! }));
+      expect(test.db.project.path.find('/hot')?.condition).toBe(expected);
+      expect(test.db.project.path.find('/empty')?.condition).toBe('open');
+      expect(test.db.project.path.find('/building')?.condition).toBe(elapsed === day ? 'building' : expected === 'overgrown' ? 'overgrown' : 'open');
+    }
+  });
   it('places a hot project on the summit and a long-idle one at the pub', () => {
     const test = harness();
     test.withReducerTx(collector(), (ctx) => {

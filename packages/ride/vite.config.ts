@@ -15,9 +15,9 @@ function build(): string {
 
 // Relative asset paths, so the build works under https://<user>.github.io/<repo>/. One page: the game.
 export default defineConfig({
-  base: './',
+  base: process.env.VITE_JOINED === '1' ? '/ride/' : './',
   define: { __BUILD__: JSON.stringify(build()) },
-  server: { port: 5200, strictPort: true },
+  server: { port: 5200, strictPort: true, host: process.env.VITE_JOINED === '1' ? '127.0.0.1' : undefined },
   build: { target: 'es2022', rollupOptions: { input: { main: 'index.html' } } },
   test: { setupFiles: ['src/test-setup.ts'] },
 });

@@ -37,7 +37,8 @@ export function livingScenery(group: THREE.Group, course: Course, at: (x: number
   ctx.textAlign = 'center'; ctx.font = 'italic 1000 88px system-ui';
   ctx.fillStyle = '#fff3d2'; ctx.fillText(t.repo.toUpperCase(), 512, 94, 965);
   ctx.font = 'bold 44px system-ui'; ctx.fillStyle = '#ffda74';
-  ctx.fillText(t.race ? `${t.release!.tag} CUP` : `${state.toUpperCase()}  /  ${t.commits} COMMITS`, 512, 155, 960);
+  const source = t.demo ? 'SIMULATION' : t.edition ? 'PREVIEW' : `${t.commits} COMMITS`;
+  ctx.fillText(t.race ? `${t.release!.tag} CUP` : `${state.toUpperCase()}  /  ${source}`, 512, 155, 960);
   const map = new THREE.CanvasTexture(canvas);
   map.colorSpace = THREE.SRGBColorSpace;
   const sign = new THREE.Mesh(new THREE.PlaneGeometry(7.2, 1.35), new THREE.MeshBasicMaterial({ map }));

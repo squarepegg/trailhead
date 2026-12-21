@@ -1,7 +1,7 @@
 # Trail conditions (spec)
 
-Status: decided 2026-12-19. Nic answered the seven open questions (see "Decisions" at the end). The first slice is built: the shared
-function in `@viz/core`, the hosted page and `?demo`, the dashboard's labels, panel and walking riders, and the game's decorations.
+The hosted page, `?demo`, local collector and named trails use the shared conditions. The report shows freshness per signal.
+An archived trail describes its survey date. Riding a closed trail cannot change CI or the project's placement.
 
 ## Goal
 

@@ -30,6 +30,7 @@ export function buildViews(
       hue: hash32(p.path) % 360,
       size: 0.8 + 0.5 * Math.min(1, Math.log10(1 + events) / 3),
       events,
+      activity: p.activity,
     };
     if (p.health) {
       view.health = p.health;

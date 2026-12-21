@@ -80,7 +80,7 @@ export class Run {
     this.setup = course.trail?.downhill ? mode.setup : undefined;
     this.initialRuts = mode.initialRuts;
     this.condition = course.trail?.downhill ? mode.condition ?? 'bluebird' : 'bluebird';
-    this.practice = kind ? kind === 'custom' || kind === 'freeride' || kind === 'jam' : !!(course.trail?.downhill && mode.practice);
+    this.practice = kind && kind !== 'living' ? kind === 'custom' || kind === 'freeride' || kind === 'jam' : !!(course.trail?.downhill && mode.practice);
     this.party = !!(course.trail?.downhill && !kind && !this.practice && mode.party);
     const showJump = kind === 'room' && this.activity?.trail === 'bike';
     if (kind === 'hardcore' || kind === 'school' || showJump || (kind && isContest(kind) && !this.practice)) this.lives = 1;
@@ -119,6 +119,16 @@ export class Run {
       run.lives = RIVAL.lives;
       this.rivals.push(makeRival(course, i, run, this.party));
     });
+  }
+
+  cleanMerges?: Set<number>;
+
+  /** Attribute a settled landing to its own table, not to a roller elsewhere on the course. */
+  #creditMerge(x: number) {
+    const table = this.course.features.find(f => f.kind === 'table' && f.zone && x >= f.zone.x0 && x <= f.zone.x1);
+    if (!table) return;
+    const section = this.course.stretches[0]!.sections.find(s => s.kind === 'send' && x >= s.x0 && x <= s.x1);
+    if (section?.pullRequest) (this.cleanMerges ??= new Set()).add(section.pullRequest);
   }
 
   /** The run ended by running out of lives, not by reaching the finish. */
@@ -193,7 +203,9 @@ export class Run {
       return;
     }
     if (this.rush) {
+      const landing = b.last;
       this.rush.step(b, c, this.course.features, this.course.plan);
+      if (b.last !== landing && b.last?.clean && this.activity?.living?.prs?.length) this.#creditMerge(b.last.x);
       this.freestyle.tick(this, c);
       this.flow.tick(this);
       if (this.activity?.kind === 'school') schoolTick(this, c);

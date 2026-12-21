@@ -1,6 +1,11 @@
-import { DAY_MS } from '@viz/core';
+import { DAY_MS, Demo, readEditions, readHealthCache, readStamps, type StorageLike } from '@viz/core';
 import type { Desk } from './activity.ts';
-import { discover, survey, trailState, validSnapshot, type LivingTrail, type Repository } from './living-data.ts';
+import { discover, survey, surveyByName, trailState, validSnapshot, type LivingTrail, type Repository } from './living-data.ts';
+import { fromView, trailVersion } from './living.ts';
+import { archiveTrail, edition, friendBoard, personalGhost, raceGoal, savedRaces, trailUrl } from './dispatch.ts';
+import { DEMO_NOW } from './course.ts';
+import { STEP } from './bike.ts';
+import { raceClock } from './mountain.ts';
 import type { Run } from './run.ts';
 
 const KEY = 'trailhead.living.v1';
@@ -23,29 +28,26 @@ function save(entries: Entry[]) {
   catch { return false; }
 }
 
-function sameRace(a: LivingTrail, b: LivingTrail) {
-  return a.id === b.id && a.release?.id === b.release?.id && a.merges === b.merges && a.commits === b.commits
-    && trailState(a) === trailState(b);
+function browserStore() {
+  try { return localStorage; } catch { return undefined; }
+}
+
+function observe(t: LivingTrail, entries: Entry[]) {
+  const previous = entries.find(e => e.trail.id === t.id && !!e.trail.demo === !!t.demo);
+  const next = [{ trail: t, best: null }, ...entries.filter(e => e !== previous)].slice(0, CAPACITY);
+  const { saved: archived, cup } = archiveTrail(browserStore(), t);
+  const persisted = save(next);
+  const message = previous ? changes(previous.trail, t) : `New trail · ${trailState(t)}`;
+  return { entries: next, cup, note: message + (archived && persisted ? '' : ' · Storage unavailable. Ride before leaving.') };
 }
 
 export function livingFinish(r: Run): string {
   const t = r.activity!.living!;
   const title = `${t.owner}/${t.repo}${t.race ? ` · ${t.release!.tag} Cup` : ''}`;
   if (r.dead || !r.over) return `${title} · Did not finish. Try another line.`;
-  const time = r.bike.time;
-  const result = `${title} · ${time.toFixed(2)} s`;
-  if (!t.race) return `${result}\n${trailState(t)} · ${t.commits} commits · ${t.merges} merged PRs`;
-  const place = r.rivals.length ? `Place ${r.rank} of ${r.rivals.length + 1}` : 'Solo time trial';
-  const entries = saved(), entry = entries.find(e => sameRace(e.trail, t));
-  let message = 'Result not saved';
-  if (entry) {
-    if (entry.best !== null && entry.best <= time) message = `Best ${entry.best.toFixed(2)} s`;
-    else {
-      entry.best = time;
-      if (save(entries)) message = 'Personal best';
-    }
-  }
-  return `${result}\n${place} · ${message}`;
+  const goal = raceGoal(t);
+  const place = t.race && r.rivals.length ? ` · Place ${r.rank} of ${r.rivals.length + 1}` : '';
+  return `${title} · ${raceClock(r.bike.time)}${place}\n${goal.passed(r) ? 'Complete' : 'Next target'} · ${goal.label}`;
 }
 
 function changes(old: LivingTrail, next: LivingTrail) {
@@ -60,6 +62,127 @@ function changes(old: LivingTrail, next: LivingTrail) {
   return notes.length ? notes.join(' · ') : 'Survey current. No trail changes.';
 }
 
+function addSources(root: HTMLElement, t: LivingTrail) {
+  const url = trailUrl(t);
+  if (!t.demo && t.prs?.length) {
+    const sources = document.createElement('details');
+    const title = document.createElement('summary');
+    title.textContent = 'What built these jumps?';
+    sources.append(title);
+    for (const pr of t.prs) {
+      const a = document.createElement('a');
+      a.href = `${url}/pull/${pr.number}`;
+      a.rel = 'noopener noreferrer';
+      a.target = '_blank';
+      a.textContent = `Merge table · PR #${pr.number} · ${new Date(pr.merged).toLocaleDateString()}`;
+      sources.append(document.createElement('br'), a);
+    }
+    root.append(sources);
+  }
+  const store = browserStore();
+  const stamp = readStamps(store).find(s => s.url.toLowerCase() === url.toLowerCase() && s.version === trailVersion(t));
+  const friends = friendBoard(store,t);
+  if (!stamp && !friends.length) return;
+  const title = document.createElement('h3');
+  title.textContent = 'Ghost board · this edition';
+  root.append(title);
+  const board = document.createElement('ol');
+  const times = friends.map((f, i) => ({ name: `${f.name} · shared #${i + 1}`, time: f.ticks * STEP, hash: f.challenge }));
+  if (stamp && personalGhost(store, t)) times.push({ name: `${stamp.rider} · you`, time: stamp.time, hash: '' });
+  for (const row of times.sort((a,b) => a.time - b.time)) {
+    const li = document.createElement('li');
+    li.textContent = `${row.name} · ${raceClock(row.time)} `;
+    if (row.hash) {
+      const a = document.createElement('a');
+      a.href = location.pathname + '?challenge' + row.hash;
+      a.textContent = 'Race';
+      li.append(a);
+    }
+    board.append(li);
+  }
+  root.append(board);
+}
+
+function cachedHealth(store: StorageLike | undefined, url: string) {
+  const key = url.toLowerCase();
+  for (const [name, h] of readHealthCache(store)) if (name.toLowerCase() === key) return h;
+}
+
+/** Both the map and village drop into the same immutable survey. A failed refresh never selects a different repo. */
+export async function openTrail(params: URLSearchParams, desk: Desk, root: HTMLElement, store: StorageLike | undefined) {
+  const repo = params.get('repo')!, owner = params.get('user') ?? 'squarepegg';
+  const demo = params.has('demo');
+  const url = demo ? `/demo/${repo}` : `https://github.com/${owner}/${repo}`;
+  const version = params.get('edition');
+  const entries = saved();
+  const prior = entries.find(e => trailUrl(e.trail).toLowerCase() === url.toLowerCase())?.trail;
+  root.textContent = `Surveying ${repo}…`;
+  let t: LivingTrail | undefined;
+  let note = '', cup: LivingTrail | undefined;
+  if (version !== null) {
+    t = edition(store, url, version);
+    if (!t) {
+      root.innerHTML = '<h2>Edition unavailable</h2><p>This browser has no matching survey. Open the latest trail instead.</p>';
+      const a = document.createElement('a');
+      const latest = new URL(location.href);
+      latest.searchParams.delete('edition');
+      a.href = latest.href;
+      a.textContent = 'Latest trail';
+      root.append(a);
+      return;
+    }
+    note = 'Frozen edition · not live data';
+  } else {
+    try {
+      if (demo) {
+        const v = new Demo(DEMO_NOW).snapshot(DEMO_NOW).find(v => v.name.toLowerCase() === repo.toLowerCase());
+        if (!v) throw new Error('No simulated trail by that name.');
+        t = fromView(v, DEMO_NOW);
+      } else {
+        t = await surveyByName(owner, repo, prior, AbortSignal.timeout(20_000), cachedHealth(store, url));
+      }
+      if (!root.isConnected) return;
+      ({ note, cup } = observe(t, entries));
+    } catch (err) {
+      if (!root.isConnected) return;
+      note = err instanceof Error && err.name === 'Error' ? err.message : 'Could not reach GitHub.';
+      if (!prior) {
+        root.innerHTML = '<h2>Trail unavailable</h2><p></p><button>Retry survey</button>';
+        root.querySelector('p')!.textContent = note;
+        root.querySelector('button')!.onclick = () => void openTrail(params, desk, root, store);
+        return;
+      }
+      t = prior;
+      note += ' · Saved survey, not live data.';
+    }
+  }
+  const trail = t;
+  root.innerHTML = `<div class="welcome"><small></small><h2></h2><p></p><button class="primary">Ride trail</button></div>
+    <p role="status"></p><p>Tap A / D to steer. Brake early with S. Hold Space to compress, release downhill for speed or up the face to jump.</p>`;
+  const date = trail.demo ? '' : ` · ${new Date(trail.surveyed).toLocaleDateString()}`;
+  root.querySelector('small')!.textContent = `${trail.demo ? 'Simulation' : trail.owner} / ${trailState(trail)}${date}`;
+  if (matchMedia('(any-pointer: coarse)').matches) {
+    root.querySelector('p[role=status] + p')!.textContent = 'Hold L or R to steer. Brake before the turn. Hold Crouch and release downhill to pump or up the face to jump.';
+  }
+  root.querySelector('h2')!.textContent = trail.repo;
+  root.querySelector('p')!.textContent = raceGoal(trail).label;
+  root.querySelector('[role=status]')!.textContent = note;
+  const start = (living: LivingTrail) => desk.ride({ kind:'living', trail:'living', living });
+  root.querySelector('button')!.onclick = () => start(trail);
+  if (cup) {
+    const race = document.createElement('button');
+    race.textContent = `Race ${cup.release!.tag} Cup`;
+    const snapshot = cup;
+    race.onclick = () => start(snapshot);
+    root.querySelector('.welcome')!.append(race);
+  }
+  addSources(root, trail);
+  const back = document.createElement('button');
+  back.textContent = 'Surveys & past editions';
+  back.onclick = () => desk.show('living');
+  root.append(back);
+}
+
 export function livingPanel(desk: Desk): HTMLElement {
   let entries = saved();
   const root = document.createElement('section');
@@ -70,10 +193,22 @@ export function livingPanel(desk: Desk): HTMLElement {
       <button style="align-self:end" class="primary">Find trails</button></form>
     <small>Public repositories only. No sign-in. Surveys and Cup times stay in this browser; ride recordings include the public trail and rider names.</small>`;
   const form = root.querySelector('form')!, input = root.querySelector('input')!;
-  input.value = entries[0]?.trail.owner ?? '';
+  input.value = entries.find(e => !e.trail.demo)?.trail.owner ?? '';
   const picker = document.createElement('div'), status = document.createElement('p'), board = document.createElement('div');
   status.setAttribute('role', 'status');
   root.append(picker, status, board);
+  const accepted = savedRaces(browserStore());
+  if (accepted.length) {
+    const races = document.createElement('details');
+    races.innerHTML = '<summary>Accepted challenges</summary>';
+    for (const match of accepted) {
+      const item = document.createElement('a');
+      item.href = location.pathname + '?challenge' + match.challenge;
+      item.textContent = `${match.trail.repo} · ${match.name} · ${raceClock(match.ticks * STEP)}`;
+      races.append(document.createElement('br'), item);
+    }
+    root.insertBefore(races, board);
+  }
 
   function button(label: string, action: () => void, primary = false) {
     const b = document.createElement('button');
@@ -104,13 +239,12 @@ export function livingPanel(desk: Desk): HTMLElement {
 
   function update(repo: Repository) {
     void load(`Surveying ${repo.owner}/${repo.repo}…`, async signal => {
-      const previous = entries.find(e => e.trail.id === repo.id);
-      const trail = await survey(repo, previous?.trail, signal);
+      const previous = entries.find(e => !e.trail.demo && e.trail.id === repo.id);
+      const trail = await survey(repo, previous?.trail, signal, cachedHealth(browserStore(), `https://github.com/${repo.owner}/${repo.repo}`));
       if (!root.isConnected) return;
-      const best = previous && sameRace(previous.trail, trail) ? previous.best : null;
-      entries = [{ trail, best }, ...entries.filter(e => e.trail.id !== trail.id)].slice(0, CAPACITY);
-      status.textContent = (previous ? changes(previous.trail, trail) : `New trail · ${trailState(trail)}`)
-        + (save(entries) ? '' : ' Storage unavailable. Ride now before leaving this page.');
+      const change = observe(trail, entries);
+      entries = change.entries;
+      status.textContent = change.note;
       drawBoard();
     });
   }
@@ -128,7 +262,7 @@ export function livingPanel(desk: Desk): HTMLElement {
       label.style.marginTop = '14px';
       for (const repo of repos) {
         const age = Date.now() - repo.created;
-        select.add(new Option(repo.repo + (age < 7 * DAY_MS ? ' · Under construction' : '')));
+        select.add(new Option(repo.repo + (age < 7 * DAY_MS ? ' · New' : '')));
       }
       label.append(select);
       picker.append(label, button('Survey trail', () => update(repos[select.selectedIndex]!), true));
@@ -158,18 +292,39 @@ export function livingPanel(desk: Desk): HTMLElement {
       badge.style.color = trailState(t) === 'Overgrown' ? '#934418' : '#146249';
       name.textContent = `${t.owner}/${t.repo}`;
       name.style.marginTop = '.5em';
-      stats.textContent = `${t.commits} commits · ${t.merges} merged PRs · ${Math.min(t.merges, 6)} tables`;
+      stats.textContent = t.demo ? 'Simulated jumps · not GitHub data' : `${t.commits} commits · ${t.merges} merged PRs · ${Math.min(t.merges, 6)} tables`;
       const lineup = document.createElement('small');
-      lineup.textContent = t.contributors.length ? `Riders · @${t.contributors.join(' · @')}` : 'No public contributor riders yet.';
-      const ride = (race: boolean) => desk.ride({ kind: 'living', trail: 'living', living: { ...t, race } });
-      card.append(badge, name, stats, lineup, button('Ride trail', () => ride(false), true));
+      lineup.textContent = t.demo ? 'Solo time trial' : t.contributors.length ? `Contributor bots · @${t.contributors.join(' · @')}` : 'No public contributor riders yet.';
+      const store = browserStore(), url = trailUrl(t);
+      const history = readEditions(store, url);
+      const ride = (living: LivingTrail) => desk.ride({ kind:'living', trail:'living', living });
+      const goal = document.createElement('p');
+      goal.textContent = raceGoal(t).label;
+      card.append(badge, name, stats, lineup, goal, button('Ride trail', () => ride(t), true));
       if (t.release) {
         const sprint = document.createElement('small');
-        sprint.textContent = `${t.release.tag} Cup${best !== null ? ` · Best ${best.toFixed(2)} s` : ''}`;
-        card.append(button('Race release', () => ride(true)), sprint);
+        const cup = history.map(e => e.snapshot).find((s): s is LivingTrail => validSnapshot(s) && s.race && s.id === t.id && s.release?.id === t.release?.id)
+          ?? { ...t, race:true };
+        sprint.textContent = `${t.release.tag} Cup${best !== null ? ` · Previous best ${best.toFixed(2)} s` : ''}`;
+        card.append(button('Race release', () => ride(cup)), sprint);
+        addSources(card, cup);
       }
-      card.append(button('Refresh', () => update(t)), button('Forget', () => {
-        entries = entries.filter(e => e.trail.id !== t.id);
+      addSources(card, t);
+      const past = history.filter(e => e.version !== trailVersion(t));
+      if (past.length) {
+        const dates = document.createElement('details');
+        const title = document.createElement('summary');
+        title.textContent = `Past editions · ${past.length}`;
+        dates.append(title);
+        for (const e of past) {
+          const frozen = edition(store, url, e.version);
+          if (frozen) dates.append(button(`${new Date(e.at).toLocaleDateString()} · ${e.label}`, () => ride(frozen)));
+        }
+        card.append(dates);
+      }
+      if (!t.demo) card.append(button('Refresh', () => update(t)));
+      card.append(button('Remove from recent', () => {
+        entries = entries.filter(e => e.trail !== t);
         status.textContent = save(entries) ? 'Survey removed.' : 'Storage unavailable. Could not remove the saved copy.';
         drawBoard();
       }));

@@ -1,5 +1,5 @@
 import { DbConnection, DEFAULT_DATABASE, DEFAULT_URI, tables } from '@viz/bindings';
-import type { ProjectView, Stage } from '@viz/core';
+import type { Condition, Health, ProjectView, Stage } from '@viz/core';
 
 export interface LiveHandlers {
   onViews(views: ProjectView[]): void;
@@ -33,6 +33,8 @@ export function connectLive(handlers: LiveHandlers, uri = DEFAULT_URI, database 
             hue: p.hue,
             size: p.size,
             events: p.events,
+            health: p.health && { ...p.health, pushedAt: p.health.pushedAt ?? null, ci: p.health.ci as Health['ci'] },
+            condition: p.condition as Condition,
           }),
         ),
       );

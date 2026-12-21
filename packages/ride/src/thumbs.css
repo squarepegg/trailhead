@@ -1,0 +1,10 @@
+#thumbs { position: fixed; inset: 0; pointer-events: none; z-index: 3; color: #fffbed; }
+#thumbs > div, #thumbs nav { position: absolute; display: flex; gap: 5px; }
+#thumbs > div { bottom: max(46px, env(safe-area-inset-bottom)); }
+#thumbs > div:first-child { left: max(8px, env(safe-area-inset-left)); }
+#thumbs > div:nth-child(2) { right: max(8px, env(safe-area-inset-right)); }
+#thumbs nav { right: max(8px, env(safe-area-inset-right)); bottom: max(132px, calc(env(safe-area-inset-bottom) + 86px)); }
+#thumbs button { touch-action: none; pointer-events: auto; border: 2px solid #fffbed99; border-radius: 18px; min-width: clamp(48px, 14vw, 72px); height: clamp(56px, 11vh, 72px); font: 800 14px system-ui; color: inherit; background: #15363bbc; -webkit-touch-callout: none; }
+#thumbs nav button { min-width: 46px; height: 40px; font-size: 12px; border-radius: 10px; }
+#thumbs button.held { background: #ff893c; color: #152e33; }
+@media(max-height:420px) { #thumbs nav { bottom: 110px; } }

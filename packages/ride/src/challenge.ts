@@ -48,6 +48,14 @@ export function challengeLink(rec: Recording, settings: RideOptions, page: strin
   const assists = +settings.line | (+settings.brake << 1) | (+settings.landing << 2);
   const header = [trail.id, run.condition, assists, run.setup ?? null, rec.ticks];
   if (trail.wild) header.push(course.difficulty ?? 'simulation');
+  const url = new URL(page);
+  url.search = '';
+  const supported = course.difficulty && course.difficulty !== 'simulation';
+  url.hash = (supported ? SUPPORTED_PREFIX : trail.wild ? LONG_PREFIX : PREFIX) + btoa(JSON.stringify(header)) + '.' + packInputs(rec);
+  return url.href;
+}
+
+export function packInputs(rec: Pick<Recording, 'inputs' | 'ticks'>): string {
   let packed = '';
   let ticks = 0;
   for (const [mask, count] of rec.inputs) {
@@ -55,11 +63,7 @@ export function challengeLink(rec: Recording, settings: RideOptions, page: strin
     packed += pack(mask) + pack(count);
   }
   if (!ticks || ticks !== rec.ticks) throw new Error('Incomplete ghost');
-  const url = new URL(page);
-  url.search = '';
-  const supported = course.difficulty && course.difficulty !== 'simulation';
-  url.hash = (supported ? SUPPORTED_PREFIX : trail.wild ? LONG_PREFIX : PREFIX) + btoa(JSON.stringify(header)) + '.' + btoa(packed);
-  return url.href;
+  return btoa(packed);
 }
 
 export function readChallenge(hash: string): Challenge {
@@ -80,6 +84,12 @@ export function readChallenge(hash: string): Challenge {
   if (long && (!trail.wild || !DIFFICULTIES.includes(difficulty) || supported !== (difficulty !== 'simulation'))) throw invalid;
   const options: RideOptions = { ...DEFAULT_RIDE, condition, setup: setup ?? undefined, line: !!(flags & 1), brake: !!(flags & 2), landing: !!(flags & 4) };
   if (trail.wild) options.difficulty = difficulty ?? 'simulation';
+  return { trail, options, inputs: unpackInputs(body, expectedTicks), ticks: expectedTicks };
+}
+
+export function unpackInputs(body: string, expectedTicks: number): Challenge['inputs'] {
+  const invalid = new Error('Invalid ghost inputs');
+  if (!Number.isSafeInteger(expectedTicks) || expectedTicks < 1 || expectedTicks > MAX_GHOST_TICKS || body.length > expectedTicks * 12) throw invalid;
   const bytes = atob(body);
   const inputs: Challenge['inputs'] = [];
   let ticks = 0;
@@ -103,5 +113,5 @@ export function readChallenge(hash: string): Challenge {
     inputs.push([mask, n]);
   }
   if (ticks !== expectedTicks) throw invalid;
-  return { trail, options, inputs, ticks };
+  return inputs;
 }

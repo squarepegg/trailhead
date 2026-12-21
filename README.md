@@ -11,13 +11,16 @@ Your GitHub repos as a bike park. One site, two parts:
 
 **[Live demo](https://squarepegg.github.io/trailhead/)** shows the public repos of `squarepegg`, refreshed every 5 minutes. Add `?user=<github-name>` for someone else's. The game is at [`/ride/`](https://squarepegg.github.io/trailhead/ride/).
 
-How the two connect today:
+## Try one trail
 
-- Click a rider on the mountain to ride a lap built from the repos, starting on that repo's run (`ride/?user=<owner>&repo=<name>`). Shift-click opens the repo on GitHub. On a touch screen a tap offers both.
-- "ride the park" in the dashboard panel opens the game. "Back to the mountain" in the game returns with the same `?user=`.
-- In the game, **Mountain village → GitHub mountain** surveys any public repo and builds a trail from it (commits, merged PRs, contributors, the latest release).
+1. Open **Mountain report** or tap a rider. Search and pin a repo. Look at its latest checks, open PRs, release and activity. News compares visits; Calendar shows release dates. Unknown is not a passing check.
+2. **Ride this trail** opens the same course as **Mountain village → GitHub mountain**. Cmd/Ctrl-click a rider to skip the report or Shift-click for GitHub. Try `?demo` and search for `brain` to ride without a GitHub connection.
+3. Steer with A/D, brake with S and hold Space to compress. Release on a downslope to pump or on a lip to jump. Watch or practice a problem section, then ride again against your best. Touch controls appear on the trail.
+4. Return to the mountain for your time, saved editions and ghost. A new commit grows the course. The last six merged PRs feed the table jumps. A release Cup freezes the first survey you see for that release, not a reconstruction of the release commit.
 
-Nothing in the game shows up on the mountain yet. See `docs/ROADMAP.md`.
+**Share challenge** sends the survey, your rider name and your button presses in a link. The game checks the finish by replaying the run; neither the identity nor the GitHub data in the link is authenticated. Accept a race to add it to your local board. Shared races, practice and playback don't earn personal records. The report also offers a playable README badge.
+
+Pins, records and rivals live in this browser on this origin. Use the dashboard's **ride the park** link in development so both apps share storage. The logbook keeps 36 best times across course versions, 96 survey editions and 16 accepted races. A failed survey offers a saved copy when available, never a different repo.
 
 ## The mountain
 
@@ -89,7 +92,8 @@ flowchart LR
   C -- ingestProject / keepProjects --> DB[(SpacetimeDB module)]
   DB -- subscription --> W[dashboard]
   gh -- hosted build --> W
-  W -- click a rider --> R[ride game]
+  W -- inspect and ride --> R[ride game]
+  R -- local records and editions --> W
   gh -- GitHub mountain survey --> R
 ```
 

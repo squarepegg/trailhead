@@ -1,4 +1,9 @@
-import { appBase, Demo, keptNote, loadGithub, buildViews, sameRepos, type ProjectView, type StorageLike } from '@viz/core';
+import { appBase, Demo, durable, keptNote, loadGithub, buildViews, sameRepos, type ProjectView, type StorageLike } from '@viz/core';
+import { rideCue } from './coach.ts';
+import { journeyName, rememberJourney } from './journey.ts';
+import { openTrail } from './living-panel.ts';
+import { acceptRace, invite, join, markFinish, personalGhost, type LineMatch } from './dispatch.ts';
+import { mountThumbs } from './thumbs.ts';
 import { Sound } from './audio.ts';
 import { STEP, TUNING, type Controls } from './bike.ts';
 import { assist, preferences } from './assist.ts';
@@ -33,7 +38,7 @@ import { LINE } from './aline.ts';
 import { PARK_LINE } from './parkline.ts';
 import { ROLL, SHAPE } from './chunks.ts';
 import { WALL } from './ground.ts';
-import { buildCourse, DEMO_NOW, GRADE, gradeAt, lapWith, stretchOf, type Course } from './course.ts';
+import { buildCourse, DEMO_NOW, GRADE, gradeAt, type Course } from './course.ts';
 import { FEEL } from './feel.ts';
 import { Fx } from './fx.ts';
 import { drawOverlay, type View } from './render.ts';
@@ -56,13 +61,19 @@ if (location.hash.startsWith('#room=')) history.replaceState(null, '', location.
 const params = new URLSearchParams(location.search);
 // The link back to the dashboard, showing the same repos (the game is served under it at `ride/`).
 const home = document.querySelector<HTMLAnchorElement>('#home')!;
-home.href = appBase('web', import.meta.env.DEV, location) + sameRepos(params);
+const mountain = appBase('web', import.meta.env.DEV && import.meta.env.VITE_JOINED !== '1', location);
+home.href = mountain + sameRepos(params);
+const prefs = durable(storage());
+let lineMatch: LineMatch | undefined;
+let lineLink = '';
+let journeyNote = '';
+let reviewEnd: number | undefined;
 const BEST_KEY = 'trailhead.ride2.best';
 const MUTE_KEY = 'trailhead.ride2.mute';
 const RIDER_KEY = 'trailhead.ride2.rider';
 const OPTIONS_KEY = 'trailhead.ride2.options';
-const passport = new Passport(localStorage);
-let options: RideOptions = { ...preferences(localStorage.getItem(OPTIONS_KEY)), setup: readSetup() };
+const passport = new Passport(prefs);
+let options: RideOptions = { ...preferences(prefs.getItem(OPTIONS_KEY)), setup: readSetup() };
 let friend: Challenge | undefined;
 let festival: Festival | undefined;
 let stopped = false;
@@ -81,7 +92,7 @@ let normalOptions = options;
 let slow = false;
 let cleanFilm = false;
 const HELMET_KEY = 'trailhead.ride2.helmet';
-let helmet = localStorage.getItem(HELMET_KEY) === '1';
+let helmet = prefs.getItem(HELMET_KEY) === '1';
 /** A finished run's card ignores key presses for this long so a mashed key does not skip it. */
 const CARD_LOCK_MS = 350;
 const canvas = document.querySelector<HTMLCanvasElement>('#c')!;
@@ -94,7 +105,7 @@ interface Built {
   now: number;
   tune: Recording['course']['tune'];
   why: string;
-  /** Start point (m): the page's `?at=` unless the course came from a recording or `?repo=` names the stretch to start on. */
+  /** Explicit start point (m) for a recording or activity, overriding the page's `?at=`. */
   at?: number;
   speed?: number;
   initialRuts?: number[];
@@ -109,7 +120,7 @@ let built: Built | null = null;
 /** Builds the course again from the same repos: with `?tune`, R does this so grade changes take effect. */
 let rebuild: (() => Built) | null = null;
 let phase: View['phase'] = 'ready';
-let best = Number(localStorage.getItem(BEST_KEY) ?? 0);
+let best = Number(prefs.getItem(BEST_KEY) ?? 0);
 const keys = new Keys();
 const clock = new FixedStep();
 /** Records the run in play, tick by tick; the last run that moved is kept so P can still save it after a new run is set up. */
@@ -125,7 +136,7 @@ let seenCrash = 0;
 let seenImpact = 0;
 let seenMoves = 0;
 const camera = new Camera();
-const sound = new Sound(localStorage.getItem(MUTE_KEY) === '1');
+const sound = new Sound(prefs.getItem(MUTE_KEY) === '1');
 const toasts: View['toasts'] = [];
 const view: View = { ctx, W: 0, H: 0, run: null as unknown as Run, best, status, toasts, phase, shakeX: 0, shakeY: 0, time: 0, fx: null as unknown as Fx };
 
@@ -170,13 +181,18 @@ const desk = new Village(village, a => {
   play(rec, page === 'school' ? 'local demonstration' : 'village screening', page);
 });
 
-function launch(a: Activity, speed = 12) {
+function launch(a: Activity, speed = 12, section?: number) {
   sound.unlock();
   lodge.hide();
-  entry = drill = friend = undefined;
+  entry = friend = undefined;
+  drill = section;
+  if (lineMatch && a.living !== lineMatch.trail) lineMatch = undefined;
+  lineLink = journeyNote = '';
+  const t = a.living;
+  home.href = mountain + (t ? t.demo ? '?demo' : `?user=${encodeURIComponent(t.owner)}` : sameRepos(params));
   const casual = a.kind === 'custom' || a.kind === 'freeride';
   const stock = a.kind === 'weekly' || a.kind === 'season' || a.kind === 'league' || a.kind === 'school' || a.kind === 'room' || a.kind === 'living';
-  options = { ...DEFAULT_RIDE, ghost: false, condition: a.condition ?? (stock ? 'bluebird' : normalOptions.condition),
+  options = { ...DEFAULT_RIDE, practice: section !== undefined, ghost: false, condition: a.condition ?? (stock ? 'bluebird' : normalOptions.condition),
     line: casual && normalOptions.line, brake: casual && normalOptions.brake, landing: casual && normalOptions.landing,
     setup: stock ? undefined : readSetup() };
   if (a.kind === 'room' && params.has('tune')) {
@@ -213,7 +229,7 @@ function activityHint(r: Run, a: Activity): string | undefined {
     case 'room': return playback ? undefined : roomHint(r);
     case 'league': return leagueHint(r);
     case 'school': return schoolHint(r);
-    case 'living': return livingHint(r);
+    case 'living': return lineMatch ? `Chase ${lineMatch.name} · ${livingHint(r)}` : livingHint(r);
     case 'signature': return undefined; // The starting arch already names the trail.
     case 'freeride': return routeHint(r);
     case 'custom': return 'Backspace rewind · Esc edit';
@@ -242,7 +258,18 @@ function activityReceipt(a: Activity) {
   else if (a.kind === 'school') buttons.push(['Try again', () => desk.ride(a)], ['Riding school', () => desk.show('school')]);
   else if (a.kind === 'signature') buttons.push(['Ride again', () => desk.ride(a)], ['Signature trails', () => desk.show('signature')]);
   else if (a.kind === 'league') buttons.push(['Race series', () => desk.show('league')]);
-  else if (a.kind === 'living') buttons.push(['GitHub mountain', () => desk.show('living')], ['Ride again', () => desk.ride(a)]);
+  else if (a.kind === 'living') {
+    buttons.push([run!.practice ? 'Full trail' : 'Ride again', () => desk.ride(a)]);
+    if (run!.practice) buttons.push(['Retry section', () => { desk.hide(); launch(a, 12, run!.section); }]);
+    else {
+      const focus = lap?.report(run!, null).focus;
+      if (focus !== undefined) {
+        buttons.push(['Practice section', () => { desk.hide(); launch(a, 12, focus); }], ['Watch section', () => review(focus)]);
+      }
+      if (lineLink) buttons.push(['Share challenge', () => shareLine(a)]);
+    }
+    buttons.push(['GitHub mountain', () => desk.show('living')], ['Back to the mountain', () => location.assign(home.href)]);
+  }
   else if (festival) {
     if (!festival.done) buttons.push(['Next attempt', () => { desk.hide(); launch(a); }]);
     else buttons.push(['Play again', () => desk.ride(a)]);
@@ -252,10 +279,13 @@ function activityReceipt(a: Activity) {
   if (run!.freestyle.total) buttons.push(['Trick book', () => desk.show('style')]);
   if (run!.over && run!.rivals.length && hasPress()) buttons.push(['Photo finish', () => desk.show('press')]);
   buttons.push(['Photo & film studio', () => desk.show('studio')]);
-  desk.message(a.kind === 'freeride' ? 'Back at the village' : run!.course.trail!.name, activityResult, buttons);
+  if (journeyNote) buttons.push(['Rider journal', () => desk.show('journey')]);
+  desk.message(a.kind === 'freeride' ? 'Back at the village' : run!.course.trail!.name, [activityResult, journeyNote].filter(Boolean).join('\n'), buttons);
 }
 
 function finishActivity(r: Run, rec: Recording, a: Activity) {
+  const eligible = !rec.tuneEvents?.length && !Object.keys(rec.run.tune).length && !Object.keys(rec.course.tune).length;
+  journeyNote = eligible && !lineMatch && !(a.kind === 'living' && r.practice) ? rememberJourney(r, rec, rider) : '';
   const next = nextLeg(r);
   if (next) {
     const mark = pin;
@@ -265,7 +295,6 @@ function finishActivity(r: Run, rec: Recording, a: Activity) {
   }
   keys.clear();
   sound.update(null, 0, false);
-  const eligible = !rec.tuneEvents?.length && !Object.keys(rec.run.tune).length && !Object.keys(rec.course.tune).length;
   if (festival) activityResult = festival.finish(r);
   else if (a.kind === 'signature') activityResult = `${r.dead ? 'DNF' : r.bike.time.toFixed(2) + ' s'} · ${r.bike.clean} clean landings · ${r.freestyle.total} style`;
   else if (a.kind === 'custom') activityResult = 'Test ride finished. Change the line or take another lap.';
@@ -277,7 +306,47 @@ function finishActivity(r: Run, rec: Recording, a: Activity) {
     activityResult = a.kind === 'league' || a.kind === 'living' ? report :
       `${r.dead ? 'DNF' : `${r.bike.time.toFixed(2)} s`} · ${r.crashes} crashes\n${report}`;
   }
+  if (a.kind === 'living' && eligible) {
+    if (r.practice) activityResult = `Practice · ${raceClock(r.bike.time)} · Unranked`;
+    else {
+      const feedback = lap?.report(r, null).coaching;
+      if (feedback) activityResult += `\n${feedback}`;
+      if (!r.dead && r.over) {
+        const opponent = lineMatch ?? personalGhost(storage(), a.living!);
+        if (opponent) {
+          const delta = (rec.ticks - opponent.ticks) * STEP;
+          activityResult += `\n${lineMatch?.name ?? 'Previous best'} · ${delta === 0 ? 'Dead heat' : `${Math.abs(delta).toFixed(2)} s ${delta < 0 ? 'ahead' : 'behind'}`}`;
+        }
+        try {
+          if (lineMatch) {
+            lineLink = invite(rec, journeyName());
+            activityResult += '\nShared course · reply with your ghost · unranked';
+          } else {
+            const mark = markFinish(storage(), rec, journeyName());
+            lineLink = mark.stamp.challenge;
+            activityResult += `\n${mark.result === 'best' ? 'Personal best · ghost saved on the mountain' : mark.result === 'held' ? 'Best time stands' : 'Storage unavailable · result not saved'}`;
+          }
+        } catch (error) {
+          activityResult += `\nNot saved · ${error instanceof Error ? error.message : 'Incompatible run'}`;
+        }
+      }
+    }
+  }
   activityReceipt(a);
+}
+
+function shareLine(a: Activity) {
+  const panel = desk.station();
+  panel.innerHTML = `<h2>Challenge a friend</h2><p>Share your rider name, public survey and controls. The link plays this exact edition; no account needed.</p>
+    <label>Race link<input readonly></label><button class="primary">Copy link</button><button>Back to results</button>`;
+  const input = panel.querySelector('input')!;
+  input.value = location.origin + location.pathname + lineLink;
+  const copy = panel.querySelector('button')!;
+  copy.onclick = async () => {
+    try { await navigator.clipboard.writeText(input.value); copy.textContent = 'Copied'; }
+    catch { input.select(); copy.textContent = 'Select & copy the link'; }
+  };
+  panel.querySelectorAll('button')[1]!.onclick = () => activityReceipt(a);
 }
 
 async function share(button: HTMLButtonElement) {
@@ -335,7 +404,7 @@ function sharedRide() {
 
 // A kit belongs to this browser, not the run or its recording.
 const picker = document.querySelector<HTMLElement>('#riders')!;
-const previousRider = localStorage.getItem(RIDER_KEY);
+const previousRider = prefs.getItem(RIDER_KEY);
 let rider: RiderId = passport.kits().find(id => id === previousRider) ?? 'local';
 scene3d.rider.wear(rider);
 scene3d.rider.repaint();
@@ -345,7 +414,7 @@ function chooseRider(id: RiderId): void {
   rider = id;
   scene3d.rider.wear(id);
   for (const [key, button] of riderButtons) button.setAttribute('aria-pressed', String(key === id));
-  localStorage.setItem(RIDER_KEY, id);
+  prefs.setItem(RIDER_KEY, id);
 }
 
 function addRiderButton(id: RiderId): void {
@@ -371,7 +440,7 @@ function lodgeState(): LodgeState {
   const date = Date.now();
   const day = new Date(date).toISOString().slice(0, 10);
   return { trails: passport.cards(options), selected: built!.trail!, options, kits: passport.kits(), gear: rider, finish: result,
-    date, dailyDone: localStorage.getItem('trailhead.daily') === day, eventDone: localStorage.getItem('trailhead.event') === day };
+    date, dailyDone: prefs.getItem('trailhead.daily') === day, eventDone: prefs.getItem('trailhead.event') === day };
 }
 
 function dropIn(spaceHeld = false): void {
@@ -389,13 +458,14 @@ const lodge = new Lodge({
   select(id, settings) {
     result = tape = undefined;
     normalOptions = options = settings;
-    localStorage.setItem(OPTIONS_KEY, JSON.stringify(settings));
+    prefs.setItem(OPTIONS_KEY, JSON.stringify(settings));
     if (id !== built?.trail || needsDifficultyChange()) pickTrail(trailById(id)!);
     return lodgeState();
   },
   wear: chooseRider,
   paint: () => scene3d.rider.repaint(),
   board: resetEntry,
+  review,
   practice(index) {
     drill = index;
     entry = friend = undefined;
@@ -430,11 +500,13 @@ function needsDifficultyChange(): boolean {
 }
 
 function resetEntry(): LodgeState {
+  if (drill !== undefined) params.delete('at');
+  lineMatch = undefined;
   drill = entry = result = tape = festival = friend = undefined;
   pin = undefined;
   stopped = false;
   options = normalOptions = { ...normalOptions, setup: readSetup() };
-  if (built?.course.activity || built?.course.event || needsDifficultyChange()) pickTrail(boardTrail);
+  if (!built?.course.trail?.downhill || built.course.activity || built.course.event || needsDifficultyChange()) pickTrail(boardTrail);
   return lodgeState();
 }
 
@@ -450,6 +522,10 @@ function resetGhost(r: Run, at: number): void {
   ghost = !r.activity && r.rush && !r.party && !r.event && r.section === undefined && at === 2 && !params.has('tune')
     ? friend ? new Ghost(r.course, { inputs: friend.inputs, setup: friend.options.setup }, friend.options) : passport.ghost(r.course, options)
     : undefined;
+  if (r.activity?.kind === 'living' && !r.practice && !params.has('tune')) {
+    const match = lineMatch ?? personalGhost(storage(), r.activity.living!);
+    if (match) ghost = new Ghost(r.course, { inputs: match.inputs }, options);
+  }
   view.ghost = ghost?.run;
 }
 
@@ -522,18 +598,6 @@ function make(views: ProjectView[], now: number, why: string): Built {
   return { course: buildCourse(views, now), views, now, tune: changed(), why };
 }
 
-/**
- * A lap for the page's `?repo=` (the dashboard links each rider here): that repo plus the most recently touched others, starting at the
- * top of its stretch unless `?at=` says otherwise. Without `?repo=`, the usual lap of the most recently touched repos.
- */
-function makeLap(views: ProjectView[], now: number, why: string): Built {
-  const repo = params.get('repo');
-  if (!repo) return make(views, now, why);
-  const b = make(lapWith(views, repo), now, why);
-  const s = stretchOf(b.course, repo);
-  if (!s) return { ...b, why: `${why} · no repo called ${repo}` };
-  return { ...b, why: `${why} · ${s.view.name}`, ...(params.has('at') ? {} : { at: s.x0 + 2 }) };
-}
 
 /** A bike park trail, built from its recipe (and the tunables changed now). */
 function makeTrail(t: Trail): Built {
@@ -547,6 +611,7 @@ function pickTrail(t: Trail): void {
   view.park = { trails: TRAILS, current: t.id };
   const url = new URL(location.href);
   url.searchParams.set('trail', t.id);
+  for (const key of ['repo', 'user', 'demo', 'edition']) url.searchParams.delete(key);
   if (built && built.trail !== t.id) {
     params.delete('at');
     url.searchParams.delete('at');
@@ -557,6 +622,28 @@ function pickTrail(t: Trail): void {
 }
 
 async function load(): Promise<void> {
+  if (location.hash.startsWith('#line=')) {
+    const hash = location.hash;
+    history.replaceState(null, '', location.pathname);
+    try {
+      const match = join(hash);
+      desk.message(`Race ${match.name} · ${match.trail.repo}`, `Shared course · ${raceClock(match.ticks * STEP)}. The cyan ghost is a replay, not a verified identity. GitHub data in this link is supplied by the sender.`, [
+        ['Race ghost', () => {
+          lineMatch = match;
+          const saved = acceptRace(storage(), match);
+          desk.ride({ kind: 'living', trail: 'living', living: match.trail });
+          if (!saved) toasts.push({ text: 'Race not saved · storage unavailable', age: 0, color: '#b36b00' });
+        }],
+      ]);
+    } catch {
+      desk.message('Challenge unavailable', 'The link is incomplete, incompatible, or does not ride to the finish.', []);
+    }
+    return;
+  }
+  if (params.has('repo') && !params.has('replay')) {
+    await openTrail(params, desk, desk.station(), storage());
+    return;
+  }
   // A direct trail link keeps its selection. Repos and classic park links
   // bypass the lodge, as do tuning and jump-to-distance tools.
   if (!params.has('demo') && !params.has('user') && !params.has('repo')) {
@@ -571,7 +658,7 @@ async function load(): Promise<void> {
   const demo = () => {
     // The simulated repos on a fixed clock: the same demo course on every load.
     const views = new Demo(DEMO_NOW).snapshot(DEMO_NOW);
-    rebuild = () => makeLap(views, DEMO_NOW, 'simulated repos');
+    rebuild = () => make(views, DEMO_NOW, 'simulated repos');
     apply(rebuild());
   };
   if (params.has('demo')) demo();
@@ -586,7 +673,7 @@ async function load(): Promise<void> {
       const loaded = await loadGithub(user, { storage: storage(), clock: () => now });
       const views: ProjectView[] = buildViews(loaded.inputs, now);
       const source = loaded.keptAt === undefined ? 'live' : keptNote(loaded.keptAt, now);
-      rebuild = () => makeLap(views, now, `${source} · github.com/${user}`);
+      rebuild = () => make(views, now, `${source} · github.com/${user}`);
       apply(rebuild());
     } catch {
       demo();
@@ -632,6 +719,18 @@ function save(): void {
   toasts.push({ text: `SAVED ${(rec.ticks / 120).toFixed(1)} s RECORDING`, age: 0, color: '#2a6a9a' });
 }
 
+function review(index: number) {
+  if (!tape) return;
+  const section = run!.course.stretches[0]!.sections[index];
+  if (!section) return;
+  play(tape, 'section replay');
+  if (!playback) return;
+  const p = playback.p;
+  while (p.run.bike.x < section.x0 - 22 && p.step()) { /* Seek with the original inputs, including respawns. */ }
+  reviewEnd = section.x1 + 6;
+  camera.snap();
+}
+
 /** Watch a recording: its course, its tunables, its controls. Esc goes back to riding. */
 function play(json: unknown, name: string, returnTo?: string): void {
   if (inPhoto || (!playback && phase === 'run' && run?.activity?.kind === 'room')) return;
@@ -654,6 +753,7 @@ function play(json: unknown, name: string, returnTo?: string): void {
     return;
   }
   stopped = false;
+  reviewEnd = undefined;
   playback = { p, name, told: false, returnTo, origin: origin ?? p.rec };
   view.film = p.run.rush && !(returnTo === 'school' && p.rec === playback.origin) ? 'auto' : undefined;
   home.hidden = !!view.film;
@@ -806,6 +906,13 @@ addEventListener('keydown', (e) => {
   if (e.defaultPrevented || e.metaKey || e.ctrlKey || e.altKey) return;
   if (inPhoto) return;
   if (desk.visible) {
+    if (e.code === 'KeyR' && !e.repeat && !playback && phase === 'over' && run?.activity?.kind === 'living' &&
+        document.querySelector('dialog[open][data-room=result]')) {
+      e.preventDefault();
+      if (run.practice) { desk.hide(); launch(run.activity, 12, run.section); }
+      else desk.ride(run.activity);
+      return;
+    }
     if (desk.exploring && e.code === 'Escape') {
       e.preventDefault();
       desk.show('hub');
@@ -876,7 +983,7 @@ addEventListener('keydown', (e) => {
   if (e.code === 'KeyF' && run?.rush && !e.metaKey && !e.ctrlKey && !e.altKey) {
     if (!e.repeat) {
       helmet = !helmet;
-      localStorage.setItem(HELMET_KEY, helmet ? '1' : '0');
+      prefs.setItem(HELMET_KEY, helmet ? '1' : '0');
     }
     return;
   }
@@ -918,7 +1025,7 @@ addEventListener('keydown', (e) => {
   sound.unlock();
   if (e.code === 'KeyM') {
     sound.setMuted(!sound.muted);
-    localStorage.setItem(MUTE_KEY, sound.muted ? '1' : '0');
+    prefs.setItem(MUTE_KEY, sound.muted ? '1' : '0');
   } else if (e.code === 'KeyR') {
     if (!e.repeat) restart();
   }
@@ -949,6 +1056,7 @@ function frame(now: number): void {
   // A queued frame can predate initialization or the return from photo mode.
   const dt = Math.max(0, Math.min(0.1, (now - last) / 1000));
   last = now;
+  thumbs(!!run?.rush && !playback && !inPhoto && !desk.visible && !lodge.visible && phase === 'run');
   if (run && !inPhoto && !lodge.visible && !desk.visible) {
     const { bike: b, rush } = run;
     const liveRoom = !playback && run.activity?.kind === 'room' && phase === 'run';
@@ -969,6 +1077,11 @@ function frame(now: number): void {
       for (let i = 0; i < ticks && !run.over; i++) {
         if (playback) {
           if (!playback.p.step()) break;
+          if (reviewEnd !== undefined && b.x >= reviewEnd) {
+            stopPlayback();
+            requestAnimationFrame(frame);
+            return;
+          }
         } else {
           const discovered = rush?.secret;
           const line = rush?.completedLine;
@@ -1042,7 +1155,7 @@ function frame(now: number): void {
             if (result.personalBest) highlight = tape;
             if (!result.exhibition) {
               result.share = !run.dead && tape.ticks <= MAX_GHOST_TICKS;
-              result.career = careerFinish(run, options);
+              result.career = [careerFinish(run, options), rememberJourney(run, tape, rider)].filter(Boolean).join(' · ');
             }
             if (friend) {
               const gap = (tape.ticks - friend.ticks) * STEP;
@@ -1051,7 +1164,7 @@ function frame(now: number): void {
             if (entry) {
               const passed = !run.dead && !tape.tuneEvents?.length && !Object.keys(tape.run.tune).length &&
                 !Object.keys(tape.course.tune).length && tape.run.at === 2 && entry.passed(run);
-              if (passed) localStorage.setItem(`trailhead.${entry.kind}`, entry.day);
+              if (passed) prefs.setItem(`trailhead.${entry.kind}`, entry.day);
               const gates = run.event === 'race' ? ` · ${rush.gates}/${GATE_COUNT} gates` : '';
               result.session = `${entry.title} · ${passed ? 'Complete' : entry.goal}${gates}`;
             } else if (drill !== undefined) result.session = `Section practice · ${run.course.stretches[0]!.sections[drill]!.label}`;
@@ -1066,7 +1179,7 @@ function frame(now: number): void {
         }
         if (!playback && !run.rush && run.score > best) {
           best = run.score;
-          localStorage.setItem(BEST_KEY, String(best));
+          prefs.setItem(BEST_KEY, String(best));
         }
       }
     }
@@ -1095,6 +1208,10 @@ function frame(now: number): void {
     view.objective = stopped ? 'Stopped · K pin here · Shift+K clear · R return · Enter resume' :
       run.activity ? activityHint(run, run.activity) :
       friend ? `Friend ghost · ${raceClock(friend.ticks * STEP)}` : entry?.goal;
+    if (!playback && phase === 'run' && (!view.objective || run.activity?.kind === 'living')) {
+      const cue = rideCue(run, ghost?.run);
+      if (cue) view.objective = cue;
+    }
     view.replay = !!playback;
     view.assisted = !playback && (options.line || options.brake || options.landing);
     if (scene3d.course !== run.course) scene3d.load(run.course);
@@ -1158,6 +1275,11 @@ Object.assign(window, {
       phase = 'ready';
     },
   },
+});
+const thumbs = mountThumbs(keys, restart, () => {
+  if (run?.activity?.kind === 'room') return leaveHeat();
+  if (run?.activity) { phase = 'ready'; openDesk(activityPage(run.activity)); }
+  else village();
 });
 void load();
 requestAnimationFrame(frame);

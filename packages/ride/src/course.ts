@@ -87,6 +87,8 @@ export interface Section {
   grade: number;
   /** A park trail's name for the section ("Rock garden"). */
   label?: string;
+  /** Source of a surveyed merge table. Never infer identity from its display label. */
+  pullRequest?: number;
 }
 
 /** What a set of features in a run is called, by style: its sections and its sign. */
@@ -299,25 +301,6 @@ export function signText(s: Stretch): string {
 
 export function stretchAt(c: Course, x: number): Stretch | null {
   return c.stretches.find((s) => x >= s.x0 && x < s.x1) ?? null;
-}
-
-/**
- * The repos for a lap that includes `name` (matched case-insensitively), so a link from the dashboard can ride any repo, not only the
- * most recently touched ones: that repo plus the most recently touched others, up to `MAP.maxStretches`. All of `views` when `name`
- * matches none.
- */
-export function lapWith(views: readonly ProjectView[], name: string): ProjectView[] {
-  const want = name.toLowerCase();
-  const target = views.find((v) => v.name.toLowerCase() === want);
-  if (!target) return [...views];
-  const others = views.filter((v) => v !== target).sort((a, b) => b.lastTouched - a.lastTouched || a.name.localeCompare(b.name));
-  return [target, ...others.slice(0, MAP.maxStretches - 1)];
-}
-
-/** The stretch for repo `name` (case-insensitive), if the course has one. */
-export function stretchOf(c: Course, name: string): Stretch | null {
-  const want = name.toLowerCase();
-  return c.stretches.find((s) => s.view.name.toLowerCase() === want) ?? null;
 }
 
 /** The clock the simulated repos are built at: one fixed instant, so the demo course is the same on every load (and in every test). */

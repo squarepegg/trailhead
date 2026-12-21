@@ -54,6 +54,8 @@ export interface ProjectView extends Placement {
   size: number;
   /** Total activity events seen. */
   events: number;
+  /** The public event window when available. Database summaries have no individual events. */
+  activity?: readonly Activity[];
   /** The trail's condition (`conditionOf`). Absent (an older recording, the collector) is Open. Decoration only: it never changes a course. */
   condition?: Condition;
   /** What the condition was worked out from, for its detail (failed workflows, PR count, release tag). */

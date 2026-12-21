@@ -1,5 +1,8 @@
 import * as THREE from 'three';
-import { appBase, buildViews, Demo, keptNote, loadGithub, rideQuery, type ProjectInput, type ProjectView, type Stage as StageName, type StorageLike } from '@viz/core';
+import { appBase, buildViews, Demo, keptNote, loadGithub, readHealthCache, readStamps, rideQuery, writeHealthCache, type ProjectInput, type ProjectView, type Stage as StageName, type StorageLike } from '@viz/core';
+import { mountReport } from './report.ts';
+import { Budget, conditionOf } from '@viz/core';
+import { ciKnown } from './report-data.ts';
 import { conditionCounts, decorationOf, SHOWN } from './condition.ts';
 import { connectLive } from './live.ts';
 import { loadAssets } from './assets.ts';
@@ -14,12 +17,16 @@ import { atPub } from './terrain.ts';
 const HOSTED = import.meta.env.VITE_DEMO === '1';
 
 const params = new URLSearchParams(location.search);
-const followName = params.get('follow');
+let followName = params.get('follow');
+let snapped = false;
+addEventListener('pointerdown', event => {
+  if (!(event.target as Element).closest('#mountain-report')) followName = null;
+});
 const rideParam = params.get('ride');
 const app = document.getElementById('app')!;
 const hud = document.getElementById('hud')!;
 /** The game, served under the dashboard at `ride/` (its own dev server under `vite`). */
-const RIDE = appBase('ride', import.meta.env.DEV, location);
+const RIDE = appBase('ride', import.meta.env.DEV && import.meta.env.VITE_JOINED !== '1', location);
 
 const world = new World();
 const stage = createStage(app, world, params);
@@ -80,8 +87,28 @@ function stepDust(dt: number): void {
 
 // --- riders -------------------------------------------------------------
 const riders = new Map<string, Rider>();
+const report = mountReport({ ride: RIDE, inspect(v) {
+  if (riding) stopRide();
+  followName = v.name;
+  snapped = false;
+} });
+let lastViews: ProjectView[] = [];
+let stamps = readStamps(storage());
+
+function refreshRecords() {
+  stamps = readStamps(storage());
+  apply(lastViews);
+}
+addEventListener('pageshow', e => { if (e.persisted) refreshRecords(); });
+addEventListener('storage', e => { if (e.key?.startsWith('trailhead.stamps.') || !e.key) refreshRecords(); });
 
 function apply(views: ProjectView[]): void {
+  lastViews = views;
+  const records = new Map<string, number>();
+  for (const s of stamps) {
+    const key = s.url.toLowerCase();
+    if (!records.has(key)) records.set(key, s.time);
+  }
   const seen = new Set<string>();
   const added = new Set<Rider>();
   for (const v of views) {
@@ -97,7 +124,16 @@ function apply(views: ProjectView[]): void {
       added.add(r);
       world.scene.add(r.root);
     }
+    const label = riders.get(v.path)!.element;
+    const record = records.get((v.url || v.path).toLowerCase());
+    if (record) label.dataset.record = `PB ${record.toFixed(2)} s`;
+    else delete label.dataset.record;
   }
+  const now = Date.now();
+  const checked = views.reduce((n, v) => n + Number(ciKnown(v, now)), 0);
+  const budget = !demoMode && (HOSTED || params.has('user')) ? new Budget(storage()) : undefined;
+  const limits = budget?.blocked(now) ? ' · GitHub rate limit' : budget && !budget.allows(3, now) ? ' · health checks paused for budget' : '';
+  report.update(views, demoMode, `${status} · CI checked ${checked}/${views.length}${limits}`);
   for (const [path, r] of riders) {
     if (!seen.has(path)) {
       if (r === riding) stopRide();
@@ -138,11 +174,12 @@ const STAGES = [['summit', 'at the summit'], ['climb', 'climbing'], ['descent', 
 function renderHud(): void {
   const counts: Record<StageName, number> = { climb: 0, summit: 0, descent: 0, pub: 0 };
   for (const r of riders.values()) counts[r.view.stage]++;
-  hud.innerHTML = `<header><h1>TRAILHEAD</h1><span class="status">${status}</span></header>
+  hud.innerHTML = `<header><h1>TRAILHEAD</h1><span class="status"></span></header>
     <ul>${STAGES.map(([key, label]) => `<li class="s-${key}"><i></i>${label}<b>${counts[key]}</b></li>`).join('')}</ul>
     ${conditionRow()}
-    <a class="ride" href="${RIDE}" title="Play the bike park; click a rider to ride its repo's run">🚵 ride the park</a>
+    <a class="ride" href="${RIDE}" title="Play the bike park; inspect a rider for its repo trail">🚵 ride the park</a>
     <button type="button" title="Sound on or off (M)">${ambience.on ? '🔊 sound on' : '🔇 sound off'}</button>`;
+  hud.querySelector('.status')!.textContent = status;
 }
 
 /** Trail conditions under the stage rows: how many riders are closed, racing, under construction, overgrown. Nothing when all are open. */
@@ -166,7 +203,7 @@ hud.addEventListener('click', (e) => {
   renderHud();
 });
 
-/** Clicking a rider rides its repo's run in the game (Cmd or Ctrl in a new tab); Shift opens the repo on GitHub. */
+/** Inspect first. Cmd/Ctrl goes straight to a ride, Shift goes straight to GitHub. */
 function openRun(v: ProjectView, e: MouseEvent): void {
   const query = rideQuery(v, demoMode);
   const run = query === null ? null : RIDE + query;
@@ -180,44 +217,8 @@ function openRun(v: ProjectView, e: MouseEvent): void {
     if (github) window.open(github, '_blank', 'noopener');
     return;
   }
-  // A touch has no Shift and no hover: offer both destinations as links.
-  if (github && isTouch(e)) {
-    showPick(v, run, github);
-    return;
-  }
   if (e.metaKey || e.ctrlKey) window.open(run, '_blank', 'noopener');
-  else location.assign(run);
-}
-
-function isTouch(e: MouseEvent): boolean {
-  const type = (e as PointerEvent).pointerType;
-  return type ? type === 'touch' || type === 'pen' : matchMedia('(pointer: coarse)').matches;
-}
-
-// The touch picker: what tapping a rider shows, since a tap cannot Shift-click.
-const pick = document.createElement('div');
-pick.id = 'pick';
-pick.hidden = true;
-document.body.append(pick);
-function showPick(v: ProjectView, run: string, github: string): void {
-  const name = document.createElement('b');
-  name.textContent = v.name;
-  const ride = document.createElement('a');
-  ride.href = run;
-  ride.className = 'ride';
-  ride.textContent = 'ride its run';
-  const repo = document.createElement('a');
-  repo.href = github;
-  repo.target = '_blank';
-  repo.rel = 'noopener';
-  repo.textContent = 'GitHub';
-  const close = document.createElement('button');
-  close.type = 'button';
-  close.textContent = '×';
-  close.title = 'Close';
-  close.addEventListener('click', () => (pick.hidden = true));
-  pick.replaceChildren(name, ride, repo, close);
-  pick.hidden = false;
+  else report.open(v);
 }
 
 // --- ride cam -----------------------------------------------------------
@@ -299,7 +300,7 @@ function stopRecording(): void {
 
 recButton.addEventListener('click', () => (recorder ? stopRecording() : startRecording()));
 addEventListener('keydown', (e) => {
-  if (e.metaKey || e.ctrlKey || e.altKey) return;
+  if (e.metaKey || e.ctrlKey || e.altKey || e.defaultPrevented || (e.target as Element).closest?.('input,select,textarea,[contenteditable]')) return;
   if (e.key === 'm' || e.key === 'M') {
     ambience.toggle();
     renderHud();
@@ -355,28 +356,23 @@ function storage(): StorageLike | undefined {
   }
 }
 
-/** A GitHub user's real public repos, refreshed every few minutes; falls back to simulated data if the API refuses us. */
+/** A GitHub outage must never substitute a simulated mountain for the requested owner. */
 function startGithub(user: string): void {
-  let inputs: ProjectInput[] = [];
-  let fellBack = false;
+  let inputs: ProjectInput[] | undefined;
   const render = (): void => {
-    if (!fellBack && inputs.length > 0) apply(buildViews(inputs, Date.now()));
+    if (inputs) apply(buildViews(inputs, Date.now()));
   };
   const refresh = (): void => {
     loadGithub(user, { storage: storage(), everyMs: 5 * 60_000 })
       .then((next) => {
         inputs = next.inputs;
-        status = next.keptAt === undefined ? `live · github.com/${user}` : `${keptNote(next.keptAt, Date.now())} · github.com/${user}`;
+        status = next.keptAt !== undefined ? `${keptNote(next.keptAt, Date.now())} · github.com/${user}` :
+          `${inputs.length ? 'live' : 'no public trails'} · github.com/${user}`;
         render();
       })
       .catch(() => {
-        if (inputs.length === 0 && !fellBack) {
-          fellBack = true;
-          startDemo();
-        } else {
-          status = 'github unavailable, showing last data';
-          renderHud();
-        }
+        status = inputs ? 'github unavailable, showing last data' : `github unavailable · ${user} · retrying`;
+        apply(lastViews);
       });
   };
   refresh();
@@ -391,19 +387,28 @@ else {
   connectLive({
     onViews: (views) => {
       stopDemo();
+      const store = storage();
+      const cache = readHealthCache(store);
+      for (const v of views) if (v.url && v.health) cache.set(v.url, v.health);
+      writeHealthCache(store, cache);
       apply(views);
     },
     onStatus: (text) => {
       status = text;
-      renderHud();
+      apply(lastViews);
     },
     onUnavailable: startDemo, // database not running: show something anyway
   });
+  // The server normally ages these rows. While disconnected, do not leave yesterday's CI failures on the hill.
+  setInterval(() => {
+    if (demoMode || !lastViews.length) return;
+    const now = Date.now();
+    apply(lastViews.map(v => ({ ...v, condition: conditionOf(v.health, now) })));
+  }, 60_000);
 }
 
 // --- loop ---------------------------------------------------------------
 const clock = new THREE.Clock();
-let snapped = false;
 let ready = false;
 let lastHourSet = -Infinity;
 const fixedHour = params.has('hour') ? Number(params.get('hour')) : null;
