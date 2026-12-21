@@ -1,6 +1,6 @@
 import { validSetup } from './bikes.ts';
 import { STEP } from './bike.ts';
-import { CONDITIONS, DEFAULT_RIDE, DIFFICULTIES, SUPPORTED_PHYSICS, type RideOptions } from './mountain.ts';
+import { CONDITIONS, DEFAULT_RIDE, DIFFICULTIES, routeRevision, SUPPORTED_PHYSICS, type RideOptions } from './mountain.ts';
 import { trailById, type Trail } from './park.ts';
 import { validMask, type Recording } from './replay.ts';
 
@@ -37,13 +37,15 @@ export function isGhostStart(run: Recording['run']): boolean {
 export function challengeLink(rec: Recording, settings: RideOptions, page: string): string {
   const { run, course } = rec;
   const trail = trailById(course.trail);
-  if (course.physics !== SUPPORTED_PHYSICS || !rec.expect?.finished || !trail?.downhill || !isGhostStart(run) || run.activity || run.practice || run.party || run.event ||
+  if (course.physics !== SUPPORTED_PHYSICS || course.revision !== routeRevision(course.trail) ||
+      !rec.expect?.finished || !trail?.downhill || !isGhostStart(run) || run.activity || run.practice || run.party || run.event ||
       rec.strokes?.length || rec.tuneEvents?.length || Object.keys(run.tune).length || Object.keys(course.tune).length || rec.ticks > MAX_GHOST_TICKS) {
     throw new Error('Finish a full park race to share a ghost.');
   }
   const assists = +settings.line | (+settings.brake << 1) | (+settings.landing << 2);
   const header = [trail.id, run.condition, assists, run.setup ?? null, rec.ticks];
   if (trail.wild) header.push(course.difficulty ?? 'simulation');
+  if (course.revision) header.push(course.revision);
   const url = new URL(page);
   url.search = '';
   url.hash = PREFIX + btoa(JSON.stringify(header)) + '.' + packInputs(rec);
@@ -73,7 +75,9 @@ export function readChallenge(hash: string): Challenge {
   if (!Number.isSafeInteger(expectedTicks) || expectedTicks < 1 || expectedTicks > MAX_GHOST_TICKS) throw invalid;
   const trail = trailById(id);
   if (!trail?.downhill || !CONDITIONS.includes(condition) || !Number.isInteger(flags) || flags < 0 || flags > 7 || (setup !== null && !validSetup(setup))) throw invalid;
-  if (header.length !== (trail.wild ? 6 : 5) || (trail.wild && !DIFFICULTIES.includes(difficulty))) throw invalid;
+  const revision = routeRevision(id);
+  if (header.length !== (revision ? 7 : trail.wild ? 6 : 5) || header[6] !== revision ||
+      (trail.wild && !DIFFICULTIES.includes(difficulty))) throw invalid;
   const options: RideOptions = { ...DEFAULT_RIDE, condition, setup: setup ?? undefined, line: !!(flags & 1), brake: !!(flags & 2), landing: !!(flags & 4) };
   if (trail.wild) options.difficulty = difficulty;
   return { trail, options, inputs: unpackInputs(body, expectedTicks), ticks: expectedTicks };

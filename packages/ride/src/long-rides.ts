@@ -88,6 +88,35 @@ function bends(...lengths: number[]): Leg {
   };
 }
 
+function sweep(length: number, grade: number): Leg {
+  return s => {
+    const x0 = s.x + 20, x1 = x0 + length;
+    s.x = x1;
+    return t => {
+      pitch(t, x1, grade);
+      t.p.features.push({ kind: 'berm', x0, x1 });
+    };
+  };
+}
+
+// Keep the crest clear, then hold the fall line until the catch slope.
+// A broad counter-slope trades speed for height before the next feature.
+function plunge(length: number, grade: number, exit: number): Leg {
+  return s => {
+    const x0 = s.x, x1 = x0 + length - 24, bottom = x0 + length;
+    const rock = grade > .5;
+    if (rock) s.slabs.push({ x0: x0 + 10, x1 });
+    s.x = bottom + exit;
+    return t => {
+      pitch(t, x1, grade, 20);
+      t.p.features.push({ kind: 'chute', x0, x1 });
+      pitch(t, bottom, .06, 24);
+      pitch(t, bottom + exit * .48, rock ? -.13 : -.09, 22);
+      pitch(t, bottom + exit, .12, 26);
+    };
+  };
+}
+
 /** Each pump mark denotes the start of two six-metre rollers, as in Rush. */
 export function pump(...heights: number[]): Leg {
   return s => {
@@ -259,13 +288,13 @@ export const LONG_RIDES: readonly Trail[] = [
   ride({
     id: 'fern-gully', name: 'Fern Gully', grade: 'green', hue: 130,
     style: 'Flow', minutes: '2–3', width: 2.9, swing: .32,
-    about: 'Wide turns and rolling dirt. Pump the backsides and look through the trees.',
+    about: 'Coast over three wooded crests. Carry speed up the far bank and through wide sweeping turns.',
   },
-  ['drop-in', 'Morning dew', pump(.12, .14), bends(49), trees(0), pump(.13, .16), bends(44)],
-  ['flow', 'Long meadow', glide(66, .09), bends(39, 43), pump(.12, .15, .17), trees(0)],
-  ['flow', 'Birch alley', bends(48), pump(.15), trees(0, 0), bends(40), glide(48, .08)],
-  ['pump', 'Skipping stones', pump(.14, .16, .18), bends(35, 40), trees(0), pump(.17, .14)],
-  ['flow', 'The picnic bend', bends(54), glide(58, .12), pump(.15, .18), bends(39), pump(.12, .13, .15)]),
+  ['drop-in', 'Fern ridge', glide(50, .08), plunge(100, .34, 85), sweep(80, .12), trees(0)],
+  ['flow', 'Willow flats', pump(.22, .28), sweep(62, .14), glide(96, .19), sweep(75, .08)],
+  ['flow', 'Cedar hollow', glide(52, .06), plunge(130, .38, 100), trees(0), sweep(68, .1)],
+  ['pump', 'Mossy knolls', sweep(82, .16), pump(.26, .2, .3), glide(110, .18), trees(0)],
+  ['flow', 'Otter creek', plunge(105, .32, 75), sweep(90, .09), pump(.24, .18), glide(85, .14)]),
 
   ride({
     id: 'airtime', name: 'Airtime', grade: 'blue', hue: 211,
@@ -311,19 +340,19 @@ export const LONG_RIDES: readonly Trail[] = [
   ride({
     id: 'talus-falls', name: 'Talus Falls', grade: 'black', hue: 10,
     style: 'Downhill', minutes: '5–8', width: 2.5, swing: .61,
-    about: 'Brake on dirt before the slabs. Let the bike run between tight switchbacks.',
+    about: 'Six long granite faces above the ravine. Brake before the skyline disappears and climb out of each bowl.',
   },
-  ['drop-in', 'Loose change', pump(.17), trees(1), bends(36), slab(.61), bends(31, 29), wood(-1, drop(.84))],
-  ['tech', 'Broken teeth', garden(1), trees(-1, 1), bends(27), roots(1, -.8, 1.2, -.9), slab(.75), bends(33)],
+  ['drop-in', 'Loose change', pump(.17), trees(1), bends(36), plunge(105, .55, 95), bends(31, 29), wood(-1, drop(.84))],
+  ['tech', 'Broken teeth', garden(1), trees(-1, 1), bends(27), roots(1, -.8, 1.2, -.9), plunge(95, .65, 90), bends(33)],
   ['send', 'The spillway', glide(51, .19), tables(1.8, 2.2), bends(37), wood(1, drop(1.05)), camber(-.12), bends(28, 30)],
-  ['tech', 'Hairpins', trees(0, 1), slab(.68), bends(26, 28, 27, 33), roots(-1.1, .8, -.72, 1.15), trees(-1)],
-  ['flow', 'High speed ferry', pump(.16, .19), bends(42), wood(-1, bridge), glide(82, .14), tables(1.7, 2, 2.2)],
+  ['tech', 'Hairpins', trees(0, 1), plunge(115, .52, 100), sweep(44, .14), sweep(32, .08), sweep(52, .16), roots(-1.1, .8, -.72, 1.15), trees(-1)],
+  ['flow', 'High speed ferry', pump(.16, .19), bends(42), wood(-1, bridge), glide(125, .24), tables(1.7, 2, 2.2)],
   ['tech', 'The boulder field', bends(37), garden(-1), camber(.14, 32), trees(1, -1, 1), bends(27, 29)],
-  ['tech', 'Sheer face', slab(.83), bends(32), roots(.94, -1.1, .8), garden(1), slab(.64), bends(28, 32)],
+  ['tech', 'Sheer face', plunge(120, .72, 110), bends(32), roots(.94, -1.1, .8), garden(1), slab(.64), bends(28, 32)],
   ['send', 'Flight of stairs', wood(-1, drop(1.12)), bends(36), tables(2.05), pump(.19, .17), wood(1, skinny, drop(.95)), bends(34)],
-  ['flow', 'The saddle', trees(0), glide(78, .1), bends(44, 38), pump(.16, .2, .16), trees(-1, 0)],
-  ['tech', 'Chimney chute', roots(-.76, .81, -1.15, 1, -.9), slab(.79), bends(27, 27, 30), garden(-1), camber(-.13)],
-  ['send', 'The plunge', trees(1, -1), bends(32), slab(.72), wood(1, drop(1.2)), tables(1.9, 2.2), bends(39)]),
+  ['flow', 'The saddle', trees(0), glide(104, .07), bends(44, 38), pump(.16, .2, .16), trees(-1, 0)],
+  ['tech', 'Chimney chute', roots(-.76, .81, -1.15, 1, -.9), plunge(96, .64, 105), bends(27, 27, 30), garden(-1), camber(-.13)],
+  ['send', 'The plunge', trees(1, -1), bends(32), plunge(102, .6, 95), wood(1, drop(1.2)), tables(1.9, 2.2), bends(39)]),
 
   ride({
     id: 'skyline', name: 'Skyline', grade: 'double-black', hue: 280,

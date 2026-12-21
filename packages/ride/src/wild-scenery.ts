@@ -5,6 +5,7 @@ import { alpineCover, district, type District, type MountainBounds } from './lan
 import { isHairpin } from './plan.ts';
 import { cliffSide, treadAt } from './tread.ts';
 import type { Run } from './run.ts';
+import { ridingWidth } from './rush.ts';
 import { rockWidth, wildCenter, wildLift, type WildSpan } from './wild.ts';
 
 // Four sections each way cover even the clear-day fog, including the view
@@ -71,6 +72,22 @@ class Features {
     }
   }
 
+  // A whitewater ribbon down the far side of the cut, well off the tread.
+  cascade(x0: number, x1: number, d: number) {
+    const start = this.#pos.length / 3;
+    for (let x = x0; x <= x1; x++) {
+      const centre = d + .6 * Math.sin(x * .17);
+      const foam = hash01(x) > .76;
+      for (let j = -2; j <= 2; j++) {
+        const edge = Math.abs(j) === 2;
+        this.#point(this.#at(x, centre + j * .52), edge ? .08 : .32,
+          edge || foam ? 0xd4f5ef : j === 0 ? 0x408ea4 : 0x71ced4);
+      }
+      const row = this.#pos.length / 3 - 5;
+      if (row > start) this.#strip(row - 5, row, 4);
+    }
+  }
+
   // Pebbles break up the tread in relief without disguising obstacles.
   // Only the full-size boulders and roots have a rideable collision profile.
   scree(course: Course, start: number, end: number) {
@@ -97,6 +114,49 @@ class Features {
         for (let k = 0; k < 4; k++) this.#index.push(a + k, a + (k + 1) % 4, a + 4);
       }
     }
+  }
+
+  // A moss-covered cobble or a snapped, partly buried log. Keep both ends
+  // in the owning section and on the same bench as the neighbouring fir.
+  deadfall(course: Course, x: number, d: number, seed: number, end: number, reach: MountainBounds) {
+    const { plan, trail } = course;
+    const side = Math.sign(d);
+    const log = hash01(seed + .36) < .32;
+    const length = log ? 1.2 + 1.3 * hash01(seed + .41) : .5 + .6 * hash01(seed + .41);
+    const radius = log ? .14 : length * .37;
+    x += .8;
+    if (x + length >= end) return;
+    const drift = side * hash01(seed + .48) * (log ? .9 : .2);
+    for (let j = 0; j <= 4; j++) {
+      const station = x + length * j / 4;
+      const offset = Math.abs(d + drift * j / 4);
+      if (cliffSide(station, trail) === side || offset + radius + .35 > reach(station, side)) return;
+      if (offset - radius < ridingWidth(plan.turn(station), side, station, trail) + trail!.track!.shoulder + .95) return;
+    }
+    if (!log) {
+      const a = this.#pos.length / 3;
+      for (let j = 0; j < 6; j++) {
+        const angle = j * Math.PI / 3;
+        const u = .5 + .5 * Math.cos(angle);
+        this.#point(this.#at(x + length * u, d + drift * u + radius * Math.sin(angle)), -.06, 0x484d46);
+      }
+      this.#point(this.#at(x + length * .43, d + drift * .5), radius * .94, 0x87944b);
+      for (let j = 0; j < 6; j++) this.#index.push(a + j, a + (j + 1) % 6, a + 6);
+      return;
+    }
+    // Ragged end grain facing uphill; the bark follows the fall of the ground.
+    const first = this.#pos.length / 3;
+    for (let j = 0; j <= 2; j++) {
+      for (let k = 0; k <= 6; k++) {
+        const angle = k * Math.PI / 3;
+        const u = j ? j / 2 : .12 * hash01(seed + k % 6 + .66);
+        const p = this.#at(x + length * u, d + drift * u + radius * Math.cos(angle));
+        this.#point(p, radius * (.6 + Math.sin(angle)), k === 2 ? 0x687337 : 0x583925, k % 2 ? .78 : 1);
+      }
+      if (j) this.#strip(first + 7 * (j - 1), first + 7 * j, 6);
+    }
+    this.#point(this.#at(x, d), radius * .6, 0xe2ad70);
+    for (let k = 0; k < 6; k++) this.#index.push(first + k, first + k + 1, first + 21);
   }
 
   rock(o: WildSpan, natural: boolean) {
@@ -247,6 +307,7 @@ export function wildScenery(course: Course, world: THREE.Group, at: Surface, dir
   const { ground, plan, trail } = course;
   const { obstacles } = trail!.wild!;
   const track = trail!.track!;
+  const knife = trail!.id === 'knife-edge';
   const area = district(course);
   const wood = new THREE.MeshStandardMaterial({ vertexColors: true, flatShading: true, side: THREE.DoubleSide });
   const bark = new THREE.MeshStandardMaterial({ vertexColors: true, flatShading: true });
@@ -299,6 +360,12 @@ export function wildScenery(course: Course, world: THREE.Group, at: Surface, dir
     slot.floor.visible = true;
     const batch = new Features(at);
     if (reach) batch.scree(course, start, end);
+    if (trail!.id === 'talus-falls') {
+      for (const slab of track.slabs ?? []) {
+        const lo = Math.max(start, slab.x0), hi = Math.min(end, slab.x1);
+        if (lo < hi) batch.cascade(lo, hi, track.width + track.shoulder + 3.5);
+      }
+    }
     for (const turn of plan.turns) {
       if (turn.x0 < start || turn.x0 >= end || reach && !isHairpin(turn)) continue;
       batch.corner(turn.x0, Math.sign(turn.to - turn.from), track.width);
@@ -310,45 +377,72 @@ export function wildScenery(course: Course, world: THREE.Group, at: Surface, dir
       if (o.kind === 'rock' || o.kind === 'launch') batch.rock(o, !!reach);
       else batch.deck(o);
     }
-    slot.rockers = batch.rockers;
-    slot.features.geometry.dispose();
-    slot.features.geometry = batch.geometry();
-    slot.features.visible = !!slot.features.geometry.index!.count;
 
     const forest = slot.forest;
     forest.count = 0;
     // Leave clearings in the forest. Check neighbouring stations too: an
     // inside trunk beyond the shoulder can otherwise land on the next turn.
-    const keepOut = track.width + track.shoulder + (reach ? .95 : 2);
+    const clearance = track.width + track.shoulder + (reach ? .95 : 2);
     for (let i = 0; i < SECTION; i++) {
       const seed = start + i;
       const x = start + (i & ~3) + 4 * hash01(seed + 17);
-      const alpine = reach ? alpineCover(course, x) : 0;
-      if (x >= end || hash01(seed + 23) < .2 + .19 * Math.sin(x * .044) + .93 * alpine) continue;
+      if (x >= end) continue;
+      // Exposed start, dark timber, rock garden, then jumps under thinner cover.
+      const density = knife ? x < 170 ? THREE.MathUtils.smoothstep(x, 155, 170)
+        : x < 390 ? 1 - .72 * THREE.MathUtils.smoothstep(x, 380, 390)
+        : x < 740 ? .28 : x < 1020 ? .62 : 1 : 0;
+      const alpine = reach && !knife ? alpineCover(course, x) : 0;
+      const clearing = knife ? .95 - .91 * density + .08 * Math.sin(x * .13)
+        : .2 + .19 * Math.sin(x * .044) + .93 * alpine;
+      if (hash01(seed + 23) < clearing) continue;
       const side = i % 2 ? 1 : -1;
+      const turn = knife ? plan.turn(x) : 0;
+      const keepOut = knife ? ridingWidth(turn, side, x, trail) + track.shoulder + .95 : clearance;
+      // Leave the water side open; keep uphill trunks as vertical references.
+      if (trail!.id === 'talus-falls' && side > 0 && ground.onRock(x)) continue;
       const room = reach ? reach(x, side) - keepOut - .65 : 0;
       if (reach && (room < .5 || cliffSide(x, trail) === side)) continue;
-      const offset = keepOut + (reach ? room * (.045 + .9 * hash01(seed + 103) ** 2)
-        : (i & 2 ? 6 : 0) + (i & 2 ? 20 : 4) * hash01(seed + 103));
+      const spread = hash01(seed + 103);
+      const near = knife && !(i & 2);
+      const offset = keepOut + (near ? Math.min(room, 3.8) * (1 - .8 * density) * spread ** 2
+        : reach ? room * (.045 + .9 * spread ** 2) : (i & 2 ? 6 : 0) + (i & 2 ? 20 : 4) * spread);
       const d = offset * side;
-      if (plan.turn(x) * d > .8) continue;
+      if ((knife ? turn : plan.turn(x)) * d > .8) continue;
       const p = at(x, d);
       let clear = true;
       for (let j = x - offset * 2; j <= x + offset * 2; j += 2) {
         const q = plan.at(j);
-        if ((p[0] - q.x) ** 2 + (p[2] - q.z) ** 2 < keepOut ** 2) {
+        const dx = p[0] - q.x, dz = p[2] - q.z;
+        const distance2 = dx ** 2 + dz ** 2;
+        let limit = keepOut;
+        // The next station may have a wider built bank, or face the other way.
+        if (knife && distance2 < (clearance + 1.12) ** 2) {
+          const lateral = dz * Math.cos(q.h) - dx * Math.sin(q.h);
+          const edge = ridingWidth(plan.turn(j), lateral, j, trail);
+          limit = Math.max(limit, edge + track.shoulder + .95);
+        }
+        if (distance2 < limit ** 2) {
           clear = false;
           break;
         }
       }
       if (!clear) continue;
-      const size = (.71 + 1.09 * hash01(seed + 91)) * (1 - .62 * alpine);
+      const size = knife ? .64 + .53 * density + (.55 + .35 * density) * hash01(seed + 91)
+        : (.71 + 1.09 * hash01(seed + 91)) * (1 - .62 * alpine);
+      const radius = knife ? size * (.16 + .12 * hash01(seed + .79)) : .31 * size;
       part.position.set(...p);
       part.rotation.y = seed;
-      part.scale.set(.31 * size, size, .31 * size);
+      part.scale.set(radius, size, radius);
       part.updateMatrix();
       forest.setMatrixAt(forest.count++, part.matrix);
+      if (near && reach && hash01(seed + .32) < .46 * density) {
+        batch.deadfall(course, x, side * Math.max(offset, clearance + .4), seed, end, reach);
+      }
     }
+    slot.rockers = batch.rockers;
+    slot.features.geometry.dispose();
+    slot.features.geometry = batch.geometry();
+    slot.features.visible = !!slot.features.geometry.index!.count;
     forest.visible = forest.count > 0;
     forest.instanceMatrix.needsUpdate = true;
     forest.computeBoundingSphere();

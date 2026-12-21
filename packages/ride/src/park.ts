@@ -12,6 +12,7 @@ import { WEAVES, type Track } from './tread.ts';
 import { CREW } from './rivals.ts';
 import { LONG_RIDES } from './long-rides.ts';
 import { NATURAL_RIDES } from './natural-rides.ts';
+import { KNIFE_EDGE } from './knife-edge.ts';
 import type { Difficulty } from './mountain.ts';
 import { wildCourse, type Wild } from './wild.ts';
 
@@ -313,7 +314,7 @@ export const HIGH_ROAD: Trail = {
 };
 
 export const DOWNHILL: readonly Trail[] = [MEADOW_RUN, CRANK_IT_UP, B_LINE, A_LINE_RUSH, DIRT_MERCHANT, DEADFALL, GAUNTLET];
-export const RIDES: readonly Trail[] = [...LONG_RIDES, ...NATURAL_RIDES, ...DOWNHILL];
+export const RIDES: readonly Trail[] = [...LONG_RIDES, ...NATURAL_RIDES, KNIFE_EDGE, ...DOWNHILL];
 
 export const TRAILS: readonly (Trail & { real: RealTrail; grade: Exclude<TrailGrade, 'green'> })[] = [
   {

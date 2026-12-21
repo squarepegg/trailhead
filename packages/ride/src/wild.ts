@@ -259,7 +259,7 @@ export class WildRide {
     for (let j = 0; j < xs.length; j++) {
       const delta = (j - 20) * .1, station = x + delta, d = offset + yaw * delta;
       let lift = 0;
-      if (roots && Math.abs(d) <= this.#track.width) {
+      if (roots && Math.abs(d) <= (this.#track.natural?.widthAt?.(station) ?? this.#track.width)) {
         for (let i = this.#root; i < roots.length; i++) {
           const root = roots[i]!;
           if (root.x > station + 10) break;

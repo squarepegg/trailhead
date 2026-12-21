@@ -13,10 +13,18 @@ type Root = { x: number; skew: number };
 
 export interface Natural {
   terrain: 'forest' | 'ridge' | 'summit';
+  /** Surveyed half-width and optional stretch of machine-built banks. */
+  widthAt?: (x: number) => number;
+  banks?: Span;
+  ruts?: Span[];
   turns: Turn[];
   traverses: (Span & { side: 1 | -1 })[];
   gravel: Span[];
   loose: Span[];
+}
+
+export function banked(x: number, natural: Natural): boolean {
+  return !!natural.banks && x >= natural.banks.x0 && x <= natural.banks.x1;
 }
 
 /** Facing downhill, which edge falls away? The opposite edge is rock. */
@@ -116,6 +124,7 @@ export function treadAt(x: number, d: number, turn: number, trail?: Trail, event
     if (inside(x, track.slabs)) return 'slab';
     if (rootSkew(x, d, trail)) return 'roots';
     if (track.natural) {
+      if (inside(x, track.natural.ruts) && Math.abs(d - rutLine(x, trail)) < .27) return 'rut';
       if (inside(x, track.natural.gravel)) return 'marbles';
       if (inside(x, track.natural.loose)) return 'blown';
       return 'hardpack';

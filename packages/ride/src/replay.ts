@@ -8,7 +8,7 @@ import type { Activity, SessionMode } from './activity.ts';
 import { activityCourse, validateActivity } from './drop.ts';
 import { validSetup } from './bikes.ts';
 import { validRuts } from './handling.ts';
-import { CONDITIONS, DIFFICULTIES, EVENTS, SUPPORTED_PHYSICS, type Condition, type CrewEvent, type Difficulty } from './mountain.ts';
+import { CONDITIONS, DIFFICULTIES, EVENTS, routeRevision, SUPPORTED_PHYSICS, type Condition, type CrewEvent, type Difficulty } from './mountain.ts';
 import { NO_TRICKS, type TrickId } from './tricks.ts';
 import { changed, set, snapshot, type Overrides } from './tunables.ts';
 
@@ -77,6 +77,7 @@ export interface Recording {
     /** Long park rides only. Recordings made before difficulty selection use Simulation. */
     difficulty?: Difficulty;
     physics?: number;
+    revision?: number;
   };
   run: SessionMode & {
     speed?: number;
@@ -302,6 +303,8 @@ export class Recorder {
     if (run.rush) {
       head.run.condition = run.condition;
       head.course.physics = SUPPORTED_PHYSICS;
+      const revision = routeRevision(head.course.trail);
+      if (revision) head.course.revision = revision;
       if (run.activity) head.run.activity = run.activity;
       else if (run.course.trail?.wild) head.course.difficulty = run.course.trail.wild.difficulty ?? 'simulation';
       if (run.setup) head.run.setup = run.setup;
@@ -347,7 +350,7 @@ export function check(x: unknown): Recording {
   if (r.course.difficulty !== undefined && (r.run.activity || !trail?.wild || !DIFFICULTIES.includes(r.course.difficulty))) {
     throw new Error('invalid long ride difficulty');
   }
-  if ((r.run.activity || trail?.downhill) && r.course.physics !== SUPPORTED_PHYSICS) {
+  if ((r.run.activity || trail?.downhill) && (r.course.physics !== SUPPORTED_PHYSICS || r.course.revision !== routeRevision(r.course.trail))) {
     throw new Error('This recording uses incompatible downhill physics.');
   }
   if (r.run.setup !== undefined && !validSetup(r.run.setup)) throw new Error('invalid bike setup');

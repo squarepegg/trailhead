@@ -7,7 +7,7 @@ import { decode, type Recording } from './replay.ts';
 import { CREW } from './rivals.ts';
 import { setupKey, type Setup } from './bikes.ts';
 import { Run, type CrashCause } from './run.ts';
-import { raceClock, SUPPORTED_PHYSICS, type Difficulty, type Finish, type Gear, type Medal, type RideOptions, type TrailCard } from './mountain.ts';
+import { raceClock, routeRevision, SUPPORTED_PHYSICS, type Difficulty, type Finish, type Gear, type Medal, type RideOptions, type TrailCard } from './mountain.ts';
 
 // Gold requires a clean run plus a time in seconds on long descents, or a skill on short laps.
 const GOALS: Record<string, string | number> = {
@@ -20,6 +20,7 @@ const GOALS: Record<string, string | number> = {
   switchback: 240,
   ridgeline: 390,
   'the-descent': 900,
+  'knife-edge': 110,
   'meadow-run': 'Pump twice · release Space on a downslope',
   'crank-it-up-rush': 'Land 2 clean · aim both wheels down the landing',
   'b-line-rush': 'Stay planted · under 1 s sliding through the berms',
@@ -238,7 +239,8 @@ const PROFILE = 'trailhead.downhill.v1';
  * ride count toward trail mastery. Practice can chase a ghost, not earn one. */
 function category(id: string, o: RideOptions, difficulty: Difficulty | undefined): string {
   const mode = difficulty && difficulty !== 'simulation' ? `.${difficulty}` : '';
-  return `${PROFILE}.physics${SUPPORTED_PHYSICS}.${id}${mode}.${o.condition}.${+o.line}${+o.brake}${+o.landing}${o.setup ? '.' + setupKey(o.setup) : ''}`;
+  const revision = routeRevision(id);
+  return `${PROFILE}.physics${SUPPORTED_PHYSICS}.${id}${revision ? `.r${revision}` : ''}${mode}.${o.condition}.${+o.line}${+o.brake}${+o.landing}${o.setup ? '.' + setupKey(o.setup) : ''}`;
 }
 
 /** A recorded rider, never a member of the field. It shares the terrain,

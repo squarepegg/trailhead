@@ -3,7 +3,7 @@ import type { Bot } from './bots.ts';
 import type { Digest } from './digest.ts';
 import type { Feature, Knot, PathBuilder } from './ground.ts';
 import type { Trail, TrailBuilder } from './park.ts';
-import { A_LINE_SECRET, cliffSide, cutDistance, ROLLERS, rollersFor, rootSkew, rutLine, secretBlend, treadAt, type Tread } from './tread.ts';
+import { A_LINE_SECRET, banked, cliffSide, cutDistance, ROLLERS, rollersFor, rootSkew, rutLine, secretBlend, treadAt, type Tread } from './tread.ts';
 import type { Condition, CrewEvent } from './mountain.ts';
 import { CHUTE_LINE, LineRide } from './lines.ts';
 import type { Plan } from './plan.ts';
@@ -41,7 +41,12 @@ export function exposure(x: number, trail?: Trail): number {
 
 /** The outside of a turn climbs into the bank. Shared by tyre contact and terrain. */
 export function ridingWidth(turn: number, side: number, x: number, trail: Trail = A_LINE_RUSH): number {
-  if (trail.track?.natural) return trail.track.width + .22 * unit(-Math.sign(side) * turn / .08);
+  if (trail.track?.natural) {
+    const cut = trail.track.natural;
+    const width = cut.widthAt?.(x) ?? trail.track.width;
+    const outside = -Math.sign(side) * turn;
+    return width + (banked(x, cut) ? 1.12 * unit(outside / .04) : .22 * unit(outside / .08));
+  }
   let width = (trail.track?.width ?? 1.1) - 0.38 * exposure(x, trail) + 1.25 * unit(-Math.sign(side) * turn / 0.03);
   if (trail.id === A_LINE_RUSH.id && side > 0 && x > CHUTE_LINE.x0 && x < CHUTE_LINE.x1 + 13) {
     // The high bench runs off the outside wall and narrows into the first transfer.
@@ -447,7 +452,8 @@ export class Rush {
       if (natural || support) this.#rotateRear(b, c, steer, soil.hold * traction);
       const pivot = this.#brakeSlide ? -this.drift : 0;
       const help = this.trail.wild?.difficulty === 'casual' ? 1 + .18 * unit((v - 12) / 5) : 1;
-      const grip = (RUSH.grip + wall * (natural ? .65 : 5) + 3 * press) * soil.hold * traction * help * (1 - 0.46 * loose) * (1 - 0.48 * this.braking)
+      const wallGrip = natural && !banked(b.x, natural) ? .65 : 5;
+      const grip = (RUSH.grip + wall * wallGrip + 3 * press) * soil.hold * traction * help * (1 - 0.46 * loose) * (1 - 0.48 * this.braking)
         * (b.tuning.grip / 1.1) * (b.jumpTricks.fakie ? 0.72 : 1) * (1 + 0.19 * hips * this.carve);
       const frontLock = c.front && !c.brake && !(c.front === true && c.rear === true) ?
         unit(1 - Math.abs(b.spinFront) * b.tuning.wheelRadius / Math.max(1, v)) : 0;

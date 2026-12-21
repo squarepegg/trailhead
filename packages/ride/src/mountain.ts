@@ -12,6 +12,11 @@ export const SKY: Record<Condition, string> = { bluebird: 'Bluebird', golden: 'G
 export type Medal = 'bronze' | 'silver' | 'gold';
 export type Gear = 'local' | 'night' | 'pine' | 'sunset' | 'glacier';
 export { DOWNHILL_PHYSICS as SUPPORTED_PHYSICS } from '@viz/core';
+
+// Only re-cut lines invalidate their own timed runs, not the whole park.
+export function routeRevision(id?: string): number | undefined {
+  return id === 'fern-gully' || id === 'talus-falls' ? 2 : undefined;
+}
 export const DIFFICULTIES = ['casual', 'sport', 'simulation'] as const;
 export type Difficulty = typeof DIFFICULTIES[number];
 export interface RideOptions {

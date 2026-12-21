@@ -8,7 +8,7 @@ import { Digest } from './digest.ts';
 import { REVIEWED } from './gallery.ts';
 import { Keys } from './input.ts';
 import { keyPlan } from './keyplan.ts';
-import { DEFAULT_RIDE, DIFFICULTIES, SUPPORTED_PHYSICS } from './mountain.ts';
+import { DEFAULT_RIDE, DIFFICULTIES, routeRevision, SUPPORTED_PHYSICS } from './mountain.ts';
 import { buildTrail, DOWNHILL, RIDES } from './park.ts';
 import { Ghost } from './passport.ts';
 import { check, Playback, Recorder, replay } from './replay.ts';
@@ -49,19 +49,24 @@ it('races the actual finished ride from a portable link, including bike wear and
 
   // A long descent can exceed both a 16-bit hold and ten minutes of riding.
   const trail = RIDES.find(t => t.wild)!;
+  const courseInfo = { ...tape.course, trail: trail.id, revision: routeRevision(trail.id) };
   for (const ticks of [65536, 10 * 60 / STEP + 1, 15 * 60 / STEP]) {
     const inputs: typeof tape.inputs = [[1, ticks - 1], [3, 1]];
-    const long = { ...tape, course: { ...tape.course, trail: trail.id }, ticks, inputs };
+    const long = { ...tape, course: courseInfo, ticks, inputs };
     const link = new URL(challengeLink(long, options, page.href));
     expect(readChallenge(link.hash)).toMatchObject({ trail: { id: trail.id }, options: { difficulty: 'simulation' }, ticks, inputs });
   }
   for (const difficulty of DIFFICULTIES) {
-    const long = { ...tape, course: { ...tape.course, trail: trail.id, difficulty } };
+    const long = { ...tape, course: { ...courseInfo, difficulty } };
     const link = new URL(challengeLink(long, { ...options, difficulty: 'casual' }, page.href));
     expect(readChallenge(link.hash).options.difficulty).toBe(difficulty);
   }
   const header = [trail.id, 'bluebird', 0, null, 1];
   const body = btoa('\x01\x01');
+  for (const id of ['fern-gully', 'talus-falls']) {
+    const old = [id, 'bluebird', 0, null, 1, 'sport'];
+    expect(() => readChallenge(`#ghost=${SUPPORTED_PHYSICS}.${btoa(JSON.stringify(old))}.${body}`)).toThrow(/incompatible/);
+  }
   for (const version of [4, 5, 7]) {
     expect(() => readChallenge(page.hash.replace(/^#ghost=\d+/, `#ghost=${version}`))).toThrow(/physics/);
   }

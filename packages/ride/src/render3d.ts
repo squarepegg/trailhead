@@ -18,7 +18,7 @@ import { traverseScenery } from './traverse-scenery.ts';
 import { survey, type Site } from './high-country.ts';
 import { furniture } from './freestyle.ts';
 import { spectatorAreas } from './park-events.ts';
-import { cliffSide, rollersFor, rootsFor, rutLine, secretBlend, treadAt, WEAVES } from './tread.ts';
+import { banked, cliffSide, rollersFor, rootsFor, rutLine, secretBlend, treadAt, WEAVES } from './tread.ts';
 import { linesFor, onLine, transferSlot, type TrailLine } from './lines.ts';
 import { lineScenery } from './line-scenery.ts';
 import { MountainAir } from './weather.ts';
@@ -94,7 +94,8 @@ const mountainColumns = [...mountainSide.map(d => -d).reverse(), 0, ...mountainS
 // Only the widened, outside part of a bend builds a wall. d is in actual metres,
 // not the unexpanded column coordinates used to lay out terrain and ink strokes.
 function bankRise(x: number, turn: number, d: number, trail: Course['trail']): number {
-  if (turn * d >= 0 || trail?.track?.natural) return 0;
+  const natural = trail?.track?.natural;
+  if (turn * d >= 0 || (natural && !banked(x, natural))) return 0;
   const width = ridingWidth(turn, d, x, trail);
   return (width - ridingWidth(0, d, x, trail)) * 1.4 * Math.min(1, Math.abs(d) / width) ** 2;
 }
@@ -897,7 +898,7 @@ class Cockpit {
     }
   }
 
-  update(cam: THREE.PerspectiveCamera, v: View, rush: Rush, pitch: number): void {
+  update(cam: THREE.PerspectiveCamera, v: View, rush: Rush, pitch: number, headLead?: number): void {
     const b = v.run.bike;
     const { carve, drift, compression, bank, weight, handling } = rush;
     this.#kit.mud.value = handling.mud;
@@ -925,11 +926,15 @@ class Cockpit {
     const depth = 0.58 - 0.04 * weight + 0.12 * b.ext - 0.05 * handling.bodyY + 0.12 * hold.superman;
     const nod = 0.062 * Math.sin(b.angle - pitch) + 0.025 * buzz + 0.04 * compression - 0.02 * handling.front + 0.1 * handling.airPitch;
     const height = depth * Math.tan(cam.fov * Math.PI / 360);
+    // Looking right leaves the stem left of centre. Keep both grips in
+    // frame at full lock, and let the fork come up as the rider loads it.
+    const lag = clamp(headLead ?? 0, -.36, .36);
+    const lift = headLead === undefined ? 0 : .032 * stroke * compression;
     // Looking back over the shoulder in fakie shifts the stem to the edge
     // of the lens without rotating the horizon away from the landing.
-    this.#fork.position.set(0.053 * carve - 0.087 * whip - 0.32 * width * glance - 0.13 * handling.bodyX + 0.3 * width * rock,
-      -0.59 * height + clamp(nod, -0.065, 0.085) + 0.12 * Math.abs(roll) - 0.1 * glance, -depth);
-    this.#fork.rotation.set(0, clamp(0.7 * steer + 0.32 * whip, -0.32, 0.32) + 0.46 * glance, clamp(roll, -0.24, 0.24), 'ZYX');
+    this.#fork.position.set(0.053 * carve - 0.087 * whip - 0.32 * width * glance - 0.13 * handling.bodyX + 0.3 * width * rock - .17 * width * lag,
+      -0.59 * height + clamp(nod + lift, -0.065, 0.085) + 0.12 * Math.abs(roll) - 0.1 * glance, -depth);
+    this.#fork.rotation.set(0, clamp(0.7 * steer + 0.32 * whip + .36 * lag, -0.32, 0.32) + 0.46 * glance, clamp(roll, -0.24, 0.24), 'ZYX');
     this.#bars.rotation.y = barspin;
     this.#wheel.position.set(0, -0.425 + travel, -0.55 + 0.77 * travel);
     this.#wheel.rotation.set(0, Math.PI / 2 + barspin, b.jumpTricks.fakie ? b.spinFront : -b.spinFront, 'YXZ');
@@ -1583,7 +1588,11 @@ export class Scene3D {
       const focus = rider.y + (fallen ? -0.15 : 0.55 - impact);
       const dx = rider.x - cam.position.x, dz = rider.z - cam.position.z;
       const riderPitch = Math.atan2(focus - cam.position.y, Math.hypot(dx, dz));
-      const framed = clamp(pitch, riderPitch - 0.25, riderPitch + 0.22) - 0.092 * braking;
+      // Keep a little horizon over a rollover. Aiming down the sightline
+      // alone levels the face before the front wheel even reaches the edge.
+      const revealFace = !reducedMotion() && (course.trail?.id === 'fern-gully' || course.trail?.id === 'talus-falls' || course.trail?.id === 'knife-edge')
+        ? smoothstep((g.line(b.x) - g.line(b.x + 18)) / 18, .18, .5) : 0;
+      const framed = clamp(pitch + .13 * revealFace, riderPitch - 0.25, riderPitch + 0.22) - 0.092 * braking;
       // On a narrow screen or a sharp switchback, don't pan past the rider.
       const ax = aimX - cam.position.x, az = aimZ - cam.position.z;
       const pan = Math.atan2(dx * az - dz * ax, dx * ax + dz * az);
@@ -1638,9 +1647,27 @@ export class Scene3D {
     const near = Math.atan2(nearY + 0.28 - y, reachY);
     const far = Math.atan2(ahead.y - y, distance);
     const pitch = lerp(far, near, (near > far ? 0.57 : 0.36) * (1 - this.#send)) - 0.096 * braking;
-    this.#ly = lerp(this.#ly, pitch, ease);
+    const independent = v.run.course.trail?.id === 'knife-edge' && !reducedMotion();
+    // Filter tyre-scale chatter, but catch up quickly over a rollover.
+    const pitchEase = independent && !this.#snapRoll
+      ? 1 - Math.exp(-lerp(7, 18, THREE.MathUtils.smoothstep(Math.abs(pitch - this.#ly), .035, .19)) * dt)
+      : ease;
+    this.#ly = lerp(this.#ly, pitch, pitchEase);
+    let bearing: number;
+    if (natural) {
+      let local = Math.atan2(c * dz - s * dx, c * dx + s * dz);
+      if (independent) {
+        // Blend toward the tangent beyond the chord, not across the
+        // inside of a switchback. turn() integrates unwrapped headings.
+        const span = 3.5 + this.#pace;
+        const future = plan.turn(b.x + span, span) * 2 * span;
+        local += clamp(.24 * (future - local), -.14, .14);
+      }
+      bearing = here.h + clamp(local, -.62, .62);
+    } else {
+      bearing = Math.atan2(dz, dx);
+    }
     // Don't spin the long way round when a bearing passes the atan2 seam.
-    const bearing = natural ? here.h + clamp(Math.atan2(c * dz - s * dx, c * dx + s * dz), -.62, .62) : Math.atan2(dz, dx);
     const change = bearing - this.#ch;
     this.#ch += ease * Math.atan2(Math.sin(change), Math.cos(change));
     cam.lookAt(cam.position.x + Math.cos(this.#ch), y + Math.tan(this.#ly), cam.position.z + Math.sin(this.#ch));
@@ -1653,7 +1680,8 @@ export class Scene3D {
       this.#scene.add(this.#cockpit.root);
       this.#dressInk();
     }
-    this.#cockpit.update(cam, v, rush, this.#ly);
+    const lead = this.#ch - here.h - rush.heading;
+    this.#cockpit.update(cam, v, rush, this.#ly, independent ? Math.atan2(Math.sin(lead), Math.cos(lead)) : undefined);
   }
 
   #sideCamera(v: View, course: Course, here: Pose, dt: number): void {
@@ -2009,7 +2037,10 @@ class Group3D {
           Math.min(off, 6) * (.48 * slope + .12 * fracture) + Math.min(1, off) * .34 * fracture - .37 * Math.max(0, off - 6);
         return yb + wall + rise;
       }
-      const open = exposure(x, trail);
+      // Cut the ravine outside the physical shoulder, never into the rideable line.
+      const open = trail.id === 'talus-falls'
+        ? THREE.MathUtils.smoothstep((this.#course.ground.line(x - 16) - this.#course.ground.line(x + 16)) / 32, .2, .48)
+        : exposure(x, trail);
       let hillside = yb + wall * Math.max(0, 1 - off / 5) - Math.sign(d) * off * R3.fall
         + Math.min(1, off / 4) * Math.sin(x * 0.26 + d);
       if (d < 0) {
@@ -2023,7 +2054,9 @@ class Group3D {
         const depth = THREE.MathUtils.lerp(open, bowl, THREE.MathUtils.smoothstep(off, 0, 11));
         const cliff = Math.min(1, off / 1.25) * (14.5 + 1.55 * fracture);
         const apron = Math.min(17, off) * 1.45 + Math.min(1, off / 12) * Math.sin(x * 0.64 + d) * 3;
-        hillside -= depth * (cliff + apron);
+        // Leave a shelf beside the shoulder for the cascade.
+        const shelf = trail.id === 'talus-falls' ? THREE.MathUtils.smoothstep(off, 5.5, 9) : 1;
+        hillside -= depth * shelf * (cliff + apron);
       }
       return road && ad < 24 ? THREE.MathUtils.lerp(y0, hillside, (ad - 12) / 12) : hillside;
     }
@@ -2882,8 +2915,9 @@ class Group3D {
       // root when the side of the bench fans out.
       const s = trail?.secret;
       const split = s && x >= s.x0 && x <= s.x1;
-      const left = trail?.wild ? -trail.track!.width : split && s.side < 0 ? -s.offset + .1 : -ridingWidth(k, -1, x, trail) - .24;
-      const right = trail?.wild ? trail.track!.width : split && s.side > 0 ? s.offset - .1 : ridingWidth(k, 1, x, trail) + .24;
+      const rootWidth = trail?.track?.natural?.widthAt?.(x) ?? trail?.track?.width;
+      const left = trail?.wild ? -rootWidth! : split && s.side < 0 ? -s.offset + .1 : -ridingWidth(k, -1, x, trail) - .24;
+      const right = trail?.wild ? rootWidth! : split && s.side > 0 ? s.offset - .1 : ridingWidth(k, 1, x, trail) + .24;
       point(a, left);
       for (let j = 1; j <= 14; j++) {
         const u = j / 14;

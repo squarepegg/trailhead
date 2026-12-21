@@ -39,7 +39,7 @@ pnpm --filter @viz/ride dev        # http://localhost:5200
   pedalling hard. Ease off to recover, or hold Space to tuck and cut drag on descents. Linking Flow also restores energy.
   Times, ghosts and recordings from before sprint are separate; medals, kit and frozen surveys carry over.
 - Direct links use `?trail=<id>`. Long rides: `fern-gully`, `airtime`, `split-cedar`, `high-wire`, `talus-falls`, `skyline`.
-  Singletrack: `switchback`, `ridgeline`, `the-descent`. Short laps: `meadow-run`, `crank-it-up-rush`, `b-line-rush`, `a-line-rush`,
+  Singletrack: `switchback`, `ridgeline`, `the-descent`, `knife-edge` (experimental mixed descent; F for helmet view). Short laps: `meadow-run`, `crank-it-up-rush`, `b-line-rush`, `a-line-rush`,
   `dirt-merchant-rush`, `deadfall`, `the-gauntlet`. `&at=<metres>` or `&tune` skips the board.
 - **Classic park** (button on the board) has the nine earlier trails modelled on Whistler lines: `crank-it-up`, `b-line` (blues),
   `a-line`, `freight-train`, `duffman` (blacks), `dirt-merchant`, `joyride`, `schleyer` (double blacks), `crabapple` (pro line). These
