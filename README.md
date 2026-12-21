@@ -56,6 +56,10 @@ Number keys pick a trail in the group shown. Enter takes the lift, Space drops s
 
 On high-resolution displays, rides limit the moving 3D view to 2.56 megapixels. The HUD and photo mode stay sharp. For lighter graphics use `/ride/?trail=a-line&q=low` (smaller shadows and up to 1.1 megapixels); `q=high` restores full resolution up to 2× pixel density.
 
+On downhill runs, amber stakes close up ahead of hazards. Turquoise chevrons point out optional lines. Listen for a closing bike, the hush off a jump, and the music thinning as grip goes. Add `&feel=classic` to a ride URL for the previous presentation. The extra camera movement respects reduced motion.
+
+Ghost splits compare the first time each rider reached the same point. A named sector compares just that stretch, even if you took different lines. Ride both routes without crashing on the same course and setup, and the next approach shows your best optional-line time **vs main** for that session. Negative means faster.
+
 **Mountain village** (button on the board) holds the rest: ride from the summit or explore the base area, marked routes, signature trails, riding school, race series, freestyle, race office and clubhouse, GitHub mountain, bike shop and repair stand, trick book, trail builder and community trails, line analysis, photo and film, and the newsstand.
 
 ### Multiplayer rooms

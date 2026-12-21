@@ -2,6 +2,7 @@ import { crossing, playAmbience, playBeat, playCrossing, scoreFor, type Cue, typ
 import { FEEL, type Feel } from './feel.ts';
 import { openSky } from './fx.ts';
 import { Audience, pressSide } from './park-events.ts';
+import { enhanced } from './pressure.ts';
 import type { Run } from './run.ts';
 import { ridingWidth, RUSH, type Rush } from './rush.ts';
 
@@ -39,11 +40,13 @@ export interface SoundState {
   sky?: number;
   x?: number;
   trees?: CloseTrees;
+  previousX?: number;
 }
 
 export interface Mix {
   wind: { gain: number; freq: number };
   music: number;
+  snap?: number;
   left: { gain: number; freq: number };
   right: { gain: number; freq: number };
   tyre: { gain: number; freq: number; q: number };
@@ -61,6 +64,33 @@ export interface Mix {
 }
 
 const clamp01 = (v: number): number => Math.min(1, Math.max(0, v));
+
+export class FlightSounds {
+  #aloft = false;
+  breath = false;
+  landed = false;
+
+  update(seconds: number): void {
+    this.breath = !this.#aloft && seconds >= 0.24;
+    this.landed = this.#aloft && !seconds;
+    this.#aloft = seconds >= 0.24;
+  }
+}
+
+export class RaceSounds {
+  #trailing = false;
+
+  /** Positive gap means ahead of the entire field. Ignore the gate scramble. */
+  regain(time: number, gap: number): boolean {
+    if (time < 3 || !Number.isFinite(gap)) this.#trailing = false;
+    else if (gap < -1) this.#trailing = true;
+    else if (gap > 1 && this.#trailing) {
+      this.#trailing = false;
+      return true;
+    }
+    return false;
+  }
+}
 
 /** One clunk per deep stroke, one bite per slide. Leaving the ground disarms
  * both: a wheel spinning back up in mid-air isn't a catch. */
@@ -196,11 +226,12 @@ export function mix(s: SoundState, feel: Feel = FEEL, out: Mix = {
   const sky = r ? s.sky ?? 0 : 0;
   // First the sudden hush off the lip, then a thinner, higher wind on a long send.
   // Use flight time, not a scheduled ramp that could outlive a short hop.
-  out.ambience = air ? 0.1 + 0.66 * clamp01(((s.airTime ?? 0) - 0.14) / 0.36) : 1;
+  const hang = air ? clamp01(((s.airTime ?? 0) - 0.14) / 0.36) : 0;
+  out.ambience = air ? 0.1 + (enhanced ? 0.44 : 0.66) * hang : 1;
   // Pawls follow the wheel, not the chassis. They keep ticking in flight,
   // but can't overrun the cassette while driving, locked or rolling backwards.
   out.hub = r?.coasting && !r.wipeout && wheel > 0
-    ? feel.tyreGain * 1.75 * Math.sqrt(clamp01(wheel / 24)) * out.ambience : 0;
+    ? feel.tyreGain * 1.75 * Math.sqrt(clamp01(wheel / 24)) * (enhanced && air ? 0.4 + 0.55 * hang : out.ambience) : 0;
   const flow = r && speed > 0 ? s.flow ?? 0 : 0;
   wind.gain = feel.windGain * v * v * out.ambience * (r ? 0.85 + 0.85 * sky : 1) * (1 + flow * 0.32);
   wind.freq = 300 + ((air ? 3200 : 2200) + 900 * sky + flow * 850) * v;
@@ -208,7 +239,7 @@ export function mix(s: SoundState, feel: Feel = FEEL, out: Mix = {
 
   // Sweep past the actual trunks, not a timer. Only the closest few can
   // contribute; a stand on one side must not mask a close pass on the other.
-  left.gain = right.gain = 0;
+  out.snap = left.gain = right.gain = 0;
   left.freq = right.freq = 600;
   const trees = s.trees;
   if (r && trees && s.x !== undefined && speed > 7) {
@@ -224,8 +255,12 @@ export function mix(s: SoundState, feel: Feel = FEEL, out: Mix = {
       const tree = trees[i]!;
       const dx = tree.x - x;
       if (dx > 3) break;
-      const side = tree.d < 0 ? left : right;
-      const near = clamp01((5 - Math.abs(tree.d - r.offset)) / 3);
+      const lateral = tree.d - r.offset;
+      const side = (enhanced ? lateral : tree.d) < 0 ? left : right;
+      if (enhanced && !air && Math.abs(lateral) < 1.8 && dx <= 0 && tree.x > (s.previousX ?? x)) {
+        out.snap = side === left ? -0.9 : 0.9;
+      }
+      const near = clamp01((5 - Math.abs(lateral)) / 3);
       const gain = rush * near * near / (1 + 2.8 * dx * dx);
       if (gain > side.gain) {
         side.gain = gain;
@@ -278,6 +313,12 @@ export class Sound {
   #disc!: { gain: AudioParam; frequency: AudioParam };
   #hydraulic!: GainNode;
   #nextChain = 0;
+  #nextSnap = 0;
+  #flight = new FlightSounds();
+  #race = new RaceSounds();
+  #hubClip?: AudioBuffer;
+  #pursuit?: Loop & { pan: AudioParam };
+  #duckUntil = 0;
   #strike = 0;
   #rider = new RiderSounds();
   #audience?: Audience;
@@ -315,6 +356,7 @@ export class Sound {
     this.muted = m;
     if (this.#ctx) this.#master.gain.setTargetAtTime(m ? 0 : FEEL.volume, this.#ctx.currentTime, 0.02);
     if (m) {
+      this.#quietPursuit();
       this.#quietPeople();
       this.#quietMusic();
     }
@@ -361,6 +403,10 @@ export class Sound {
   watch(run: Run): void {
     this.#quietMusic();
     this.#links = run.flow.links;
+    this.#quietPursuit();
+    this.#nextSnap = this.#duckUntil = 0;
+    this.#flight = new FlightSounds();
+    this.#race = new RaceSounds();
     this.#track = scoreFor(run.activity?.kind === 'signature' ? run.activity.trail : run.course.trail?.id);
     this.#state.x = run.bike.x;
     this.#state.surface = run.bike.surface;
@@ -437,6 +483,7 @@ export class Sound {
       src.connect(gain).connect(name === 'gravel' ? this.#contact : this.#master);
       void load(name, buffer => {
         if (name === 'gravel') this.#clips.gravel = buffer;
+        if (enhanced && name === 'hub') this.#hubClip = buffer;
         src.buffer = buffer;
         src.start();
       });
@@ -512,6 +559,53 @@ export class Sound {
     }
   }
 
+  #quietPursuit(): void {
+    if (this.#pursuit) this.#pursuit.gain.setTargetAtTime(0, this.#ctx!.currentTime, 0.01);
+    this.#race.regain(0, Infinity);
+  }
+
+  #chase(ctx: AudioContext, run: Run, ghost?: Run | null): void {
+    const b = run.bike;
+    let lead = Infinity, level = 0, pan = 0, rate = 1;
+    // Match the HUD's opponent, but render just the loudest closing wheel.
+    for (let i = -1; i < run.rivals.length; i++) {
+      const other = i < 0 ? ghost : run.rivals[i]!.run;
+      if (!other || other.dead) continue;
+      const gap = b.x - other.bike.x;
+      if (!ghost || other === ghost) lead = Math.min(lead, gap);
+      if (gap <= 0 || gap >= 12 || other.over || other.rush?.wipeout || b.time < 3) continue;
+      const closing = other.bike.vx - b.vx;
+      const strength = (1 - gap / 12) * clamp01(closing / 2);
+      if (strength <= level) continue;
+      level = strength;
+      rate = 0.7 + clamp01(other.bike.speed / 24);
+      const side = (other.rush?.offset ?? 0) - run.rush!.offset;
+      pan = (side < 0 ? -1 : 1) * (0.32 + 0.5 * clamp01(Math.abs(side) / 2));
+    }
+    const t = ctx.currentTime;
+    if (this.#race.regain(b.time, lead)) {
+      this.#pluck(ctx, t, 660, 0.24, FEEL.chimeGain * 0.34, 495, this.#people!);
+    }
+    if (!this.#pursuit && level && this.#hubClip) {
+      const source = ctx.createBufferSource();
+      source.buffer = this.#hubClip;
+      source.loop = true;
+      const gain = ctx.createGain();
+      gain.gain.value = 0;
+      const stereo = ctx.createStereoPanner();
+      source.connect(gain).connect(stereo).connect(this.#master);
+      source.start();
+      this.#pursuit = { gain: gain.gain, rate: source.playbackRate, pan: stereo.pan };
+    }
+    const wheel = this.#pursuit;
+    if (!wheel) return;
+    wheel.gain.setTargetAtTime(level * FEEL.tyreGain * 1.35, t, 0.05);
+    if (level) {
+      wheel.rate.setTargetAtTime(rate, t, 0.05);
+      wheel.pan.setTargetAtTime(pan, t, 0.07);
+    }
+  }
+
   #quietPeople(): void {
     this.#people?.disconnect();
     this.#people = undefined;
@@ -556,6 +650,16 @@ export class Sound {
       this.#people.connect(this.#events);
     }
     const t = ctx.currentTime;
+    if (enhanced) {
+      if (this.#flight.breath) this.#breath(ctx, t, 0.42, 0.32, 1620);
+      if (this.#mix.snap && t >= this.#nextSnap) {
+        this.#nextSnap = t + 0.65;
+        const pan = ctx.createStereoPanner();
+        pan.pan.value = this.#mix.snap;
+        pan.connect(this.#people);
+        this.#hit(FEEL.tyreGain * 1.2, 0.065, 'highpass', 2300, { from: 720, to: 240 }, 0, pan);
+      }
+    }
     if (rider.brush) {
       this.#play('brush', 0.6 * (1 - this.#state.sky!), 0.8 + speed / 40, 0, Math.sign(rush.offset) * 0.8);
       this.#play('breath', 0.24, 0.96 + Math.random() * 0.14, 0.04);
@@ -608,7 +712,7 @@ export class Sound {
     this.#music = undefined;
   }
 
-  #pluck(ctx: AudioContext, at: number, hz: number, duration: number, gain: number, from = hz): void {
+  #pluck(ctx: AudioContext, at: number, hz: number, duration: number, gain: number, from = hz, out = this.#music!): void {
     const o = ctx.createOscillator();
     const g = ctx.createGain();
     o.type = 'triangle';
@@ -617,19 +721,24 @@ export class Sound {
     g.gain.setValueAtTime(0, at);
     g.gain.linearRampToValueAtTime(gain, at + 0.012);
     g.gain.exponentialRampToValueAtTime(0.001, at + duration);
-    o.connect(g).connect(this.#music!);
+    o.connect(g).connect(out);
     o.start(at);
     o.stop(at + duration);
   }
 
-  #score(ctx: AudioContext, run: Run | null, cue: Cue | undefined): void {
-    const links = run?.flow.links ?? 0;
+  #score(ctx: AudioContext, run: Run | null, cue: Cue | undefined, pressure: number): void {
+    let links = run?.flow.links ?? 0;
     const accent = links > this.#links;
-    if (run) this.#links = links;
+    if (run) {
+      if (enhanced && links < this.#links) this.#duckUntil = run.bike.time + 0.65;
+      this.#links = links;
+    }
     const track = this.#track;
     if (!run || this.muted || run.rush?.wipeout || (!track && !this.#mix.music)) return this.#quietMusic();
     // Signature themes start at the gate, with headroom for the flow accents.
-    const level = track ? FEEL.chimeGain * 0.54 + this.#mix.music * 0.38 : this.#mix.music;
+    const danger = enhanced ? Math.max(pressure, run.rush?.slip ?? 0, run.bike.time < this.#duckUntil ? 1 : 0) : 0;
+    const level = (track ? FEEL.chimeGain * 0.54 + this.#mix.music * 0.38 : this.#mix.music) * (1 - 0.78 * danger);
+    if (danger > 0.5) links = Math.min(links, 1);
 
     const t = ctx.currentTime;
     if (!this.#music) {
@@ -638,7 +747,7 @@ export class Sound {
       this.#music.connect(this.#master);
       this.#nextBeat = this.#nextScene = t;
       this.#beat = 0;
-    } else this.#music.gain.setTargetAtTime(level, t, 0.045);
+    } else this.#music.gain.setTargetAtTime(level, t, enhanced && level > this.#music.gain.value ? 0.16 : 0.045);
     if (track) {
       if (cue) playCrossing(cue, this.#music, this.#noise);
       if (t >= this.#nextScene) {
@@ -646,7 +755,7 @@ export class Sound {
         this.#nextScene = t + 1.2 + 0.23 * Math.random();
       }
     }
-    if (accent) {
+    if (accent && danger <= 0.5) {
       // The bank sweeps up, the scrub ducks under the note, clean landings ring.
       const last = run.flow.last;
       const hz = (track ? track.accent : chimeFreq(links + 1)) * (last === 'BERM' ? 0.5 : 1);
@@ -673,7 +782,8 @@ export class Sound {
     if (links >= 5 && beat % 4 === 2) this.#pluck(ctx, at, note, span * 3, 0.17);
   }
 
-  update(run: Run | null, speed: number, brake: boolean, trees?: CloseTrees, fx?: { heartbeat: boolean }): void {
+  update(run: Run | null, speed: number, brake: boolean, trees?: CloseTrees,
+    fx?: { heartbeat: boolean; pressure?: number }, ghost?: Run | null): void {
     const ctx = this.#ctx;
     if (!ctx || (!run && this.#idle)) return;
     this.#idle = !run;
@@ -725,14 +835,22 @@ export class Sound {
     state.rebound = hits.rebound;
     state.airTime = b?.airTime;
     state.sky = rush && b ? openSky(b.ground, b.x, run?.course.trail) : 0;
+    state.previousX = state.x;
     state.x = b?.x;
     state.trees = trees;
     const m = mix(state, FEEL, this.#mix);
-    this.#score(ctx, run, cue);
+    this.#score(ctx, run, cue, fx?.pressure ?? 0);
     const t = ctx.currentTime;
+    if (enhanced) {
+      this.#flight.update(rush && !rush.wipeout && surface === 'air' ? b!.airTime : 0);
+      if (this.#flight.landed && rush && rolling && !this.muted) {
+        this.#hit(FEEL.tyreGain * 1.25, 0.12, 'lowpass', 410, { from: 94, to: 46 }, 0, this.#mechanicalHits);
+      }
+      if (!rush || rush.wipeout || this.muted) this.#quietPursuit();
+    }
     // Fast common gate cuts even the tail of a derailleur hit on takeoff.
     this.#contact.gain.setTargetAtTime(run && (!rush || rolling) ? 1 : 0, t, 0.005);
-    const breeze = m.ambience < 1 ? 0.018 : 0.08;
+    const breeze = m.ambience < 1 || this.#flight.landed ? 0.018 : 0.08;
     this.#wind.gain.gain.setTargetAtTime(m.wind.gain, t, breeze);
     this.#wind.filter.frequency.setTargetAtTime(m.wind.freq, t, breeze);
     const attack = hits.stroke > 0 ? 0.008 : 0.04;
@@ -767,6 +885,7 @@ export class Sound {
         this.#forest.gain.setTargetAtTime((1 - state.sky) * 0.28, t, 0.08);
         this.#cliff.gain.setTargetAtTime(state.sky * 0.4, t, 0.08);
         cheer = this.#park(ctx, run, speed, rolling);
+        if (enhanced && !this.muted && !rush.wipeout) this.#chase(ctx, run, ghost);
         if (rolling && !this.muted) {
           if (hits.bottom) {
             const g = FEEL.thudGain * (0.36 + 0.3 * hits.stroke);

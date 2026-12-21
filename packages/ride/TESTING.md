@@ -176,7 +176,14 @@ The sweep does not ride the trail board's trails or the GitHub mountain survey.
 ```sh
 pnpm --filter @viz/ride perf                     # builds, then rides every trail 30 s each (about 6 minutes)
 SOAK_SECONDS=60 SOAK_TRAIL=crabapple pnpm --filter @viz/ride perf     # one trail ('demo' is the repo course), longer
+SOAK_SECONDS=10 SOAK_TRAIL=meadow-run pnpm --filter @viz/ride perf   # downhill with steering; repeat with SOAK_FEEL=classic for comparison
 ```
+
+Select a short downhill trail by ID for a real-time steering run. For an exact input comparison run
+`pnpm --filter @viz/ride playtest pressure.pw.ts`. For a blind feel check, alternate `/ride/?trail=meadow-run&at=2`
+and the same URL with `&feel=classic`, in either order. Ask riders whether they could see the catch, when they felt
+close to losing control, whether they chose the Timber drop, and whether they wanted to retry. Compare headphones
+and muted play separately. A passing timing check cannot establish any of those answers.
 
 `perf/soak.pw.ts` serves a production build (`vite preview`) and rides each classic park trail and the repo course in Chromium with
 the expert's key plan, pressed by synthetic key events inside the page (`perf/hook.ts`). Unlike `playtest`, the clock is the real

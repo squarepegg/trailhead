@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import type { Gear } from './mountain.ts';
 import { cuts, forms } from './rider-shapes.ts';
+import { enhanced } from './pressure.ts';
 
 type Palette = { name: string; jersey: string; pants: string; helmet: string; stripe: string; lens: string; frame: string };
 export const KITS: Record<Gear, Palette> = {
@@ -235,6 +236,8 @@ export class RiderKit {
   readonly #tail = new THREE.Group();
   readonly #strap = new THREE.Group();
   readonly #hem = new THREE.Group();
+  readonly #spokes: THREE.Mesh<THREE.BufferGeometry, THREE.MeshBasicMaterial>[] = [];
+  #surge = 0;
   readonly #hood: THREE.Mesh;
   readonly #trim: { id: RiderId; mesh: THREE.Mesh }[] = [];
   #wearing?: RiderId;
@@ -335,7 +338,15 @@ export class RiderKit {
     fork.material = this.#print;
     const wheelPaint = new THREE.MeshBasicMaterial({ vertexColors: true });
     for (const wheel of wheels) {
-      const gear = new THREE.Mesh(forms.wheel, wheelPaint);
+      if (enhanced && !this.race) {
+        const spokes = new THREE.Mesh(forms.spokes, new THREE.MeshBasicMaterial({
+          vertexColors: true, transparent: true, depthWrite: false,
+        }));
+        spokes.userData.inkNoHull = true;
+        this.#spokes.push(spokes);
+        wheel.add(spokes);
+      }
+      const gear = new THREE.Mesh(this.#spokes.length ? forms.hardware : forms.wheel, wheelPaint);
       gear.userData.inkNoHull = true;
       wheel.add(gear);
       this.#detail('pine', wheel, hub, this.#lens);
@@ -367,6 +378,16 @@ export class RiderKit {
     printKit(this.#sheet, id, kit, this.race);
   }
 
+  rolling(rear: number, front: number, surge: number): void {
+    this.#surge = surge;
+    for (let i = 0; i < this.#spokes.length; i++) {
+      const spokes = this.#spokes[i]!;
+      const sweep = THREE.MathUtils.smoothstep(Math.abs(i ? front : rear), 6, 52);
+      spokes.morphTargetInfluences![0] = sweep;
+      spokes.material.opacity = 1 / (1 + 7 * sweep);
+    }
+  }
+
   flutter(time: number, speed: number, rush: boolean): void {
     const wind = Math.min(1, speed / 12);
     if (this.#tail.visible) {
@@ -380,5 +401,10 @@ export class RiderKit {
     const ripple = gust * (0.22 * Math.sin(time * 28) + 0.12 * Math.sin(time * 41));
     this.#strap.rotation.set(0, -0.35 - 0.15 * gust * Math.sin(time * 17), 1.18 - wind + ripple);
     this.#hem.rotation.set(0.12 * gust * Math.sin(time * 19), 0, -0.22 - 0.72 * gust + ripple);
+    if (this.#surge) {
+      this.#strap.rotation.z -= 0.42 * this.#surge;
+      this.#hem.rotation.z -= 0.32 * this.#surge;
+      this.#hem.rotation.y = 0.19 * this.#surge * Math.sin(time * 23);
+    }
   }
 }

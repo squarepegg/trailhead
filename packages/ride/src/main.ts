@@ -12,6 +12,7 @@ import { runIn, ticket, type Ticket } from './agenda.ts';
 import { GATE_COUNT } from './lines.ts';
 import { DEFAULT_RIDE, raceClock, type Finish, type LodgeState, type RideOptions } from './mountain.ts';
 import { Lap, Passport, Ghost } from './passport.ts';
+import { RacePressure } from './race-pressure.ts';
 import { Village } from './village.ts';
 import { rideInput, vibrateRide } from './gamepad.ts';
 import { rememberRace } from './analysis.ts';
@@ -82,6 +83,7 @@ let boardTrail = RIDES[0]!;
 let activityResult = '';
 let lap: Lap | undefined;
 let ghost: Ghost | undefined;
+const racePressure = new RacePressure();
 let result: Finish | undefined;
 let tape: Recording | undefined;
 let highlight: Recording | undefined;
@@ -520,6 +522,7 @@ function village(): void {
 }
 
 function resetGhost(r: Run, at: number): void {
+  racePressure.reset();
   ghost = !r.activity && r.rush && !r.party && !r.event && r.section === undefined && at === 2 && !params.has('tune')
     ? friend ? new Ghost(r.course, { inputs: friend.inputs, setup: friend.options.setup }, friend.options) : passport.ghost(r.course, options)
     : undefined;
@@ -763,6 +766,7 @@ function play(json: unknown, name: string, returnTo?: string): void {
   lodge.hide();
   view.ghost = undefined;
   ghost = undefined;
+  racePressure.reset();
   run = p.run;
   watch(run);
   clock.reset();
@@ -1092,6 +1096,7 @@ function frame(now: number): void {
           recording!.recorder.step(run, assist(run, rush ? rideInput(input) : input, options));
           lap?.tick(run);
           ghost?.step();
+          if (rush) racePressure.tick(run, ghost?.run);
           if (rush?.completedLine && line !== rush.completedLine) toasts.push({ text: rush.completedLine.toUpperCase(), age: 0, color: '#2a7a3b' });
           if (rush?.failedLine && miss !== rush.failedLine) toasts.push({ text: `${rush.failedLine.toUpperCase()} · MISSED`, age: 0, color: '#b36b00' });
           if (rush && gates !== rush.gates) toasts.push({ text: `GATE ${rush.gates} / ${GATE_COUNT}`, age: 0, color: '#2a7a3b' });
@@ -1185,7 +1190,8 @@ function frame(now: number): void {
       }
     }
     const speed = b.speed;
-    if (phase === 'run' && !stopped && !spectator) sound.update(run, speed, brake, rush && scene3d.course === run.course ? scene3d.rushTrees : undefined, view.film ? undefined : view.fx);
+    if (phase === 'run' && !stopped && !spectator) sound.update(run, speed, brake,
+      rush && scene3d.course === run.course ? scene3d.rushTrees : undefined, view.film ? undefined : view.fx, view.ghost);
     else sound.update(null, 0, false);
     camera.follow(dt);
     // Keep landing trauma, but lose the ground buzz as soon as the tyres lift.
@@ -1214,6 +1220,7 @@ function frame(now: number): void {
       if (cue) view.objective = cue;
     }
     view.replay = !!playback;
+    view.racePressure = racePressure;
     view.assisted = !playback && (options.line || options.brake || options.landing);
     if (scene3d.course !== run.course) scene3d.load(run.course);
     scene3d.render(view);

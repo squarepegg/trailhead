@@ -71,7 +71,7 @@ const head = mergeGeometries([
 ]);
 
 /** Small parts baked into one draw per wheel. Tread blocks show rotation edge-on. */
-function runningGear(): THREE.BufferGeometry {
+function runningGear() {
   const parts: THREE.BufferGeometry[] = [];
   const tint = new THREE.Color();
   const add = (geo: THREE.BufferGeometry, paint: string) => {
@@ -85,7 +85,6 @@ function runningGear(): THREE.BufferGeometry {
   const block = new THREE.BoxGeometry(0.035, 0.019, 0.043);
   for (let i = 0; i < 24; i++) {
     const a = i * Math.PI / 12;
-    add(spoke.clone().rotateZ(a), '#212034');
     for (const side of [-1, 1]) {
       add(block.clone().rotateY(side * 0.38).translate(0, 0.351, side * 0.022).rotateZ(a), i % 3 ? '#333446' : '#454656');
     }
@@ -94,7 +93,22 @@ function runningGear(): THREE.BufferGeometry {
   add(new THREE.TorusGeometry(0.079, 0.013, 5, 20).translate(0, 0, -0.038), '#b2c2c7');
   add(new THREE.CylinderGeometry(0.038, 0.038, 0.132, 8).rotateX(Math.PI / 2), '#1a1e31');
   add(new THREE.CylinderGeometry(0.02, 0.02, 0.138, 8).rotateX(Math.PI / 2), '#e2d9b9');
-  return mergeGeometries(parts);
+  const hardware = mergeGeometries(parts);
+  parts.length = 0;
+  for (let i = 0; i < 24; i++) add(spoke.clone().rotateZ(i * Math.PI / 12), '#212034');
+  const spokes = mergeGeometries(parts);
+  // Rivals retain the original single draw. Only the player's spokes expose
+  // a tangential sweep target, widening in proportion to radius.
+  const wheel = mergeGeometries([hardware, spokes]);
+  const sweep = spokes.getAttribute('position').clone();
+  const local = spoke.getAttribute('position');
+  for (let i = 0; i < sweep.count; i++) {
+    const x = sweep.getX(i), y = sweep.getY(i);
+    const side = Math.sign(local.getX(i % local.count));
+    sweep.setXY(i, x + side * y * 0.1, y - side * x * 0.1);
+  }
+  spokes.morphAttributes.position = [sweep];
+  return { wheel, hardware, spokes };
 }
 
 // Every rider owns paint and pivots, never a copy of the moulds.
@@ -106,7 +120,7 @@ const ribs = Array.from({ length: 11 }, (_, i) => new THREE.Vector2(i % 2 ? 1.68
 
 export const forms = {
   head,
-  wheel: runningGear(),
+  ...runningGear(),
   ribbon: new THREE.TubeGeometry(tailPath, 9, 0.029, 5),
   crest: new THREE.OctahedronGeometry(1),
   boot: new THREE.LatheGeometry(ribs, 8),

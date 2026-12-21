@@ -9,6 +9,7 @@ import { localName } from './locals.ts';
 import { isContest } from './activity.ts';
 import { raceClock } from './mountain.ts';
 import { isHairpin } from './plan.ts';
+import type { RacePressure } from './race-pressure.ts';
 
 export interface View {
   ctx: CanvasRenderingContext2D;
@@ -26,6 +27,7 @@ export interface View {
   fx: Fx;
   helmet?: boolean;
   ghost?: Run | null;
+  racePressure?: RacePressure;
   replay?: boolean;
   film?: 'auto' | 'trackside' | 'chase';
   slow?: boolean;
@@ -95,7 +97,7 @@ const quiet = typeof matchMedia !== 'undefined' && matchMedia('(prefers-reduced-
 function kineticInk({ ctx, W, H, run, fx, helmet }: View, speed: number): void {
   if (quiet && quiet.matches) return;
   const rush = run.rush!;
-  const pace = lineStrength(speed);
+  const pace = Math.min(1, lineStrength(speed) * (1 + .3 * fx.pressure + .45 * fx.surge));
   const hit = Math.min(1, Math.max(0, (fx.squash - .045) * 4));
   if (!pace && !hit) return;
   const focus = W * (.5 - .08 * rush.carve);
@@ -291,13 +293,37 @@ function drawRush(v: View): void {
     ctx.fillRect(22 + r.x * scale, H - 45, 4, 16);
     if (!r.run.over && r.x > b.x && (!nearest || r.x < nearest.x)) nearest = r;
   }
-  if (nearest && phase === 'run') {
+  // Share the existing bottom timing strip, below all riding and braking cues.
+  const pressure = phase === 'run' && !v.replay && !v.spectator && !rush.wipeout &&
+    v.racePressure?.run === run && v.racePressure.ghost === (v.ghost ?? undefined) ? v.racePressure : undefined;
+  const leftWidth = Math.min(140, Math.floor((W - 32) * .43));
+  const shared = pressure?.cue && pressure.result && !pressure.pass;
+  if (pressure && (shared || pressure.lead)) {
     ctx.font = 'bold 12px system-ui';
     ctx.fillStyle = ink;
-    ctx.fillRect(22, H - 26, 140, 22);
+    ctx.fillRect(12, H - 26, leftWidth, 22);
+    ctx.fillStyle = (shared ? (pressure.sector ?? pressure.split ?? 0) > 0 : pressure.pass < 0) ? orange : '#4af7ff';
+    ctx.textAlign = 'left';
+    ctx.fillText(shared ? pressure.result : pressure.lead, 18, H - 11, leftWidth - 12);
+  } else if (nearest && phase === 'run') {
+    ctx.font = 'bold 12px system-ui';
+    ctx.fillStyle = ink;
+    const width = pressure ? leftWidth : 140;
+    ctx.fillRect(22, H - 26, width, 22);
     ctx.fillStyle = `hsl(${nearest.hue} 95% 80%)`;
     ctx.textAlign = 'left';
-    ctx.fillText(`${localName(nearest.name)}  +${(nearest.x - b.x).toFixed(1)} m`, 30, H - 11, 124);
+    ctx.fillText(`${localName(nearest.name)}  +${(nearest.x - b.x).toFixed(1)} m`, 30, H - 11, width - 16);
+  }
+  if (pressure && (pressure.cue || pressure.result)) {
+    // Leave room for the dashboard link (icon only on compact screens).
+    const right = W - (W <= 640 ? 56 : 184);
+    const width = Math.min(244, right - (nearest || shared || pressure.lead ? leftWidth + 28 : 12));
+    ctx.fillStyle = ink;
+    ctx.fillRect(right - width, H - 26, width, 22);
+    ctx.font = 'bold 12px system-ui';
+    ctx.textAlign = 'right';
+    ctx.fillStyle = pressure.cue || (pressure.sector ?? pressure.split ?? 0) > 0 ? orange : '#4af7ff';
+    ctx.fillText(pressure.cue || pressure.result, right - 6, H - 11, width - 12);
   }
   if (v.ghost) {
     ctx.fillStyle = '#4af7ff';

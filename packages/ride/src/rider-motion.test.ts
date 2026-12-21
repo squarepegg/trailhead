@@ -1,6 +1,21 @@
 import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
 import { CrashMotion, HoldMix, RiderTyre } from './rider-motion.ts';
+import { forms } from './rider-shapes.ts';
+
+it('sweeps only spokes, with a broader exposure near the rim than the axle', () => {
+  const spokes = new THREE.Mesh(forms.spokes);
+  const start = new THREE.Vector3(), end = new THREE.Vector3();
+  for (let i = 0; i < spokes.geometry.attributes.position!.count; i++) {
+    spokes.morphTargetInfluences![0] = 0;
+    spokes.getVertexPosition(i, start);
+    spokes.morphTargetInfluences![0] = 1;
+    spokes.getVertexPosition(i, end);
+    expect(end.z).toBe(start.z);
+    expect(end.distanceTo(start) / start.length()).toBeCloseTo(0.1, 2);
+    expect(end.length()).toBeLessThan(0.275);
+  }
+});
 
 // Sample the actual morphed vertices in the wheel's coordinates, including
 // the casing transform. Bounding boxes alone include all morph targets.

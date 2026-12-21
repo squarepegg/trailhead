@@ -4,7 +4,8 @@ import { fileURLToPath } from 'node:url';
 import { expect, test, type CDPSession } from '@playwright/test';
 import { DEMO_NOW } from '../src/course.ts';
 import { keyPlan } from '../src/keyplan.ts';
-import { TRAILS } from '../src/park.ts';
+import { DOWNHILL, TRAILS } from '../src/park.ts';
+import { downhillPlan } from './downhill.ts';
 import { recordBot } from '../src/replay-cli.ts';
 import { install } from './hook.ts';
 import budgets from './budget.json' with { type: 'json' };
@@ -26,7 +27,8 @@ const budget: Budget = process.env.CI ? budgets.ci : budgets.local;
 const OUT = resolve(dirname(fileURLToPath(import.meta.url)), 'out');
 const rows: { trail: string; stats: Stats; over: string[] }[] = [];
 
-const COURSES = [...TRAILS.map((t) => t.id), 'demo'].filter((id) => !ONLY || id === ONLY);
+const downhill = DOWNHILL.find(t => t.id === ONLY);
+const COURSES = downhill ? [downhill.id] : [...TRAILS.map((t) => t.id), 'demo'].filter(id => !ONLY || id === ONLY);
 
 async function heapMB(cdp: CDPSession): Promise<number> {
   await cdp.send('HeapProfiler.collectGarbage');
@@ -46,15 +48,16 @@ for (const id of COURSES) {
   test(`soak ${id}: ${SECONDS} s in real time stays inside the budget`, async ({ page }) => {
     // The key plan of the expert on the keyboard (keys every 2 ticks, as a person's): recorded headlessly, pressed in the page.
     const demo = id === 'demo';
-    const rec = recordBot('expert', 400, 2, 'perf', 2, demo ? undefined : id, DEMO_NOW);
-    const plan = keyPlan(rec);
+    const rec = downhill ? undefined : recordBot('expert', 400, 2, 'perf', 2, demo ? undefined : id, DEMO_NOW);
+    const plan = rec ? keyPlan(rec) : { steps: downhillPlan(downhill!, SECONDS + WARMUP_MS / 1000 + 1) };
     if ('reason' in plan) throw new Error(plan.reason);
 
     await page.addInitScript(install);
     const cdp = await page.context().newCDPSession(page);
-    await page.goto(demo ? '/?demo' : `/?trail=${id}`);
-    await page.waitForFunction(() => (window as unknown as { __ride?: { run: unknown } }).__ride?.run !== null, undefined, { polling: 100 });
-    await page.evaluate((r) => (window as unknown as { __ride: { ride(r: unknown): void } }).__ride.ride(r), rec);
+    const url = demo ? '/?demo' : `/?trail=${id}${downhill ? '&at=2' : ''}`;
+    await page.goto(url + (process.env.SOAK_FEEL === 'classic' ? '&feel=classic' : ''));
+    await page.waitForFunction(() => !!window.__ride?.run, undefined, { polling: 100 });
+    if (rec) await page.evaluate(r => window.__ride.ride(r), rec);
     await page.keyboard.press('Enter');
     await page.evaluate((steps) => window.__soak.drive(steps), plan.steps);
 

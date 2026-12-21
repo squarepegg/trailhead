@@ -4,6 +4,7 @@ import type { Ground } from './ground.ts';
 import type { Trail } from './park.ts';
 import { exposure, RUSH, type Rush } from './rush.ts';
 import type { Rival } from './rivals.ts';
+import { enhanced, Pressure } from './pressure.ts';
 
 export interface Particle {
   offset: number;
@@ -38,6 +39,9 @@ function rearOffset(b: Bike, r: Rush): number {
 /** Dust, tyre scrub and landing squash. Pure and deterministic (own seeded generator): no DOM, no clock. */
 export class Fx {
   readonly particles: Particle[] = [];
+  readonly motion = new Pressure();
+  get pressure(): number { return this.motion.danger; }
+  get surge(): number { return Math.max(0, this.motion.lag * 2); }
   readonly #spares: Particle[] = [];
   readonly #rear = { x: 0, y: 0 };
   /** 0..squashMax: how much the rider is squashed right now. */
@@ -69,6 +73,7 @@ export class Fx {
 
   /** Forget everything (new run). */
   reset(bike: Bike): void {
+    this.motion.reset();
     while (this.particles.length) this.#spares.push(this.particles.pop()!);
     this.#seed = 1;
     this.squash = 0;
@@ -211,6 +216,7 @@ export class Fx {
     }
     const wrecked = !!rush?.wipeout;
     if (rush) this.#accent(b, rush, dt, feel);
+    if (enhanced && rush) this.motion.update(dt, b, rush);
     if ((rush && rush.wipeout > this.#wipeout) || b.impactSeq !== this.#seen) {
       this.#seen = b.impactSeq;
       const impact = wrecked ? 12 : b.impact;

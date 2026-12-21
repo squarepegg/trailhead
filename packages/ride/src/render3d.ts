@@ -34,6 +34,7 @@ import { conditionScenery } from './condition-scenery.ts';
 import { freshDirt } from './trail-condition.ts';
 import { FEEL } from './feel.ts';
 import { lineStrength, openSky } from './fx.ts';
+import { enhanced } from './pressure.ts';
 import { reducedMotion } from './effects.ts';
 import { PeripheralBlur, WheelPaint } from './motion.ts';
 import { focusY } from './camera.ts';
@@ -209,6 +210,13 @@ const STRIPE = new THREE.TorusGeometry(0.354, 0.009, 5, 24);
 // Use distance rather than the frame clock: the suspension stops when the bike does.
 function vibration(x: number, chatter: number): number {
   return chatter * (0.68 * Math.sin(x * 5.4) + 0.32 * Math.sin(x * 9.1));
+}
+
+// Longitudinal load from gravity, pump and brakes, not a frame-to-frame
+// speed difference (which would kick on a camera switch or replay seek).
+function surge(pitch: number, rush: Rush): number {
+  const { front, rear } = rush.handling;
+  return THREE.MathUtils.clamp(-Math.sin(pitch) + 0.42 * rush.drive / RUSH.pump - front - 0.65 * rear, -1, 1);
 }
 
 function steering(carve: number, drift: number, buzz: number): number {
@@ -429,7 +437,7 @@ class BikeModel {
     this.#lamp.visible = false;
     if (ghost) this.root.traverse(o => {
       if (!(o instanceof THREE.Mesh)) return;
-      o.castShadow = false;
+      o.castShadow = enhanced && o.castShadow && (o.material === kit.tyre || o === kit.torso || o.parent === kit.head);
       const m = o.material;
       m.transparent = true;
       m.opacity = 0.34;
@@ -739,6 +747,10 @@ class BikeModel {
       shoe.rotation.z += 0.24 * save - 0.49 * free;
     }
     if (kit.race) kit.flutter(b.time + kit.race.number, b.speed, !!ride);
+    else if (enhanced) {
+      const moving = ride && !reducedMotion();
+      kit.rolling(moving ? b.spinRear : 0, moving ? b.spinFront : 0, moving && contact ? surge(pitch, contact) : 0);
+    }
   }
 
   /** Reconnect to the actual moving bars and pedals as the rider catches
@@ -807,7 +819,8 @@ class Cockpit {
   readonly #bars = new THREE.Group();
   readonly #wheel = new THREE.Group();
   readonly #lamp: THREE.Mesh;
-  readonly #sides: { arm: THREE.Mesh; glove: THREE.Mesh; lower: THREE.Mesh; stanchion: THREE.Mesh; lever: THREE.Mesh }[] = [];
+  readonly #sides: { arm: THREE.Mesh; glove: THREE.Mesh; lower: THREE.Mesh; stanchion: THREE.Mesh; lever: THREE.Mesh;
+    cable: THREE.Mesh; axis: THREE.Vector3 }[] = [];
 
   readonly #kit: BikeKit;
 
@@ -855,14 +868,18 @@ class Cockpit {
       bone(part(this.#bars, CYL, black), V(side * 0.24, 0), V(side * 0.39, 0), 0.025);
       const lever = part(this.#bars, CYL, black);
       const hose = new THREE.QuadraticBezierCurve3(V(side * 0.2, 0), V(-side * 0.05, 0.065, -0.25), V(-side * 0.08, -0.19, -0.12));
-      part(this.#bars, new THREE.TubeGeometry(hose, 10, 0.005, 5), black).userData.inkNoHull = true;
+      // Pivot about the chord so both ferrules stay fixed as the loop swings.
+      const axis = hose.v2.clone().sub(hose.v0).normalize();
+      const cable = part(this.#bars, new THREE.TubeGeometry(hose, 10, 0.005, 5).translate(-hose.v0.x, 0, 0), black);
+      cable.position.copy(hose.v0);
+      cable.userData.inkNoHull = true;
       const glove = part(this.root, SPHERE, kit.pants);
       glove.scale.set(0.068, 0.053, 0.062);
       const arm = part(this.root, CYL, kit.jersey);
       const cuff = part(arm, CYL, cuffPaint);
       cuff.scale.set(1.025, 0.085, 1.025);
       cuff.position.y = 0.32;
-      this.#sides.push({ arm, glove, lever, lower: part(this.#fork, CYL, kit.fork), stanchion: part(this.#fork, CYL, kit.suspension) });
+      this.#sides.push({ arm, glove, lever, cable, axis, lower: part(this.#fork, CYL, kit.fork), stanchion: part(this.#fork, CYL, kit.suspension) });
     }
   }
 
@@ -901,8 +918,11 @@ class Cockpit {
     this.#bars.rotation.y = barspin;
     this.#wheel.position.set(0, -0.425 + travel, -0.55 + 0.77 * travel);
     this.#wheel.rotation.set(0, Math.PI / 2 + barspin, b.jumpTricks.fakie ? b.spinFront : -b.spinFront, 'YXZ');
+    const swing = enhanced && !reducedMotion()
+      ? 0.32 * (b.grounded ? surge(b.angle, rush) : 0) + 0.22 * compression + 0.1 * buzz : 0;
     for (let side = -1; side <= 1; side += 2) {
-      const { arm, glove, lever, stanchion, lower } = this.#sides[side === -1 ? 0 : 1]!;
+      const { arm, glove, lever, stanchion, lower, cable, axis } = this.#sides[side === -1 ? 0 : 1]!;
+      if (enhanced) cable.quaternion.setFromAxisAngle(axis, side * swing);
       // The lower casting moves with the axle; only the exposed stanchion shortens.
       const axle = foot.copy(this.#wheel.position).setX(side * 0.076);
       const seal = joint.copy(axle).add(limbRoot.set(0, 0.207, 0.158));
@@ -1496,9 +1516,15 @@ export class Scene3D {
       const road = course.trail?.id === A_LINE_RUSH.id ? g.pits[0] : undefined;
       const reveal = road ? 1 - smoothstep(Math.abs(b.x - road.x0 - 1), 0, 13) : 0;
       const pit = fallen && g.pits.find(p => b.x > p.x0 && b.x < p.x1);
+      // Give up the low lens before a corner, rough patch or vertical transition.
+      // Keep the normal clearance clamp and road-gap reveal in charge throughout.
+      const live = enhanced && !film && !fallen && !reducedMotion() && v.phase === 'run';
+      const clear = live && !pit && !run.rush.activeLine ? (1 - Math.max(tech, bend, flight, reveal, open, v.fx.pressure)) : 0;
+      const tuck = clear && v.fx.motion.tuck > .01 ? clear * v.fx.motion.tuck *
+        (1 - smoothstep(Math.abs(g.slope(b.x + lead) - g.slope(b.x)), .06, .26)) : 0;
       const chase = 4.85 - 1.32 * pace - 0.75 * this.#tech + 1.32 * this.#send + 2.1 * this.#wide;
-      const back = natural ? THREE.MathUtils.lerp(3.85 + this.#send, 2.55, bend)
-        : pit ? Math.min(5, 0.85 * (b.x - pit.x0)) : THREE.MathUtils.lerp(chase, 4.85, reveal);
+      const back = (natural ? THREE.MathUtils.lerp(3.85 + this.#send, 2.55, bend)
+        : pit ? Math.min(5, 0.85 * (b.x - pit.x0)) : THREE.MathUtils.lerp(chase, 4.85, reveal)) + clear * v.fx.motion.lag;
       const rx = b.x - back;
       const rear = plan.at(rx);
       // Look across the shoulder in flight and out over the cut on a chute.
@@ -1518,7 +1544,7 @@ export class Scene3D {
       const rearY = natural && cliff ? g.line(rx) : wild ? this.#ground!.heightAt(rx, rearD) : g.line(rx) + bankRise(rx, k, rearD, course.trail);
       const slope = (aheadY - rearY) / (back + lead);
       // Follow the bike's travel, not the rider sinking towards the bars.
-      const height = Math.max(rearY + 2.52, rider.y - b.ext + 2.25 - slope * back) - 0.78 * pace + 5.6 * reveal
+      const height = Math.max(rearY + 2.52, rider.y - b.ext + 2.25 - slope * back) - 0.78 * pace - .34 * tuck + 5.6 * reveal
         + 0.72 * this.#send + .83 * this.#wide - 0.26 * this.#tech + (natural ? .88 + 1.14 * bend : wild ? .52 : 0);
       // Let the rider drop away briefly, then follow down the chute.
       const follow = (height < this.#cy ? 9 : 13) + pace * 4;
@@ -1555,7 +1581,7 @@ export class Scene3D {
       } else cam.lookAt(aimX, cameraY + distance * Math.tan(framed), aimZ);
       cam.rotateZ(this.#bankRoll - (natural ? .035 * downhill : .08) * open - .12 * cliff * downhill);
       cam.fov = (natural ? 69 + 13 * pace + 10 * bend : 63 + 23 * pace) + 3 * open + 4 * impact + 7 * this.#send
-        - 3 * this.#tech + this.#flowFov + 6 * this.#wide;
+        - 3 * this.#tech + this.#flowFov + 6 * this.#wide + (live ? 3 * v.fx.pressure : 0);
       cam.updateProjectionMatrix();
       this.#snapRoll = false;
     } else {
@@ -1706,7 +1732,9 @@ export class Scene3D {
       const blur = lineStrength(b.speed);
       if (blur > .12) {
         this.#blur ??= new PeripheralBlur();
-        this.#blur.draw(this.#renderer, cam, (blur - .12) / .88);
+        // Intensify an existing pass only; never trigger the framebuffer copy at low speed.
+        const strength = (blur - .12) / .88;
+        this.#blur.draw(this.#renderer, cam, Math.min(1, strength * (1 + .32 * v.fx.pressure + .28 * v.fx.surge)));
       }
       if (v.fx.burst && !this.#helmet) {
         tmp.copy(this.#bike.root.position);

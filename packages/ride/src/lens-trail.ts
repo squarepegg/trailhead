@@ -4,7 +4,9 @@ import type { Course } from './course.ts';
 import { hash01, type Surface } from './ink.ts';
 import type { Run } from './run.ts';
 import { WATER_CROSSINGS, wetCrossing } from './signature.ts';
-import { ridingWidth } from './rush.ts';
+import { ridingWidth, shoulderWidth } from './rush.ts';
+import { reducedMotion } from './effects.ts';
+import { enhanced } from './pressure.ts';
 
 /** Low fir sprays rooted on the actual near trunks. Bend the soft tips out
  * of the last metre of the lens rather than blocking the rider's outline. */
@@ -31,6 +33,14 @@ export function brush(course: Course, trees: readonly { x: number; d: number }[]
   geometry.computeVertexNormals();
   const material = new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide });
   material.onBeforeCompile = shader => {
+    shader.uniforms.uPass = pass;
+    shader.vertexShader = 'uniform vec4 uPass;\n' + shader.vertexShader.replace('#include <begin_vertex>', /* glsl */ `
+      #include <begin_vertex>
+      vec3 gap = (instanceMatrix * vec4(position, 1.)).xyz - uPass.xyz;
+      float brushBack = uPass.w * (1. - smoothstep(.16, 4., dot(gap, gap))) * position.x;
+      transformed.x -= .28 * brushBack;
+      transformed.y += .38 * brushBack;
+    `);
     shader.vertexShader = shader.vertexShader.replace('#include <project_vertex>', /* glsl */ `
       #include <project_vertex>
       float flex = (1. - smoothstep(.12, 1.65, -mvPosition.z)) * position.x;
@@ -41,6 +51,8 @@ export function brush(course: Course, trees: readonly { x: number; d: number }[]
   };
   const boughs = new THREE.InstancedMesh(geometry, material, trees.length);
   boughs.userData.ink = true;
+  const pass = { value: new THREE.Vector4(0, 0, 0, 0) };
+  boughs.userData.branchPass = pass.value;
   boughs.count = 0;
   const part = new THREE.Object3D();
   for (const { x, d } of trees) {
@@ -119,10 +131,50 @@ function reflection(world: THREE.Group, course: Course, creek?: number) {
   };
 }
 
+/** Low split bamboo with amber tips. The last three beats bunch up, then
+ * leave the entire feature and its catch open. One static strip batch. */
+function approaches(world: THREE.Group, course: Course, at: Surface) {
+  const pos: number[] = [], colors: number[] = [];
+  const tint = new THREE.Color();
+  let clear = 2;
+  for (const f of course.features) {
+    if (f.lip === undefined && f.limit === undefined && f.kind !== 'slab' && f.kind !== 'skinny' &&
+        f.kind !== 'logs' && f.kind !== 'drop' && f.kind !== 'bigdrop' && f.kind !== 'gap') continue;
+    for (const lead of [24, 15, 8.5, 4, 1.5]) {
+      const x = f.x0 - lead;
+      if (x < clear || course.ground.pits.some(p => x >= p.x0 - 1 && x <= p.x1 + 1)) continue;
+      const turn = course.plan.turn(x), h = course.plan.at(x).h;
+      for (const side of [-1, 1]) {
+        const width = course.trail?.downhill ? ridingWidth(turn, side, x, course.trail) + shoulderWidth(x, side, course.trail) : 1.4;
+        const [u, y, v] = at(x, side * (width + .1 + lead * .035));
+        const band = (low: number, high: number, color: number) => {
+          tint.setHex(color);
+          const a = .064 * Math.sin(h), b = .064 * Math.cos(h);
+          pos.push(u-a,y+low,v+b, u+a,y+low,v-b, u-a,y+high,v+b,
+            u+a,y+low,v-b, u+a,y+high,v-b, u-a,y+high,v+b);
+          for (let i = 0; i < 6; i++) colors.push(tint.r, tint.g, tint.b);
+        };
+        band(-.1, .39, 0x50331f);
+        band(.39, .6, 0xffad23);
+        band(.6, .68, 0xfff6d5);
+      }
+    }
+    clear = Math.max(clear, f.x1 + 1);
+  }
+  if (!pos.length) return;
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  geo.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
+  const marks = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.DoubleSide }));
+  marks.userData.ink = true;
+  world.add(marks);
+}
+
 /** Landing clods and rooster tails originate at both contacts. Keep the
  * strikes in world space as the frame moves away, even during slow motion. */
 export function tyreSpray(world: THREE.Group, course: Course, at: Surface, creek?: number) {
   const reflect = reflection(world, course, creek);
+  if (enhanced) approaches(world, course, at);
   const batch = new THREE.InstancedMesh(new THREE.IcosahedronGeometry(1, 0),
     new THREE.MeshLambertMaterial({ flatShading: true }), 96);
   batch.userData.ink = true;
@@ -130,28 +182,32 @@ export function tyreSpray(world: THREE.Group, course: Course, at: Surface, creek
   batch.frustumCulled = batch.visible = false;
   world.add(batch);
   const shots = Array.from({ length: 4 }, () => ({
-    start: -Infinity, wet: false, speed: 0, force: 0, yaw: 0,
+    start: -Infinity, wet: false, leaf: false, speed: 0, force: 0, yaw: 0,
     wheels: [new THREE.Vector3(), new THREE.Vector3()],
   }));
   const part = new THREE.Object3D(), tint = new THREE.Color();
-  let last: Run | undefined, seen = -1, lastTime = -1, spray = -Infinity, head = 0;
+  let last: Run | undefined, seen = -1, lastTime = -1, spray = -Infinity, head = 0, debris = -Infinity;
   return (run: Run, time: number) => {
     const { bike: b, rush } = run;
     reflect?.(b.x, time);
     if (last !== run || b.time < lastTime) {
       for (const shot of shots) shot.start = -Infinity;
       seen = b.impactSeq;
-      spray = -Infinity;
+      spray = debris = -Infinity;
       last = run;
     }
     lastTime = b.time;
     const d = rush?.offset ?? 0;
+    const lively = enhanced && !reducedMotion();
     const ford = creek !== undefined && b.grounded && Math.abs(b.x - creek) < 3 &&
       Math.abs(b.x - creek - .16 * Math.sin(.91 * d)) < b.tuning.wheelbase * .5 + .925 + .135 * Math.sin(3 * d);
     const wet = ford || wetCrossing(course.trail?.id, b.x, !b.grounded);
     const land = seen !== b.impactSeq && b.impact >= 3.8 && b.surface === 'dirt';
     seen = b.impactSeq;
-    if (land || (wet && b.speed > 2 && b.time - spray >= .062)) {
+    const leaf = lively && !wet && !land && b.grounded && b.time - debris > .24 &&
+      b.speed > 11 && b.surface === 'dirt' && course.activity?.season !== 'winter';
+    if (land || leaf || (wet && b.speed > 2 && b.time - spray >= .062)) {
+      if (leaf) debris = b.time;
       if (wet) spray = b.time;
       const shot = shots[head]!;
       head = (head + 1) % shots.length;
@@ -159,9 +215,10 @@ export function tyreSpray(world: THREE.Group, course: Course, at: Surface, creek
       shot.start = b.time;
       shot.wet = wet;
       shot.speed = b.speed;
-      shot.force = wet ? Math.min(9, 3 + b.speed * .34) : Math.min(12, b.impact);
+      shot.leaf = leaf;
+      shot.force = leaf ? Math.min(6, b.speed * .31) : wet ? Math.min(9, 3 + b.speed * .34) : Math.min(12, b.impact);
       shot.yaw = course.plan.at(b.x).h + yaw;
-      for (let i = 0; i < 2; i++) {
+      for (let i = 0; i < (leaf ? 1 : 2); i++) {
         const axle = (i - .5) * b.tuning.wheelbase;
         const dx = axle * Math.cos(b.angle) + (b.tuning.wheelRadius + b.tuning.wheelDrop) * Math.sin(b.angle);
         const wheel = shot.wheels[i]!;
@@ -172,23 +229,25 @@ export function tyreSpray(world: THREE.Group, course: Course, at: Surface, creek
     let n = 0;
     for (const shot of shots) {
       const age = b.time - shot.start;
-      if (age > .48) continue;
+      if (age > .48 || (shot.leaf && !lively)) continue;
       const cos = Math.cos(shot.yaw), sin = Math.sin(shot.yaw);
-      for (let i = 0; i < 24; i++) {
+      const fan = lively && shot.wet;
+      for (let i = 0; i < (shot.leaf ? 5 : 24); i++) {
         const seed = i + 71 * shot.start;
         const q = hash01(seed), side = i % 4 < 2 ? -1 : 1;
         const forward = age * (.32 * shot.speed + (q - .6) * shot.force);
-        const lateral = side * (.055 + age * shot.force * (.2 + .47 * hash01(seed + 3)));
-        const up = age * (shot.force * (.2 + .43 * hash01(seed + 9)) - 6 * age);
+        const lateral = side * (.055 + age * shot.force * ((fan || shot.leaf ? .48 : .2) + .47 * hash01(seed + 3)));
+        const up = age * (shot.force * ((fan ? .29 : .2) + .43 * hash01(seed + 9)) - 6 * age);
         if (up < -.12) continue;
-        const wheel = shot.wheels[i % 2]!;
+        const wheel = shot.wheels[shot.leaf ? 0 : i % 2]!;
         part.position.set(wheel.x + cos * forward - sin * lateral, wheel.y + .07 + up, wheel.z + sin * forward + cos * lateral);
         const r = (.026 + .065 * q) * (1 - age / .48);
-        part.scale.set(r, r * (shot.wet ? 2.24 : .73), r * .84);
+        part.scale.set(r, r * (shot.leaf ? .16 : fan ? 2.85 : shot.wet ? 2.24 : .73), r * (shot.leaf ? .51 : .84));
         part.rotation.set(side * age * 11, seed, age * 7);
         part.updateMatrix();
         batch.setMatrixAt(n, part.matrix);
-        batch.setColorAt(n++, tint.setHex(shot.wet ? i % 3 ? 0xacebff : 0xffffff : i % 3 ? 0x65351e : 0xbd7438));
+        batch.setColorAt(n++, tint.setHex(shot.leaf ? i % 2 ? 0xd79937 : 0x826127 :
+          shot.wet ? i % 3 ? 0xacebff : 0xffffff : i % 3 ? 0x65351e : 0xbd7438));
       }
     }
     batch.count = n;

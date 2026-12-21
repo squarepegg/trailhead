@@ -5,6 +5,8 @@ import type { Condition } from './mountain.ts';
 import type { Pose } from './plan.ts';
 import type { Run } from './run.ts';
 import { exposure } from './rush.ts';
+import { enhanced } from './pressure.ts';
+import { reducedMotion } from './effects.ts';
 
 // Keep the washes in Three's linear colour space. The same cloud drawing can
 // then pick up both the cool shadow and the light on its windward edge.
@@ -395,6 +397,7 @@ export class MountainAir {
   readonly #print = { value: { ...washes(0, 0, 0, 0), disc: 0, storm: 0, stars: 0 } };
   readonly #to = new THREE.Color();
   readonly #wake = { value: new THREE.Vector3() };
+  #branchPass?: THREE.Vector4;
   readonly #drizzle = { value: 0 };
   readonly #snow = { value: 0 };
   readonly #lamp = new THREE.SpotLight(0xfff1cc, 24, 41, 0.53, 0.7, 0.48);
@@ -449,6 +452,7 @@ export class MountainAir {
 
   banks(course: Course, at: Surface, trees: readonly { x: number; d: number }[], terrain: THREE.MeshStandardMaterial, world: THREE.Group) {
     wetSurface(terrain, this.#rain, this.#time);
+    this.#branchPass = enhanced ? world.children.find(o => o.userData.branchPass)?.userData.branchPass : undefined;
     const { ground, plan, trail } = course;
     const season = course.activity?.season;
     const grass = new THREE.BufferGeometry();
@@ -468,11 +472,13 @@ export class MountainAir {
     for (let x = 16; x < ground.length - 20; x += spacing) {
       if (exposure(x, trail) || ground.pits.some(gap => x >= gap.x0 - 2 && x <= gap.x1 + 2)) continue;
       const q = hash01(x * 5.1);
-      const d = trail?.wild ? 1.16 + hash01(x * 7.1) * .69 : 1.95 + hash01(x * 7.1) ** 2 * 1.7;
+      // Alternate tight banks and open glades without adding more blades.
+      const bank = enhanced && !trail?.wild ? Math.cos(x * .091) : 0;
+      const d = trail?.wild ? 1.16 + hash01(x * 7.1) * .69 : 1.95 - .46 * bank + hash01(x * 7.1) ** 2 * (1.7 - bank);
       part.position.set(...at(x, (q > .5 ? -1 : 1) * d));
       part.position.y -= .065;
       part.rotation.y = q * 11;
-      part.scale.setScalar(.52 + hash01(x * 3.3) * .79);
+      part.scale.setScalar((.52 + hash01(x * 3.3) * .79) * (1 + .3 * bank));
       part.updateMatrix();
       tufts.setMatrixAt(n, part.matrix);
       const hue = season === 'winter' ? .57 : season === 'autumn' ? .047 + q * .077 : .17 + q * .12;
@@ -545,7 +551,11 @@ export class MountainAir {
     const morning = !sunset && condition !== 'night' ? burn : 0;
     this.#root.visible = true;
     this.#time.value = time;
-    this.#wake.value.set(here.x, here.z, 2.2 * smoothstep(b.speed, 9, 21));
+    const lively = enhanced && !reducedMotion();
+    const d = lively ? run.rush?.offset ?? 0 : 0;
+    this.#wake.value.set(d ? here.x - d * Math.sin(here.h) : here.x, d ? here.z + d * Math.cos(here.h) : here.z,
+      (lively && b.grounded ? 3.45 : 2.2) * smoothstep(b.speed, 9, 21));
+    this.#branchPass?.set(this.#wake.value.x, b.y + .9, this.#wake.value.y, lively ? smoothstep(b.speed, 5, 17) : 0);
     this.#fog.color.setHex(l.horizon).lerp(this.#to.setHex(to.horizon), blend);
     this.#fog.near = lerp(l.near, to.near, blend) * (1 - .42 * morning);
     this.#fog.far = lerp(l.far, to.far, blend) * (1 - .38 * morning);

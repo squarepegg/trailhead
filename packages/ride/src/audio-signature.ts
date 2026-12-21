@@ -1,3 +1,4 @@
+import { enhanced } from './pressure.ts';
 import { FIREWORKS, isSignatureId, MINE_EXIT, type SignatureId, WATER_CROSSINGS, WATERFALL } from './signature.ts';
 
 /** Four bars of eighth notes, in MIDI pitch numbers; zero is a rest. */
@@ -88,6 +89,8 @@ export function playBeat(s: Score, out: AudioNode, at: number, span: number, bea
   if (!pulse || pulse === 4 || (links >= 2 && pulse % 4 === 2)) {
     const bass = pitch(s.bass[beat >> 3]!);
     tone(out, at, pulse % 4 ? bass * 1.5 : bass, span * 3.6, pulse ? 0.39 : 0.56, 0.022, 'triangle');
+    if (enhanced && links >= 1 && !pulse) tone(out, at, bass / 2, span * 4, 0.23, 0.03);
+    if (enhanced && links >= 5 && pulse === 6) tone(out, at + span / 2, bass * 3, span * 2, 0.18, 0.008, 'triangle');
   }
   const note = s.melody[beat]!;
   if (!note) return;
@@ -98,6 +101,7 @@ export function playBeat(s: Score, out: AudioNode, at: number, span: number, bea
   if (s.id === 'cathedral') tone(out, at, hz * 1.5, span * 4, 0.14, 0.2);
   if (s.id === 'quarry') tone(out, at, hz * 3.02, span, 0.12, 0.002);
   if (links >= 3 && pulse % 2 === 0) tone(out, at + span * 0.5, hz * 2, span * 2, 0.13);
+  if (enhanced && links >= 4 && pulse % 2) tone(out, at, hz * 1.5, span * 1.6, 0.12, 0.012, s.voice);
 }
 
 function wash(out: AudioNode, noise: AudioBuffer, at: number, hz: number, seconds: number, level: number, pan: number): void {
