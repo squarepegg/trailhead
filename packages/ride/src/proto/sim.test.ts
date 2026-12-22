@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { FOCUS_SECONDS, SLOW, TAP_COST, Sim, type Mode, type PathPoint } from './sim.ts';
+import { FOCUS_SECONDS, PUMP, SLOW, TAP_COST, Sim, type Mode, type PathPoint } from './sim.ts';
 import { BERM, LENGTH, LINES, STEP_UP } from './world.ts';
 
 const DT = 1 / 120;
@@ -58,6 +58,54 @@ it('rewards holding the middle of the berm over its foot or lip, without ejectin
   expect(middle.speed).toBeGreaterThan(lip.speed);
   expect(middle.points).toBeGreaterThan(foot.points * 2);
   expect(lip.crashes).toBe(0);
+});
+
+/** Ride the berm at `d` in `draw`, tapping the given spots, and on to the rocks. */
+function pumped(d: number, taps: readonly number[]) {
+  const sim = new Sim('draw');
+  sim.draw([{ s: 36, d }, { s: 82, d }, { s: 90, d: 0 }]);
+  for (const s of taps) sim.tapPop({ s, d });
+  let air = 0, exit = 0;
+  while (sim.s < 106) {
+    sim.step(DT, { brake: false, load: false });
+    air = Math.max(air, sim.air);
+    if (sim.s < 80) exit = sim.v;
+  }
+  return { air, exit, time: sim.time };
+}
+
+it.each([44, 55, 65, 72, 79])('pumps, not hops, on a tap at %f m in the berm, and is clearly faster', at => {
+  const coast = pumped(1.5, []), pump = pumped(1.5, [at]);
+  expect(pump.air).toBe(0);
+  expect(pump.time).toBeLessThan(coast.time - .1);
+  if (at >= 55) expect((pump.exit - coast.exit) * 3.6).toBeGreaterThan(4);
+});
+
+it('pays one pump a berm, and none from the foot of the wall', () => {
+  const once = pumped(1.5, [65]), twice = pumped(1.5, [55, 65]);
+  expect(twice.exit).toBeLessThan(once.exit + PUMP / 2);
+  expect(pumped(0, [65]).exit).toBeCloseTo(pumped(0, []).exit);
+});
+
+it.each(LINES)('still gets down the $name line after a pump, at the higher speed', line => {
+  const sim = new Sim('draw');
+  sim.draw([{ s: 36, d: 1.5 }, { s: 82, d: 1.5 }, ...line.points.map(([s, d]) => ({ s, d }))]);
+  sim.tapPop({ s: 65, d: 1.5 });
+  if (line.name === 'bold') sim.tapPop({ s: STEP_UP.s - 2.5, d: 1.5 });
+  while (!sim.finished && !sim.crashes && sim.time < 90) sim.step(DT, { brake: false, load: false });
+  expect(sim.finished, sim.message).toBe(true);
+});
+
+it('pumps when the Pop button is let go in the berm', () => {
+  const sim = new Sim();
+  let air = 0;
+  while (sim.s < 75) {
+    if (sim.s > 36) sim.drag(1.5 - sim.target);
+    sim.step(DT, { brake: false, load: sim.s > 58 && sim.s < 64 });
+    air = Math.max(air, sim.air);
+  }
+  expect(air).toBe(0);
+  expect(sim.message).toContain('PUMP +');
 });
 
 it('slows time only while focus lasts, however long the finger stays down', () => {

@@ -1,5 +1,6 @@
 /** Chase view of the steering prototype. Everything on the ground is built from world.ts, so what you see is what you hit. */
 import * as THREE from 'three';
+import { PUMP } from './sim.ts';
 import type { PathPoint, Sim } from './sim.ts';
 import {
   BERM, BOULDERS, CHECKPOINTS, GRADE, HALF, LENGTH, LINES, ROCKS, STEP_UP,
@@ -383,6 +384,9 @@ export class View {
   #slide = 0;
   #camD = 0;
   #crouch = 0;
+  /** The lens for this screen, and how far a pump has stretched it (0..1). */
+  #fov = 48;
+  #rush = 0;
 
   constructor(canvas: HTMLCanvasElement) {
     this.#canvas = canvas;
@@ -463,7 +467,8 @@ export class View {
     const aspect = width / Math.max(1, height);
     this.#camera.aspect = aspect;
     // Narrower than a landscape phone: widen vertically so the sides of the trail stay in frame.
-    this.#camera.fov = aspect >= 1.9 ? 48 : Math.min(75, 2 * THREE.MathUtils.radToDeg(Math.atan(Math.tan(THREE.MathUtils.degToRad(24)) * 1.9 / aspect)));
+    this.#fov = aspect >= 1.9 ? 48 : Math.min(75, 2 * THREE.MathUtils.radToDeg(Math.atan(Math.tan(THREE.MathUtils.degToRad(24)) * 1.9 / aspect)));
+    this.#camera.fov = this.#fov;
     this.#camera.updateProjectionMatrix();
   }
 
@@ -617,6 +622,13 @@ export class View {
     this.#put(camera.position, back, this.#camD, height(back, this.#camD) + 4.4 + sim.air * .3);
     this.#put(this.#look, ahead, aim, height(ahead, aim) * .6 + .2);
     camera.lookAt(this.#look);
+    // A pump widens the lens, so the extra speed can be seen and not only read.
+    this.#rush += (Math.min(1, sim.boost / PUMP) - this.#rush) * ease(8);
+    const fov = this.#fov + 12 * this.#rush;
+    if (Math.abs(camera.fov - fov) > .05) {
+      camera.fov = fov;
+      camera.updateProjectionMatrix();
+    }
     this.#valley.position.set(this.#look.x, this.#look.y - 15, this.#look.z);
     this.#renderer.render(this.#scene, camera);
   }

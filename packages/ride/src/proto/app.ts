@@ -18,8 +18,8 @@ const DRAG = .025;
 const KEY_DRAG = 4;
 const MODE_KEY = 'ride-lines-mode';
 const HINT: Record<Mode, string> = {
-  place: 'Drag to put the bike where you want it. It stays there. Hold Pop, release to hop.',
-  draw: 'Swipe a line ahead. Tap a spot just before a step to pop there. Scoring refills focus.',
+  place: 'Drag to put the bike where you want it. Hold Pop, release to hop, or to pump in the berm.',
+  draw: 'Swipe a line ahead. Tap to pop before a step, or in the berm to pump. Scoring refills focus.',
 };
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;

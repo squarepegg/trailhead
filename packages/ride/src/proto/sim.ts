@@ -1,5 +1,5 @@
 /** Placement riding: the player says where the bike should be and the bike goes there. No balance, no drift. */
-import { BOULDERS, CHECKPOINTS, GRADE, HALF, LENGTH, STEP_UP, bankSlope, curvature, rightEdge } from './world.ts';
+import { BERM, BOULDERS, CHECKPOINTS, GRADE, HALF, LENGTH, STEP_UP, bankSlope, curvature, rightEdge } from './world.ts';
 
 export type Mode = 'place' | 'draw';
 export interface Input { brake: boolean; load: boolean }
@@ -16,6 +16,10 @@ const FOCUS_POINTS = 500;
 export const TAP_COST = .1;
 /** Metres before a planned pop that the rider starts to load up. */
 const LOAD_AHEAD = 7;
+/** Metres a second a perfect pump adds: in the berm a pop is a pump, and the wheels stay down. */
+export const PUMP = 3.5;
+/** Seconds a pump's extra speed takes to wash off. */
+const PUMP_SECONDS = 6;
 
 export class Sim {
   mode: Mode;
@@ -39,6 +43,10 @@ export class Sim {
   finished = false;
   /** 0..1: slow motion left. Spent by drawing, earned by scoring. */
   focus = 1;
+  /** Speed a pump added that air drag isn't taking back yet. */
+  boost = 0;
+  /** One pump per pass through the berm. */
+  #pumped = false;
   /** Latest thing worth saying; `seq` changes each time. */
   message = ''; seq = 0;
   #checkpoint = 0;
@@ -101,9 +109,25 @@ export class Sim {
     this.seq++;
   }
 
+  /** Drive out of the wall. It pays by how well your height matches your speed. */
+  #pump(): void {
+    if (this.#pumped) return;
+    const up = Math.max(0, Math.min(BERM.top, this.d));
+    const off = 2 * BERM.rise * up / BERM.top ** 2 - this.v ** 2 / (BERM.radius * G);
+    const fit = Math.max(0, 1 - Math.abs(off) / .6);
+    if (fit < .25) return this.#say(off < 0 ? 'TOO LOW TO PUMP' : 'TOO HIGH TO PUMP');
+    this.#pumped = true;
+    const gain = PUMP * fit;
+    this.v += gain;
+    this.boost = gain;
+    this.#earn(100 * fit);
+    this.#say(`PUMP +${Math.round(gain * 3.6)} km/h`);
+  }
+
   #crash(why: string): void {
     this.crashes++;
     this.down = 1.1;
+    this.boost = 0;
     this.#say(this.risk >= 1 ? `${why} · lost ${Math.round(this.risk)}` : why);
     this.risk = 0;
   }
@@ -119,7 +143,7 @@ export class Sim {
         this.d = this.target = 0;
         this.path = [];
         this.pops = [];
-        this.loading = false;
+        this.loading = this.#pumped = false;
         this.v = 7;
         this.focus = this.#checkpointFocus;
       }
@@ -139,12 +163,10 @@ export class Sim {
       const next = this.pops[0];
       const due = !!next && next.s <= this.s;
       if (due || (this.loading && !input.load && !(next && next.s - this.s < LOAD_AHEAD))) {
-        this.#airTime = AIR;
-        this.#planned = due;
-        if (this.rail > .6) {
-          this.v += 1.2;
-          this.#earn(50);
-          this.#say('PUMPED OUT');
+        if (this.s >= BERM.s0 && this.s <= BERM.s1) this.#pump();
+        else {
+          this.#airTime = AIR;
+          this.#planned = due;
         }
       }
     }
@@ -152,7 +174,8 @@ export class Sim {
     if (this.pops.length && this.pops[0]!.s <= this.s) this.pops = this.pops.slice(1);
     this.loading = input.load || (!!this.pops[0] && this.pops[0].s - this.s < LOAD_AHEAD);
 
-    let accel = G * GRADE - .012 * this.v * this.v - (input.brake && !this.air ? 5.5 : 0);
+    this.boost = input.brake ? 0 : Math.max(0, this.boost - dt * PUMP / PUMP_SECONDS);
+    let accel = G * GRADE - .012 * (this.v - this.boost) ** 2 - (input.brake && !this.air ? 5.5 : 0);
     const k = curvature(this.s);
     this.rail = 0;
     if (k > .02 && !this.air) {
@@ -164,7 +187,7 @@ export class Sim {
       // Too low for the speed and the tyres scrub; too high and you climb for nothing.
       accel -= off < -.45 ? 4 * (-off - .45) : off > .45 ? 2.5 * (off - .45) : 0;
     }
-    this.v = Math.max(2, Math.min(14, this.v + accel * dt));
+    this.v = Math.max(2, Math.min(14 + this.boost, this.v + accel * dt));
     this.s += this.v * dt;
     this.d = Math.max(-HALF + .1, Math.min(rightEdge(this.s) - .1, this.d));
 
