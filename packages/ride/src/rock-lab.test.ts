@@ -7,21 +7,23 @@ import { wildControls } from './wild.ts';
 
 const course = buildTrail(ROCK_LAB, undefined, 'sport');
 const pedal = { ...NO_INPUT, pedal: true };
-const HOLES = [233, 243, 253], SLAB = 1.95, MIDDLE = .05, LEDGES = -1.75;
 const limit = (v: number) => Math.max(-1, Math.min(1, v));
+/** Where each boulder ends, and the side left open past it. */
+const GATES = [[231.2, -1], [240.2, 1], [249.2, -1], [258.2, 1]] as const;
 
-/** Hold one line down the rock, braking to a pace. */
-function roll(d: number, pace: number, extra: (r: Run) => Partial<Controls> = () => ({})) {
-  const r = Run.solo(course, 205, Math.min(pace, 9)), b = r.bike, h = r.rush!;
-  h.offset = d;
-  let slowest = Infinity;
-  while (b.x < 266 && b.time < 25 && !r.crashes) {
-    const target = d === SLAB ? SLAB - .6 * Math.max(0, Math.min(1, (b.x - 226) / 34)) : d;
-    r.step({ ...pedal, steer: limit((target - h.offset) * 1.2 - h.heading * 3), brake: b.speed > pace, ...extra(r) });
-    if (b.x > 222) slowest = Math.min(slowest, b.speed);
-  }
-  expect(r.crashes).toBe(0);
-  return { time: b.time, slowest };
+/** Aim for the next gap, braking to a pace. */
+function weave(r: Run, pace: number): Controls {
+  const b = r.bike, h = r.rush!;
+  const gate = GATES.find(([end]) => b.x + .5 < end);
+  const target = gate && b.x > 214 ? gate[1] * 1.1 : 0;
+  return { ...pedal, steer: limit((target - h.offset) * 1.2 - h.heading * 3), brake: b.speed > pace };
+}
+
+/** Ride the rock garden from the bench; report where it went wrong, if it did. */
+function rocks(input: (r: Run) => Controls) {
+  const r = Run.solo(course, 212, 7), b = r.bike;
+  while (b.x < 266 && b.time < 30 && !r.crashes) r.step(input(r));
+  return { crashed: r.crashes > 0, through: b.x >= 266, cause: r.lastCrash };
 }
 
 function bank(speed: number, aim?: number, load = false) {
@@ -41,24 +43,21 @@ function bank(speed: number, aim?: number, load = false) {
 
 it.each(['casual', 'sport', 'simulation'] as const)('can be ridden gate to finish without a crash in %s', mode => {
   const r = Run.solo(buildTrail(ROCK_LAB, undefined, mode));
-  while (!r.over && r.bike.time < 90) r.step(wildControls(r, 10));
+  while (!r.over && r.bike.time < 90) r.step(r.bike.x < 200 ? wildControls(r, 10) : weave(r, r.bike.x < 266 ? 4 : 10));
   expect(r.crashes).toBe(0);
   expect(r.bike.x).toBeGreaterThanOrEqual(r.finishX);
 });
 
-it.each([7, 9, 12])('makes line choice matter down the rock at %i m/s', pace => {
-  const slab = roll(SLAB, pace), ledges = roll(LEDGES, pace), holes = roll(MIDDLE, pace);
-  expect(slab.time).toBeLessThan(ledges.time);
-  expect(holes.time).toBeGreaterThan(ledges.time + 1);
-  expect(holes.slowest).toBeLessThan(slab.slowest * .6);
+it.each([3, 4, 5])('lets a rider who weaves at %i m/s through the rocks', pace => {
+  expect(rocks(r => weave(r, pace))).toMatchObject({ crashed: false, through: true });
 });
 
-it('rewards popping or lifting the front over the holes', () => {
-  const rolled = roll(MIDDLE, 9);
-  const popped = roll(MIDDLE, 9, r => ({ pump: HOLES.some(x => r.bike.x > x - 5 && r.bike.x < x - .9) }));
-  const lifted = roll(MIDDLE, 9, r => ({ lean: HOLES.some(x => r.bike.x > x - .5 && r.bike.x < x + 2.6) ? -1 : 0 }));
-  expect(popped.time).toBeLessThan(rolled.time - 1);
-  expect(lifted.time).toBeLessThan(rolled.time - 1);
+it('cannot be ridden by pointing straight, holding one side, or without braking', () => {
+  for (const d of [-1.1, 0, 1.1]) {
+    const hold = rocks(r => ({ ...pedal, steer: limit((d - r.rush!.offset) * 1.2 - r.rush!.heading * 3) }));
+    expect(hold).toMatchObject({ crashed: true, cause: 'boulder' });
+  }
+  expect(rocks(r => weave(r, 99))).toMatchObject({ crashed: true, cause: 'boulder' });
 });
 
 it('carries a faster rider higher up the bank and squashes the bike without a button', () => {

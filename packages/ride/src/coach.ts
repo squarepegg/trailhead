@@ -22,10 +22,10 @@ export function rideCue(run: Run, ghost: Run | undefined): string | undefined {
   }
   const x = b.x, speed = b.speed, natural = r.trail.track?.natural, relief = natural?.relief;
   if (relief) {
-    if (onReliefRock(relief, x)) return r.tread === 'granite' ? 'Good line · stay smooth' : r.offset < -.9 ? 'Pop off the ledges' : 'Pop or lift the nose over the holes';
+    if (onReliefRock(relief, x)) return 'Feather the brake · steer for the gap';
     for (const f of relief) {
       if (f.kind === 'berm' && x >= f.x0 - 20 && x <= f.x1) return 'Let the bank carry you · let go of Pop at the exit';
-      if (f.kind === 'rock' && x >= f.x0 - 24 && x < f.x0) return 'Brake · smooth right, holes middle, ledges left';
+      if (f.kind === 'rock' && x >= f.x0 - 24 && x < f.x0) return 'Brake to a crawl · first gap is left';
     }
   }
   if (r.brakeTurn) return r.brakeTurn;

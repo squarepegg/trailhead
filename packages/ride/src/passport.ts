@@ -65,6 +65,7 @@ function advice(kind: SectionKind, trouble: Trouble, mountain: boolean): string 
   switch (trouble.crash) {
     case 'tree': return 'Brake before the trees and steer through a gap, even if it takes you off the dirt.';
     case 'deck': return 'Line up before the ramp. Steer gently along the boards or take the dirt bypass.';
+    case 'boulder': return 'Brake to a crawl before the rocks and line up for the gap before you reach it.';
     case 'spinout': return 'Use a shorter tap of B. Let go and steer briefly into the slide to straighten the bike.';
     case 'washout': case 'cliff': return 'Brake earlier and ease off before steering into the bank.';
     case 'cased': case 'fell': return 'Carry more speed into the lip and release Space up the ramp.';

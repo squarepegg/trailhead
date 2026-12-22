@@ -24,7 +24,7 @@ test('Rock Lab drops straight in with a Pop button', async ({ page }) => {
   await expect(page.locator('[data-route="rock-lab"]')).toHaveClass(/picked/);
   expect(errors).toEqual([]);
 
-  for (const [name, at] of [['berm', 95], ['rock', 214]] as const) {
+  for (const [name, at] of [['berm', 95], ['rock', 221]] as const) {
     await page.goto(`/?trail=rock-lab&at=${at}`);
     await page.waitForFunction(() => !!window.__ride?.run, undefined, { polling: 50 });
     await page.keyboard.press('Enter');

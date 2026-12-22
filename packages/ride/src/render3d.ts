@@ -20,7 +20,7 @@ import { survey, type Site } from './high-country.ts';
 import { furniture } from './freestyle.ts';
 import { spectatorAreas } from './park-events.ts';
 import { banked, cliffSide, rollersFor, rootsFor, rutLine, secretBlend, treadAt, wallAt, wallHeight, WEAVES } from './tread.ts';
-import { onReliefRock, reliefHeight } from './relief.ts';
+import { onBoulder, onReliefRock, reliefHeight } from './relief.ts';
 import { linesFor, onLine, transferSlot, type TrailLine } from './lines.ts';
 import { lineScenery } from './line-scenery.ts';
 import { MountainAir } from './weather.ts';
@@ -2438,6 +2438,8 @@ class Group3D {
             if (dx >= 0 && dx <= 18 && (dx < .7 || e < .83 || (dx + e) % 4 < .74)) tmpc.setHex(0x35f4dc);
           }
         }
+        // Painted after the tread so a boulder never passes for a line.
+        if (reliefRock && onBoulder(relief, x, d)) tmpc.copy(chalk).lerp(shale, .25 * rand(i * 13 + j));
         if (rush && !(onTrail && (stripe || reliefRock))) {
           // Broken patches of cool canopy shade are baked into the dirt; the
           // actual firs cast sharper moving-edged shadows on top.

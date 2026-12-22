@@ -51,6 +51,7 @@ export interface Trace {
 const tips: Record<CrashCause, string> = {
   tree: 'Look for daylight between the trunks and leave room for both bar ends.',
   deck: 'Line up before the wood. Keep both wheels on the boards with small corrections.',
+  boulder: 'Brake to a crawl before the rocks and line up for the gap before you reach it.',
   washout: 'Brake before turning, then ease off to keep both tyres gripping.',
   spinout: 'Release B earlier. Tap the opposite direction to catch the rear wheel.',
   cliff: 'Give the exposed edge more room. Slow down before the chute.',

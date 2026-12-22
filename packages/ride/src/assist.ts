@@ -22,7 +22,8 @@ export function preferences(value: string | null): RideOptions {
  * so playback, timing and contact physics need no knowledge of assists. */
 export function assist(run: Run, c: Controls, options: RideOptions): Controls {
   const r = run.rush;
-  if (!r || r.wipeout) return c;
+  // Lines you have to pick are no test if an aid picks them.
+  if (!r || r.wipeout || r.trail.track?.natural?.relief) return c;
   const b = run.bike;
   if (b.grounded) {
     // A deliberate G stroke overrides the aid. Holding sprint never does.

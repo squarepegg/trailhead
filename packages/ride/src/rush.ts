@@ -7,6 +7,7 @@ import { A_LINE_SECRET, banked, cliffSide, cutDistance, ROLLERS, rollersFor, roo
 import type { Condition, CrewEvent } from './mountain.ts';
 import { CHUTE_LINE, LineRide } from './lines.ts';
 import type { Plan } from './plan.ts';
+import { onBoulder, onReliefRock } from './relief.ts';
 import type { Season } from './activity.ts';
 import { Handling } from './handling.ts';
 import { cos, sin } from './fmath.ts';
@@ -768,8 +769,8 @@ export class Rush {
         b.vx *= push;
         b.vy *= push;
       }
-      // Nobody pedals down a rock face.
-      if (c.pedal && b.ground.slope(b.x) < -.25) c = { ...c, pedal: false };
+      // In the rocks the bike only goes as fast as you let it. Sprint still pedals.
+      if (c.pedal && !c.sprint && onReliefRock(this.trail.track.natural.relief, b.x)) c = { ...c, pedal: false };
     }
     // Rider weight takes time to cross the bike. A one-tick tap at the
     // crest must not be equivalent to driving through the entire face.
@@ -822,7 +823,13 @@ export class Rush {
     }
     this.wild?.rideOut(b, this.offset, this.trail.track!);
     const touched = impact !== b.impactSeq;
-    if (this.stance !== undefined) this.#snag(b, start, c);
+    if (this.stance !== undefined) {
+      this.#snag(b, start, c);
+      if (!b.crashed && onBoulder(this.trail.track?.natural?.relief, b.x + .5 * b.tuning.wheelbase * b.facing, this.offset)) {
+        b.crashed = true;
+        b.crashCause = 'boulder';
+      }
+    }
     const obstacle = touched && (this.tread === 'bumps' || this.tread === 'roots' || this.tread === 'slab' ||
       b.surface === 'wood' || features.some(f => b.x + 0.5 >= f.x0 && b.x <= f.x1 &&
         (f.kind === 'swell' || f.kind === 'garden' || f.kind === 'logs' || f.kind === 'whoops' || f.kind === 'ledge')));

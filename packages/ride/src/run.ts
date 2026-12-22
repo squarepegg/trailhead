@@ -281,7 +281,7 @@ export type CrashCause = NonNullable<Bike['crashCause']> | 'cased' | 'fell' | 's
 /** What the game says on screen for each cause of a crash. */
 export const CRASH_TEXT: Record<CrashCause, string> = { head: 'WIPEOUT', landing: 'HARD LANDING', cased: 'CASED IT', overshot: 'TOO FAST: OVERSHOT THE LANDING',
   trick: 'BOTCHED A TRICK', loopout: 'LOOPED OUT', fell: 'SHORT: INTO THE GAP', stalled: 'STALLED', washout: 'WASHED OUT',
-  bars: 'OVER THE BARS', cliff: 'OVER THE EDGE', tree: 'HIT A TREE', deck: 'OFF THE PLANK', spinout: 'SPUN OUT' };
+  bars: 'OVER THE BARS', cliff: 'OVER THE EDGE', tree: 'HIT A TREE', boulder: 'HIT A BOULDER', deck: 'OFF THE PLANK', spinout: 'SPUN OUT' };
 
 /**
  * A crash on landing at `x` (the bike's middle; `wheels`, where its wheels touched), by where it came down on the jump it flew off (the last one whose lip is behind `x`): on a table's deck

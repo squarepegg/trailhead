@@ -200,7 +200,7 @@ export class Bike {
   frontOn = false;
   crashed = false;
   /** Why the last crash happened. */
-  crashCause: 'head' | 'landing' | 'trick' | 'loopout' | 'overshot' | 'bars' | 'tree' | 'deck' | null = null;
+  crashCause: 'head' | 'landing' | 'trick' | 'loopout' | 'overshot' | 'bars' | 'tree' | 'deck' | 'boulder' | null = null;
   /** Rider weight offset along the bike's up axis (m): negative loaded, positive pushed. */
   ext = 0;
   time = 0;

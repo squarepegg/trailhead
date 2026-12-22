@@ -9,6 +9,8 @@ export type ReliefFeature =
   | { kind: 'rock'; x0: number; x1: number }
   /** A smooth plate, a little proud of the rock around it. d moves from d0 to d1 along its length. */
   | { kind: 'slab'; x0: number; x1: number; d0: number; d1: number; half: number; rise: number }
+  /** Too big to roll or hop: touch it and you're off. */
+  | { kind: 'boulder'; x0: number; x1: number; d: number; half: number; rise: number }
   /** A shelf that levels out, then drops off at x1. */
   | { kind: 'ledge'; x0: number; x1: number; d: number; half: number; rise: number }
   /** A hollow with a rounded way in and an abrupt far lip at x1. */
@@ -28,6 +30,8 @@ function lift(f: ReliefFeature, x: number, d: number): number {
   if (x < f.x0 || x > f.x1) return 0;
   switch (f.kind) {
     case 'rock': return 0;
+    case 'boulder':
+      return f.rise * smooth((f.half - Math.abs(d - f.d)) / .3) * smooth(Math.min(x - f.x0, f.x1 - x) / .5);
     case 'berm': {
       const u = unit((d * f.side - f.foot) / (f.top - f.foot));
       return f.rise * u * u * smooth(Math.min(x - f.x0, f.x1 - x) / 11);
@@ -66,6 +70,13 @@ export function reliefSurface(features: readonly ReliefFeature[], x: number, d: 
     else if (f.kind === 'hole' && Math.abs(d - f.d) <= f.half) return 'blown';
   }
   return surface;
+}
+
+export function onBoulder(features: readonly ReliefFeature[] | undefined, x: number, d: number): boolean {
+  if (features) for (const f of features) {
+    if (f.kind === 'boulder' && x >= f.x0 && x <= f.x1 && Math.abs(d - f.d) < f.half - .1) return true;
+  }
+  return false;
 }
 
 export function onReliefRock(features: readonly ReliefFeature[] | undefined, x: number): boolean {
