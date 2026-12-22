@@ -68,6 +68,10 @@ button:focus-visible, #back:focus-visible { outline: 2px solid #ffab43; }
 }
 .stakes #hint { color: var(--ink); background: var(--paper); border: 2px solid var(--ink); border-radius: 2px; font-weight: 800; }
 .stakes #finish h2 { color: var(--gold); text-transform: uppercase; font-style: italic; font-weight: 950; }
+.native-stakes #c { z-index: 0; }
+.native-stakes :is(#stats, #focus, #hint, #back, #retry, #pads, #toast) { z-index: 1; }
+.native-stakes #finish { width: min(280px, calc(100% - 78px)); z-index: 2; }
+.native-stakes #intro { margin: 0 0 12px; }
 
 @media (orientation: portrait) {
   #modes { top: calc(max(8px, env(safe-area-inset-top)) + 48px); }

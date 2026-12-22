@@ -49,13 +49,12 @@ test('the lines prototype places the bike with a drag and follows a drawn swipe'
   expect(errors).toEqual([]);
 });
 
-test('High Stakes banks at the board ride arches and retries from the last one earned', async ({ page }, info) => {
+test('the High Stakes lab banks at arches and retries from the last one earned', async ({ page }, info) => {
   const errors: string[] = [];
   page.on('pageerror', error => errors.push(error.message));
   page.on('console', msg => { if (msg.type() === 'error') errors.push(msg.text()); });
   await installClock(page);
-  await page.goto('/');
-  await page.getByRole('link', { name: /High Stakes/ }).tap();
+  await page.goto('/lines.html?ride=stakes');
   await expect(page).toHaveTitle('High Stakes · Trailhead');
   await expect(page.getByRole('group', { name: 'Steering' })).toBeHidden();
   await expect(page.getByRole('meter', { name: 'Focus' })).toBeVisible();

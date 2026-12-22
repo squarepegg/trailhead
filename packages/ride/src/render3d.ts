@@ -1126,6 +1126,11 @@ export class Scene3D {
     return this.#course;
   }
 
+  /** The chase view and Draw gestures share the same physical trail surface. */
+  trailPoint(out: THREE.Vector3, x: number, d: number): THREE.Vector3 {
+    return this.#ground!.tyrePoint(out, x, d);
+  }
+
   get creekX(): number | undefined {
     return this.#ground?.creekX;
   }
@@ -1978,6 +1983,11 @@ class Group3D {
   at(x: number, d: number): [number, number, number] {
     const k = this.#course.plan.turn(x);
     return this.#atMetres(x, this.#lat(x, d, k), k);
+  }
+
+  tyrePoint(out: THREE.Vector3, x: number, d: number): THREE.Vector3 {
+    const [px, y, pz] = this.#atMetres(x, d, this.#course.plan.turn(x));
+    return out.set(px, y, pz);
   }
 
   /** Tyre marks, roots and loose stones already have a physical offset. Don't widen them again. */

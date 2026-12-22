@@ -102,7 +102,7 @@ function trailBoard(s: LodgeState, selected: TrailCard, rows: TrailCard[]) {
       <button data-page="goals" aria-label="Medals and goals" title="Medals and goals">${icon('goals')} Goals ${s.trails.filter(t => t.medal).length}/${s.trails.length}</button></div>
     <button class="dispatch learn" data-meadow><span><small>First ride · green trail</small><strong>Quick drop · Meadow Run</strong>Steer gently. Hold Shift or Sprint to pedal harder. Crouch, then release downhill to pump.</span>${icon('drop')}</button>
     <button class="dispatch" data-lab><span><small>Test trail · new handling</small><strong>Rock Lab</strong>Rail two banks, then pick your way down the rock.</span>${icon('drop')}</button>
-    <a class="dispatch stakes-ride" href="./lines.html?ride=stakes"><span><small>Draw descent · risk and reward</small><strong>High Stakes</strong>Draw your line. Bank at gold arches or carry your points into the final gap.</span>${icon('drop')}</a>
+    <a class="dispatch stakes-ride" href="./high-stakes.html"><span><small>A-Line Rush · Draw descent</small><strong>High Stakes</strong>Draw your line through A-Line. Bank at gold arches or send the upper transfer.</span>${icon('drop')}</a>
     ${needsHomeScreen ? '<p class="note"><b>Play full screen</b> · Tap Share, then Add to Home Screen. Open Trailhead from there and turn your phone sideways.</p>' : ''}
     <button class="bulletin" data-desk="hub">${icon('lift')} Mountain village <small>Explore · Race · Play online</small>${icon('drop')}</button>
     <button class="bulletin" data-page="today">${icon('flag')} Today at the park <small>${Number(s.dailyDone) + Number(s.eventDone)}/2</small>${icon('drop')}</button>
