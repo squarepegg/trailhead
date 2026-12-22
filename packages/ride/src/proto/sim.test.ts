@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest';
 import { FOCUS_SECONDS, PUMP, SLOW, TAP_COST, Sim, type Mode, type PathPoint, type Trick } from './sim.ts';
-import { BERM, JUMP, LENGTH, LINES, STEP_UP } from './world.ts';
+import { BERM, CHECKPOINTS, GAP, JUMP, LAST_BANK, LENGTH, LINES, STEP_UP } from './world.ts';
 
 const DT = 1 / 120;
 
@@ -154,6 +154,72 @@ it('does not trick on an ordinary hop, a late flick or in Place', () => {
   expect(place.air).toBeGreaterThan(0);
   place.flick('tabletop');
   expect(ride(place, []).banked).toBe(0);
+});
+
+function stakesRide(roll: boolean) {
+  const sim = new Sim('draw', true);
+  sim.draw([{ s: 36, d: 1.5 }, { s: 82, d: 1.5 }, { s: 100, d: 1.4 }]);
+  sim.tapPop({ s: 65, d: 1.5 });
+  ride(sim, [], CHECKPOINTS[0]);
+  const archFocus = sim.focus;
+  sim.draw([{ s: 106, d: 1.5 }, { s: 127, d: 1.5 }, { s: 138, d: 1.1 },
+    { s: 143, d: roll ? -1.1 : 1.5 }, { s: LENGTH, d: roll ? -1.1 : 1.5 }]);
+  sim.tapPop({ s: STEP_UP.s - 2.5, d: 1.5 });
+  return { sim, archFocus };
+}
+
+it('banks the berm, then banks the rock step on a clean left rollout with no jump', () => {
+  const { sim } = stakesRide(true), berm = sim.banked;
+  expect(berm).toBeGreaterThan(100);
+  ride(sim, [], LAST_BANK);
+  expect(sim.banked).toBe(berm + 250);
+  expect(sim.risk).toBe(0);
+  ride(sim, [], JUMP.lip + 5);
+  expect(sim.air).toBe(0);
+  expect(ride(sim, []).finished).toBe(true);
+  expect(sim.banked).toBe(berm + 250);
+});
+
+it('can carry the step points over the gap, land a trick and bank the full payout once', () => {
+  const { sim } = stakesRide(false), berm = sim.banked;
+  ride(sim, [], JUMP.lip);
+  expect(sim.banked).toBe(berm);
+  expect(sim.risk).toBe(250);
+  expect(sim.trickWindow).toBe(true);
+  sim.flick('tabletop');
+  ride(sim, [], LENGTH - 1);
+  expect(sim.risk).toBe(250 + GAP.bonus + 150);
+  expect(sim.banked).toBe(berm);
+  expect(ride(sim, []).finished).toBe(true);
+  expect(sim.banked).toBe(berm + 250 + GAP.bonus + 150);
+  const banked = sim.banked;
+  sim.step(DT, { brake: false, load: false });
+  expect(sim.banked).toBe(banked);
+});
+
+it.each([false, true])('a short gap loses only unbanked score and restores the last earned arch (banked left: %s)', roll => {
+  const { sim, archFocus } = stakesRide(roll), berm = sim.banked;
+  ride(sim, [], LAST_BANK - 6);
+  while (sim.s < LAST_BANK) sim.step(DT, { brake: true, load: false });
+  const banked = roll ? berm + 250 : berm;
+  const checkpointFocus = roll ? sim.focus : archFocus;
+  if (roll) sim.draw([{ s: LAST_BANK + 3, d: 1.5 }, { s: LENGTH, d: 1.5 }]);
+  sim.slow(3);
+  // Scrub speed on the approach, then let the ramp launch as usual.
+  while (sim.s < JUMP.lip) sim.step(DT, { brake: true, load: false });
+  expect(sim.trickWindow).toBe(true);
+  sim.flick('whip-left');
+  sim.tapPop({ s: LENGTH - 2, d: 1.5 });
+  ride(sim, []);
+  expect(sim.message).toMatch(roll ? /^SHORT ON THE GAP$/ : /^SHORT ON THE GAP · lost 250$/);
+  expect(sim.risk).toBe(0);
+  expect(sim.banked).toBe(banked);
+  while (sim.down > 0) sim.step(DT, { brake: false, load: false });
+  expect(sim.s).toBe(roll ? LAST_BANK : CHECKPOINTS[0]);
+  expect(sim.focus).toBe(checkpointFocus);
+  expect(sim.path).toEqual([]);
+  expect(sim.pops).toEqual([]);
+  expect(sim.trick).toBeNull();
 });
 
 it('slows time only while focus lasts, however long the finger stays down', () => {

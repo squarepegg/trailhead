@@ -1,5 +1,5 @@
 /** Placement riding: the player says where the bike should be and the bike goes there. No balance, no drift. */
-import { BERM, BOULDERS, CHECKPOINTS, GRADE, HALF, JUMP, LENGTH, STEP_UP, bankSlope, curvature, rightEdge } from './world.ts';
+import { BERM, BOULDERS, CHECKPOINTS, GAP, GRADE, HALF, JUMP, LAST_BANK, LENGTH, STEP_UP, bankSlope, curvature, rightEdge } from './world.ts';
 
 export type Mode = 'place' | 'draw';
 export type Trick = 'whip-left' | 'whip-right' | 'tabletop';
@@ -79,7 +79,11 @@ export class Sim {
   /** The current flight was planned by a tap, which must be better placed to clear the step. */
   #planned = false;
 
-  constructor(mode: Mode = 'place') { this.mode = mode; }
+  readonly stakes: boolean;
+  constructor(mode: Mode = 'place', stakes = false) {
+    this.stakes = stakes;
+    this.mode = stakes ? 'draw' : mode;
+  }
 
   /** `place`: move the target by a drag, in metres. */
   drag(dd: number): void {
@@ -88,6 +92,7 @@ export class Sim {
 
   /** `draw`: a new stroke replaces everything from where it starts. */
   draw(points: readonly PathPoint[]): void {
+    if (this.down > 0 || this.finished) return;
     const stroke: PathPoint[] = [];
     for (const p of points) {
       if (p.s > this.s + .5 && (!stroke.length || p.s > stroke.at(-1)!.s + .2)) stroke.push({ s: p.s, d: p.d });
@@ -114,6 +119,16 @@ export class Sim {
   #earn(points: number): void {
     this.risk += points;
     this.focus = Math.min(1, this.focus + points / FOCUS_POINTS);
+  }
+
+  #bank(at: number): void {
+    const points = Math.round(this.risk);
+    this.#checkpoint = at;
+    this.#checkpointFocus = this.focus;
+    this.banked += points;
+    this.risk = 0;
+    this.finished = at === LENGTH;
+    if (this.stakes || points) this.#say(points ? `BANKED +${points}` : 'CHECKPOINT');
   }
 
   #follow(): void {
@@ -175,19 +190,14 @@ export class Sim {
       return;
     }
     const from = this.s;
+    let landing = false;
     if (this.mode === 'draw') this.#follow();
     if (this.#airTime > 0) {
       this.#airTime = Math.max(0, this.#airTime - dt);
       const u = 1 - this.#airTime / (this.#jump ? JUMP_AIR : AIR);
       this.air = (this.#jump ? 10 : 3.2) * u * (1 - u);
-      if (this.#jump && !this.#airTime) {
-        this.#jump = false;
-        if (this.#trick) {
-          this.#earn(TRICK_POINTS);
-          this.#say(`${TRICK_LABEL[this.#trick.kind]} +${TRICK_POINTS}`);
-          this.#trick = null;
-        }
-      }
+      landing = this.#jump && !this.#airTime;
+      if (landing) this.#jump = false;
     } else {
       // Settle onto the target quickly, but never slide sideways faster than the wheels roll.
       const want = (this.target - this.d) * (1 - Math.exp(-dt * 11));
@@ -223,7 +233,7 @@ export class Sim {
     this.v = Math.max(2, Math.min(14 + this.boost, this.v + accel * dt));
     this.s += this.v * dt;
     this.d = Math.max(-HALF + .1, Math.min(rightEdge(this.s) - .1, this.d));
-    if (from < JUMP.lip && this.s >= JUMP.lip && !this.#airTime) {
+    if (from < JUMP.lip && this.s >= JUMP.lip && !this.#airTime && (!this.stakes || this.d >= GAP.edge)) {
       this.#jump = true;
       this.#airTime = JUMP_AIR;
     }
@@ -236,14 +246,23 @@ export class Sim {
       this.#earn(250);
       this.#say('CLEAN STEP +250');
     }
-    const next = CHECKPOINTS.find(c => c > from && c <= this.s);
-    if (next !== undefined) {
-      this.#checkpoint = next;
-      this.#checkpointFocus = this.focus;
-      if (this.risk >= 1) this.#say(`BANKED ${Math.round(this.risk)}`);
-      this.banked += Math.round(this.risk);
-      this.risk = 0;
-      this.finished = next === LENGTH;
+    if (this.stakes) {
+      if (this.d >= GAP.edge && this.s > GAP.from && this.s < GAP.to && !this.#airTime) {
+        return this.#crash('SHORT ON THE GAP');
+      }
+      if (from < LAST_BANK && this.s >= LAST_BANK && this.d < GAP.edge) this.#bank(LAST_BANK);
     }
+    if (landing) {
+      const bonus = this.stakes && this.s >= GAP.to && this.#checkpoint < LAST_BANK ? GAP.bonus : 0;
+      const trick = this.#trick;
+      this.#trick = null;
+      if (bonus || trick) {
+        const points = bonus + (trick ? TRICK_POINTS : 0);
+        this.#earn(points);
+        this.#say(`${trick ? TRICK_LABEL[trick.kind] : 'CLEAN GAP'} +${points}`);
+      }
+    }
+    const next = CHECKPOINTS.find(c => c > from && c <= this.s);
+    if (next !== undefined) this.#bank(next);
   }
 }

@@ -3,7 +3,7 @@ import './proto.css';
 import { mountGameMode } from '../game-mode.ts';
 import { Sim, type Input, type Mode, type PathPoint } from './sim.ts';
 import { View } from './view.ts';
-import { JUMP, LENGTH } from './world.ts';
+import { JUMP, LAST_BANK, LENGTH } from './world.ts';
 
 declare global {
   interface Window {
@@ -34,9 +34,17 @@ const focusMeter = $('focus'), focusFill = focusMeter.querySelector('i')!;
 const toast = $('toast'), finish = $('finish'), hint = $('hint');
 const modeButtons = document.querySelectorAll<HTMLButtonElement>('#modes button');
 
-const view = new View(canvas);
-let mode: Mode = localStorage.getItem(MODE_KEY) === 'draw' ? 'draw' : 'place';
-let sim = new Sim(mode);
+const stakes = new URLSearchParams(location.search).get('ride') === 'stakes';
+const view = new View(canvas, stakes);
+let mode: Mode = stakes || localStorage.getItem(MODE_KEY) === 'draw' ? 'draw' : 'place';
+let sim = new Sim(mode, stakes);
+if (stakes) {
+  document.title = 'High Stakes · Trailhead';
+  $('modes').hidden = true;
+  $('ride-name').hidden = false;
+  $('back').textContent = '‹ Trail board';
+  $('retry').textContent = 'Restart run';
+}
 window.__proto = { get sim() { return sim; }, view };
 
 /** The one finger on the trail: where it last was (`place`) and the line it has swiped (`draw`). */
@@ -55,7 +63,7 @@ let said = 0;
 let toastTimer = 0;
 
 function restart(): void {
-  sim = new Sim(mode);
+  sim = new Sim(mode, stakes);
   acc = said = 0;
   finger = null;
   tapped = false;
@@ -163,7 +171,7 @@ interface Result { score: number; time: number }
 
 function showFinish(): void {
   finger = null;
-  const key = `ride-lines-best-${mode}-${LENGTH}`;
+  const key = stakes ? 'ride-high-stakes-best-v1' : `ride-lines-best-${mode}-${LENGTH}`;
   const old = JSON.parse(localStorage.getItem(key) ?? 'null') as Result | null;
   const now: Result = { score: sim.banked, time: sim.time };
   const better = !old || now.score > old.score || (now.score === old.score && now.time < old.time);
@@ -172,8 +180,18 @@ function showFinish(): void {
   $('score').textContent = String(now.score);
   $('time').textContent = `${now.time.toFixed(1)} s`;
   $('crashes').textContent = String(sim.crashes);
-  $('best-label').textContent = `${better ? 'New best' : 'Best'} (${mode})`;
+  $('best-label').textContent = stakes ? (better ? 'New best' : 'Best') : `${better ? 'New best' : 'Best'} (${mode})`;
   $('best').textContent = `${best.score} · ${best.time.toFixed(1)} s`;
+  if (stakes) {
+    const cleanKey = `${key}-clean`;
+    const previous = JSON.parse(localStorage.getItem(cleanKey) ?? 'null') as Result | null;
+    const clean = !sim.crashes && (!previous || now.score > previous.score || (now.score === previous.score && now.time < previous.time));
+    if (clean) localStorage.setItem(cleanKey, JSON.stringify(now));
+    const record = clean ? now : previous;
+    $('finish-title').textContent = sim.crashes ? 'Finished' : 'Clean finish';
+    $('clean-label').hidden = $('clean-best').hidden = false;
+    $('clean-best').textContent = record ? `${record.score} · ${record.time.toFixed(1)} s` : '—';
+  }
   finish.hidden = false;
 }
 
@@ -203,7 +221,10 @@ function hud(): void {
   rail.hidden = sim.rail <= 0;
   if (!rail.hidden) railFill.style.transform = `scaleX(${sim.rail})`;
   showFocus();
-  const cue = mode === 'draw' && sim.trickWindow ? AIR_HINT
+  const cue = sim.trickWindow ? AIR_HINT : stakes
+    ? sim.s >= LAST_BANK - 13 && sim.s < JUMP.lip
+      ? 'Left: bank and roll · Right: skip the bank and clear the gap for +300. Carry speed.'
+      : 'Draw your line · Tap to pump or pop · Gold arches bank points'
     : mode === 'draw' && sim.s >= JUMP.approach - 12 && sim.s < JUMP.lip ? JUMP_HINT : HINT[mode];
   if (hint.textContent !== cue) hint.textContent = cue;
   popButton.classList.toggle('held', popping.size > 0);
@@ -233,6 +254,7 @@ function frame(now: number): void {
     input.brake = braking.size > 0;
     input.load = popping.size > 0 || tapped;
     sim.step(STEP, input);
+    if (sim.down > 0) finger = null;
     tapped = false;
   }
   view.render(sim, dt);

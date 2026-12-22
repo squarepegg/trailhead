@@ -2,8 +2,8 @@
 import * as THREE from 'three';
 import { PUMP, type PathPoint, type Sim } from './sim.ts';
 import {
-  BERM, BOULDERS, CHECKPOINTS, GRADE, HALF, JUMP, LENGTH, LINES, ROCKS, STEP_UP,
-  bankSlope, centre, curvature, height, rightEdge, type Pose,
+  BERM, BOULDERS, CHECKPOINTS, GAP, GRADE, HALF, JUMP, LAST_BANK, LENGTH, LINES, ROCKS, STEP_UP,
+  bankSlope, centre, curvature, height, rightEdge, stakesHeight, type Pose,
 } from './world.ts';
 
 /** Course range that gets drawn, and the spacing world.ts samples its spine at. */
@@ -26,17 +26,17 @@ const noise = (x: number, y: number, z = 0) => {
 };
 
 /** Fill the cross-section at `s`: offsets right of centre and heights above the graded centreline, left to right. */
-function section(s: number, ds: Float64Array, ys: Float64Array): void {
+function section(s: number, ds: Float64Array, ys: Float64Array, surface: typeof height): void {
   const edge = rightEdge(s), k = curvature(s);
   // The inside verge must not reach past the bend's centre or it folds over itself.
   const far = k > 0 ? Math.min(16, .85 / k) : 16;
-  const lip = height(s, edge);
+  const lip = surface(s, edge);
   ds[0] = -far; ys[0] = -7;
   ds[1] = -HALF - 3; ys[1] = -1.2;
   ds[2] = -HALF - .6; ys[2] = -.08;
   for (let j = 0; j <= ACROSS; j++) {
     const d = -HALF + (edge + HALF) * j / ACROSS;
-    ds[3 + j] = d; ys[3 + j] = height(s, d);
+    ds[3 + j] = d; ys[3 + j] = surface(s, d);
   }
   const r = ACROSS + 4;
   ds[r] = edge + .6; ys[r] = lip - .06;
@@ -47,7 +47,7 @@ function section(s: number, ds: Float64Array, ys: Float64Array): void {
 /** Height above the graded centreline anywhere across the section, verge included. */
 function sectionHeight(s: number, d: number): number {
   const ds = new Float64Array(COLUMNS), ys = new Float64Array(COLUMNS);
-  section(s, ds, ys);
+  section(s, ds, ys, height);
   let j = 1;
   while (j < COLUMNS - 1 && ds[j]! < d) j++;
   const a = ds[j - 1]!, b = ds[j]!, t = clamp((d - a) / (b - a), 0, 1);
@@ -81,7 +81,8 @@ const TONE = {
 };
 
 /** The terrain, in chunks so that off-screen and off-ray parts are skipped. UVs hold (s, d) for picking. */
-function terrain(material: THREE.Material): THREE.Mesh[] {
+function terrain(material: THREE.Material, stakes: boolean): THREE.Mesh[] {
+  const surface = stakes ? stakesHeight : height;
   const chunks: THREE.Mesh[] = [], colour = new THREE.Color();
   let ds0 = new Float64Array(COLUMNS), ys0 = new Float64Array(COLUMNS);
   let ds1 = new Float64Array(COLUMNS), ys1 = new Float64Array(COLUMNS);
@@ -99,12 +100,14 @@ function terrain(material: THREE.Material): THREE.Mesh[] {
       uv[n * 2 + 1] = d;
       n++;
     };
-    section(from, ds0, ys0);
+    section(from, ds0, ys0, surface);
     for (let s = from; s < to; s++) {
-      section(s + 1, ds1, ys1);
+      section(s + 1, ds1, ys1, surface);
       const a = centre(s), b = centre(s + 1);
       for (let j = 0; j < COLUMNS - 1; j++) {
-        groundColour(colour, s + .5, j, (ds0[j]! + ds0[j + 1]!) / 2);
+        const d = (ds0[j]! + ds0[j + 1]!) / 2;
+        if (stakes && s >= GAP.from && s < GAP.to && d >= GAP.edge && j < 3 + ACROSS) colour.set('#453a39');
+        else groundColour(colour, s + .5, j, d);
         vertex(a, s, ds0[j]!, ys0[j]!);
         vertex(a, s, ds0[j + 1]!, ys0[j + 1]!);
         vertex(b, s + 1, ds1[j]!, ys1[j]!);
@@ -126,10 +129,10 @@ function terrain(material: THREE.Material): THREE.Mesh[] {
 }
 
 /** Append a band lying on the surface from `s0` to `s1`. */
-function band(out: number[], s0: number, s1: number, d: (s: number) => number, half: (s: number) => number, lift: number): void {
+function band(out: number[], s0: number, s1: number, d: (s: number) => number, half: (s: number) => number, lift: number, surface = height): void {
   const steps = Math.max(1, Math.ceil((s1 - s0) / .5));
   const push = (s: number, side: number) => {
-    const across = d(s) + side * half(s), p = at(s, across, height(s, across) + lift);
+    const across = d(s) + side * half(s), p = at(s, across, surface(s, across) + lift);
     out.push(p.x, p.y, p.z);
   };
   for (let i = 0; i < steps; i++) {
@@ -148,7 +151,7 @@ function paint(positions: number[], colour: string, opacity: number): THREE.Mesh
   }));
 }
 
-function chalk(): THREE.Mesh[] {
+function chalk(stakes: boolean): THREE.Mesh[] {
   const meshes = LINES.map(line => {
     const points = line.points, out: number[] = [];
     const d = (s: number) => {
@@ -167,7 +170,20 @@ function chalk(): THREE.Mesh[] {
   band(stripe, BERM.s0 + 2, BERM.s1 - 2, () => aim, s => .24 * Math.min(1, (s - BERM.s0) / 8, (BERM.s1 - s) / 8), .035);
   meshes.push(paint(stripe, '#ffdf9e', .85));
   const lip: number[] = [];
-  band(lip, JUMP.lip - .5, JUMP.lip, () => 0, () => HALF - .12, .05);
+  if (stakes) {
+    const lane = (GAP.edge + HALF) / 2;
+    const width = HALF - lane - .08;
+    band(lip, JUMP.lip - .6, JUMP.lip, () => lane, () => width, .05, stakesHeight);
+    const gold: number[] = [], bold: number[] = [];
+    for (let s = LAST_BANK - 5; s < GAP.from; s += 1.5) {
+      band(gold, s, s + .8, () => -1.1, () => .12, .05, stakesHeight);
+      band(bold, s, s + .8, () => lane, () => .12, .05, stakesHeight);
+    }
+    band(gold, LAST_BANK - .35, LAST_BANK + .15, () => (GAP.edge - HALF) / 2, () => (HALF + GAP.edge) / 2 - .08, .05);
+    meshes.push(paint(gold, '#ffd66c', .95), paint(bold, '#ff934e', .95));
+  } else {
+    band(lip, JUMP.lip - .5, JUMP.lip, () => 0, () => HALF - .12, .05);
+  }
   meshes.push(paint(lip, '#8fe3ff', .9));
   return meshes;
 }
@@ -225,11 +241,11 @@ function rocks(material: THREE.Material): THREE.Object3D[] {
   return out;
 }
 
-function arches(material: (colour: string) => THREE.Material): THREE.Group[] {
+function arches(material: (colour: string) => THREE.Material, stakes: boolean): THREE.Group[] {
   const box = new THREE.BoxGeometry(1, 1, 1);
-  return CHECKPOINTS.map(s => {
+  return (stakes ? [CHECKPOINTS[0], LAST_BANK, LENGTH] : CHECKPOINTS).map(s => {
     const group = new THREE.Group(), finish = s === LENGTH;
-    const left = -HALF - .25, right = rightEdge(s) + .25, tall = 2.9;
+    const left = -HALF - .25, right = s === LAST_BANK ? GAP.edge : rightEdge(s) + .25, tall = 2.9;
     const add = (colour: string, x: number, y: number, w: number, h: number) => {
       const mesh = new THREE.Mesh(box, material(colour));
       mesh.position.set(x, y, 0);
@@ -389,9 +405,11 @@ export class View {
   /** The lens for this screen, and how far a pump has stretched it (0..1). */
   #fov = 48;
   #rush = 0;
+  #surface: typeof height;
 
-  constructor(canvas: HTMLCanvasElement) {
+  constructor(canvas: HTMLCanvasElement, stakes = false) {
     this.#canvas = canvas;
+    this.#surface = stakes ? stakesHeight : height;
     this.#renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
     const scene = this.#scene;
     scene.background = new THREE.Color(SKY);
@@ -413,9 +431,9 @@ export class View {
       this.#spine.set([c.x, c.y, c.z, c.heading], i * 4);
     }
 
-    this.#ground = terrain(vertexColoured);
+    this.#ground = terrain(vertexColoured, stakes);
     this.#valley = new THREE.Mesh(new THREE.PlaneGeometry(500, 500).rotateX(-Math.PI / 2), new THREE.MeshLambertMaterial({ color: '#7d7042' }));
-    scene.add(this.#valley, ...this.#ground, ...chalk(), ...rocks(vertexColoured), ...arches(flat), ...scenery(flat));
+    scene.add(this.#valley, ...this.#ground, ...chalk(stakes), ...rocks(vertexColoured), ...arches(flat, stakes), ...scenery(flat));
 
     this.#bike = bike(flat);
     this.#bike.body.position.y = -.7;
@@ -511,7 +529,7 @@ export class View {
     for (let side = 0; side < 2; side++) {
       const across = d + (side ? .13 : -.13), v = (i * 2 + side) * 3;
       p[v] = c.x + Math.cos(c.heading) * across;
-      p[v + 1] = c.y + height(s, across) + .07;
+      p[v + 1] = c.y + this.#surface(s, across) + .07;
       p[v + 2] = c.z + Math.sin(c.heading) * across;
     }
   }
@@ -542,7 +560,7 @@ export class View {
   #popVertex(vertex: number, s: number, d: number): void {
     const c = this.#centre(s), p = this.#popPositions.array, v = vertex * 3;
     p[v] = c.x + Math.cos(c.heading) * d;
-    p[v + 1] = c.y + height(s, d) + .09;
+    p[v + 1] = c.y + this.#surface(s, d) + .09;
     p[v + 2] = c.z + Math.sin(c.heading) * d;
   }
 
@@ -587,8 +605,8 @@ export class View {
     this.#camD += (d * .7 - this.#camD) * ease(5);
     this.#crouch += ((sim.loading && !down ? 1 : 0) - this.#crouch) * ease(16);
 
-    const surface = height(s, d), slope = bankSlope(s, d), k = curvature(s);
-    const c = this.#put(this.#root.position, s, d, surface + sim.air);
+    const surface = this.#surface(s, d), slope = bankSlope(s, d), k = curvature(s);
+    const c = this.#put(this.#root.position, s, d, (sim.air > 0 ? height(s, d) : surface) + sim.air);
     const yaw = -c.heading - clamp(Math.atan2(this.#slide, Math.max(3, sim.v)), -.45, .45);
     this.#root.rotation.set(PITCH + sim.air * .25, yaw, 0, 'YXZ');
     // Positive z rolls left: with the wall and into the left-hander, against a move to the right.
@@ -623,8 +641,8 @@ export class View {
     this.#planned(sim);
 
     const camera = this.#camera, back = s - 6, ahead = s + 8, aim = this.#camD * .6;
-    this.#put(camera.position, back, this.#camD, height(back, this.#camD) + 4.4 + sim.air * .3);
-    this.#put(this.#look, ahead, aim, height(ahead, aim) * .6 + .2);
+    this.#put(camera.position, back, this.#camD, Math.max(0, this.#surface(back, this.#camD)) + 4.4 + sim.air * .3);
+    this.#put(this.#look, ahead, aim, Math.max(0, this.#surface(ahead, aim)) * .6 + .2);
     camera.lookAt(this.#look);
     // A pump widens the lens, so the extra speed can be seen and not only read.
     this.#rush += (Math.min(1, sim.boost / PUMP) - this.#rush) * ease(8);
