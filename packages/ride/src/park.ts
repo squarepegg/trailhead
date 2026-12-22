@@ -13,6 +13,9 @@ import { CREW } from './rivals.ts';
 import { LONG_RIDES } from './long-rides.ts';
 import { NATURAL_RIDES } from './natural-rides.ts';
 import { KNIFE_EDGE } from './knife-edge.ts';
+import { EXTREME_RIDES } from './extreme-rides.ts';
+import { RIOT } from './riot.ts';
+import { forkCourse } from './forks.ts';
 import type { Difficulty } from './mountain.ts';
 import { wildCourse, type Wild } from './wild.ts';
 
@@ -314,7 +317,7 @@ export const HIGH_ROAD: Trail = {
 };
 
 export const DOWNHILL: readonly Trail[] = [MEADOW_RUN, CRANK_IT_UP, B_LINE, A_LINE_RUSH, DIRT_MERCHANT, DEADFALL, GAUNTLET];
-export const RIDES: readonly Trail[] = [...LONG_RIDES, ...NATURAL_RIDES, KNIFE_EDGE, ...DOWNHILL];
+export const RIDES: readonly Trail[] = [...LONG_RIDES, ...NATURAL_RIDES, KNIFE_EDGE, ...EXTREME_RIDES, RIOT, ...DOWNHILL];
 
 export const TRAILS: readonly (Trail & { real: RealTrail; grade: Exclude<TrailGrade, 'green'> })[] = [
   {
@@ -677,7 +680,7 @@ export function buildTrail(trail: Trail, event?: Course['event'], difficulty: Di
   // Restart before the braking bumps or on the berm exit, never at the foot of
   // a jump without its run-in. The park reference rider doesn't steer or scrub.
   const natural = trail.track?.natural;
-  const checkpoints = racing
+  const checkpoints = trail.id === RIOT.id ? [0, 279, 427, 575, 700, 810, 1100, 1298, 1430, 1635, 1980, 2149, 2290] : racing
     ? [0, ...turns.flatMap(f => [f.x0 - (natural ? 20 : 12), f.x1])]
     : [0, ...sections.slice(1, -1).map((s) => s.x0)];
   const respawn = racing ? checkpoints.map((_, i) => natural && i % 2 ? 8 : GATE_SPEED)
@@ -695,7 +698,9 @@ export function buildTrail(trail: Trail, event?: Course['event'], difficulty: Di
   if (trail.wild && difficulty !== 'simulation') {
     trail = { ...trail, wild: wildCourse(trail.wild, difficulty, trail.grade, ground.length) };
   }
-  return { ground, stretches: [stretch], features: p.features, plan, checkpoints, respawn, trail, field, event };
+  const course: Course = { ground, stretches: [stretch], features: p.features, plan, checkpoints, respawn, trail, field, event };
+  if (trail.id === RIOT.id) course.detour = forkCourse(course);
+  return course;
 }
 
 /**

@@ -127,7 +127,7 @@ function crewBot(i: number, run: Run, party: boolean, tactic = 0): Rival['bot'] 
       }
     }
     if (player && lead > 2 && b.grounded && !lap.rush!.takeoff) {
-      const jump = lap.course.features.find(f => f.lip !== undefined && b.x < f.x1);
+      const jump = lap.line.features.find(f => f.lip !== undefined && b.x < f.x1);
       const approach = jump ? jump.x0 - b.x : Infinity;
       if (approach > 22) {
         c.pedal = false;

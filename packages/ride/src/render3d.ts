@@ -6,6 +6,7 @@ import { signatureScenery } from './signature-scenery.ts';
 import { signaturePalette } from './signature.ts';
 import { livingScenery } from './living-scenery.ts';
 import { wildScenery } from './wild-scenery.ts';
+import { FORKS } from './forks.ts';
 import { wildLift, type WildSpan } from './wild.ts';
 import { dressLeague } from './league-scenery.ts';
 import { remoteRiders, roomSpectating } from './rooms.ts';
@@ -18,7 +19,7 @@ import { traverseScenery } from './traverse-scenery.ts';
 import { survey, type Site } from './high-country.ts';
 import { furniture } from './freestyle.ts';
 import { spectatorAreas } from './park-events.ts';
-import { banked, cliffSide, rollersFor, rootsFor, rutLine, secretBlend, treadAt, WEAVES } from './tread.ts';
+import { banked, cliffSide, rollersFor, rootsFor, rutLine, secretBlend, treadAt, wallAt, wallHeight, WEAVES } from './tread.ts';
 import { linesFor, onLine, transferSlot, type TrailLine } from './lines.ts';
 import { lineScenery } from './line-scenery.ts';
 import { MountainAir } from './weather.ts';
@@ -95,6 +96,8 @@ const mountainColumns = [...mountainSide.map(d => -d).reverse(), 0, ...mountainS
 // not the unexpanded column coordinates used to lay out terrain and ink strokes.
 function bankRise(x: number, turn: number, d: number, trail: Course['trail']): number {
   const natural = trail?.track?.natural;
+  const timber = wallAt(x, natural);
+  if (timber) return wallHeight(timber, x, d);
   if (turn * d >= 0 || (natural && !banked(x, natural))) return 0;
   const width = ridingWidth(turn, d, x, trail);
   return (width - ridingWidth(0, d, x, trail)) * 1.4 * Math.min(1, Math.abs(d) / width) ** 2;
@@ -465,7 +468,7 @@ class BikeModel {
 
   /** Both the chase rider and each rival use their own heading, tyre line and suspension. */
   update(run: View['run'], here: Pose, squash = 0, sideLean = 0, fall = wipeoutProgress(run)): void {
-    const { bike: b, rush, course, freestyle } = run;
+    const { bike: b, rush, line: course, freestyle } = run;
     const kit = this.#kit;
     kit.mud.value = rush?.handling.mud ?? 0;
     this.#lamp.visible = run.condition === 'night';
@@ -492,6 +495,8 @@ class BikeModel {
       const grade = course.ground.slope(b.x);
       pitch += Math.atan(grade * Math.cos(heading) + (front - rear) / b.tuning.wheelbase) - Math.atan(grade);
     }
+    const timber = contact && wallAt(b.x, course.trail?.track?.natural);
+    if (timber && rise > 0) sideLean -= timber.side * Math.atan(2 * rise / (Math.abs(offset) - .6));
     this.root.rotation.set(sideLean, -here.h - heading, fallen ? 0 : pitch, 'YZX');
 
     const pose = fallen ? null : b.jumpTricks.pose;
@@ -1124,7 +1129,7 @@ export class Scene3D {
   photoSubject(): THREE.Vector3 {
     if (this.#helmet && this.#run) {
       const run = this.#run;
-      this.#bike.update(run, run.course.plan.at(run.bike.x), this.#squash);
+      this.#bike.update(run, run.line.plan.at(run.bike.x), this.#squash);
     }
     if (this.#fallen) return this.#bike.fallPosition(V(0, 0));
     const target = this.#bike.root.position.clone();
@@ -1138,7 +1143,7 @@ export class Scene3D {
     draw: (renderer: THREE.WebGLRenderer, scene: THREE.Scene) => void, rival: number | 'field' | null = 'field'): void {
     const run = this.#run;
     if (!run) return;
-    const { course, bike: b } = run;
+    const { line: course, bike: b } = run;
     const here = course.plan.at(b.x);
     const visibility = this.#rivals.map(m => m.root.visible);
     const ghost = this.#personalBest?.root;
@@ -1166,7 +1171,7 @@ export class Scene3D {
       for (const [i, model] of this.#rivals.entries()) {
         const other = run.rivals[i]?.run;
         model.root.visible = !!other && (rival === 'field' ? !other.dead : i === rival);
-        if (model.root.visible && other && !visibility[i]) model.update(other, course.plan.at(other.bike.x));
+        if (model.root.visible && other && !visibility[i]) model.update(other, other.line.plan.at(other.bike.x));
       }
       for (const [root, g] of this.#inkBikes) if (root.visible) g.u.uInkAnchor.value.copy(root.position);
       lighting(camera, condition, false);
@@ -1356,14 +1361,14 @@ export class Scene3D {
       const gap = other.bike.x - run.bike.x;
       const apart = Math.abs((other.rush?.offset ?? 0) - (run.rush?.offset ?? 0));
       model.root.visible = this.#spectating || (helmet ? gap > 1.35 : gap > -1.5 && (gap > .65 || apart > .68));
-      if (model.root.visible) model.update(other, run.course.plan.at(other.bike.x));
+      if (model.root.visible) model.update(other, other.line.plan.at(other.bike.x));
     }
     if (added) this.#dressInk();
   }
 
   render(v: View): void {
-    const course = this.#course;
-    if (!course) return;
+    if (!this.#course) return;
+    const course = v.run.line;
     const dt = Math.min(0.1, Math.max(0, v.time - this.#time));
     this.#time = v.time;
     // Only budget the moving 3D image. The HUD and photo mode retain their own resolution.
@@ -1446,7 +1451,7 @@ export class Scene3D {
         ? gap > -1.5 && gap < 110 && (gap > 0.65 || Math.abs((rival.rush?.offset ?? 0) - run.rush.offset) > 0.68)
         : Math.abs(gap) > 0.48));
       // Classic still projects labels from the root during a dead heat.
-      if (rival && (model.root.visible || !run.rush)) model.update(rival, plan.at(rival.bike.x));
+      if (rival && (model.root.visible || !run.rush)) model.update(rival, rival.line.plan.at(rival.bike.x));
     }
     const pb = v.ghost;
     if (pb && !this.#personalBest) {
@@ -1458,7 +1463,7 @@ export class Scene3D {
       // Keep the lens and the player's silhouette clear at a dead heat.
       model.root.visible = !!pb && !pb.over && (helmet ? pb.bike.x - b.x > 1.35 :
         Math.abs(pb.bike.x - b.x) > 0.55 || Math.abs((pb.rush?.offset ?? 0) - (run.rush?.offset ?? 0)) > 0.45);
-      if (model.root.visible && pb) model.update(pb, plan.at(pb.bike.x));
+      if (model.root.visible && pb) model.update(pb, pb.line.plan.at(pb.bike.x));
     }
 
     const cam = this.#camera;
@@ -1519,7 +1524,7 @@ export class Scene3D {
       const wild = course.trail?.wild;
       const aimD = natural ? clamp(.49 * offset + yaw * .86, -.58, .58)
         : wild ? offset + yaw * lead * .75 : offset * 0.45 + yaw * 1.5 + (helmet ? 0 : open * 0.8);
-      const aheadY = wild ? this.#ground!.heightAt(b.x + lead, aimD) :
+      const aheadY = wild && course === run.course && !g.pits.length ? this.#ground!.heightAt(b.x + lead, aimD) :
         g.line(b.x + lead) + bankRise(b.x + lead, plan.turn(b.x + lead), aimD, course.trail);
       let aimX = ahead.x - Math.sin(ahead.h) * aimD;
       let aimZ = ahead.z + Math.cos(ahead.h) * aimD;
@@ -1565,7 +1570,7 @@ export class Scene3D {
       const safe = natural ? .83 * ridingWidth(k, line, rx, course.trail)
         : ridingWidth(k, line, rx, course.trail) + (wild ? 1 : .32) * shoulderWidth(rx, line, course.trail);
       const rearD = clamp(line, -safe, safe) + 2.5 * cliff * downhill;
-      const rearY = natural && cliff ? g.line(rx) : wild ? this.#ground!.heightAt(rx, rearD) : g.line(rx) + bankRise(rx, k, rearD, course.trail);
+      const rearY = natural && cliff ? g.line(rx) : wild && course === run.course ? this.#ground!.heightAt(rx, rearD) : g.line(rx) + bankRise(rx, k, rearD, course.trail);
       const slope = (aheadY - rearY) / (back + lead);
       // Follow the bike's travel, not the rider sinking towards the bars.
       const height = Math.max(rearY + 2.52, rider.y - b.ext + 2.25 - slope * back) - 0.78 * pace - .34 * tuck + 5.6 * reveal
@@ -1590,7 +1595,7 @@ export class Scene3D {
       const riderPitch = Math.atan2(focus - cam.position.y, Math.hypot(dx, dz));
       // Keep a little horizon over a rollover. Aiming down the sightline
       // alone levels the face before the front wheel even reaches the edge.
-      const revealFace = !reducedMotion() && (course.trail?.id === 'fern-gully' || course.trail?.id === 'talus-falls' || course.trail?.id === 'knife-edge')
+      const revealFace = !reducedMotion() && (natural?.bigAir || course.trail?.id === 'fern-gully' || course.trail?.id === 'talus-falls' || course.trail?.id === 'knife-edge')
         ? smoothstep((g.line(b.x) - g.line(b.x + 18)) / 18, .18, .5) : 0;
       const framed = clamp(pitch + .13 * revealFace, riderPitch - 0.25, riderPitch + 0.22) - 0.092 * braking;
       // On a narrow screen or a sharp switchback, don't pan past the rider.
@@ -1620,20 +1625,20 @@ export class Scene3D {
 
   #helmetCamera(v: View, rush: Rush, here: Pose, ahead: THREE.Vector3, dt: number): void {
     const cam = this.#camera;
-    const { bike: b, course: { ground, plan } } = v.run;
+    const { bike: b, line: { ground, plan, trail } } = v.run;
     const { offset, braking, compression, weight } = rush;
     const { clamp, lerp } = THREE.MathUtils;
-    const natural = v.run.course.trail?.track?.natural;
+    const natural = trail?.track?.natural;
     const d = natural ? clamp(offset + .22 * this.#lean, -.95, .95) : offset + 0.45 * this.#lean;
     const reach = 0.15 + 0.11 * weight;
     const c = Math.cos(here.h), s = Math.sin(here.h);
-    const rise = bankRise(b.x, plan.turn(b.x), offset, v.run.course.trail);
+    const rise = bankRise(b.x, plan.turn(b.x), offset, trail);
     const eyes = b.y + rise + 0.84 - 0.1 * braking - 0.08 * compression - 0.08 * rush.bank;
     // Spatially bound the lag. The eyes trail a drop, but can't tunnel
     // through a rising lip while the suspension is coming up to meet them.
     const ease = this.#snapRoll ? 1 : 1 - Math.exp(-14 * dt);
     this.#cy = clamp(lerp(this.#cy, eyes, ease), eyes - 0.13, eyes + 0.36);
-    const wild = v.run.course.trail?.wild;
+    const wild = trail?.wild && v.run.line === v.run.course && !ground.pits.length;
     const y = wild ? Math.max(this.#cy, this.#ground!.heightAt(b.x, d) + 1.1, this.#ground!.heightAt(b.x + reach + .6, d) + .62) :
       Math.max(this.#cy, ground.line(b.x) + rise + 1.1, ground.line(b.x + reach + 0.6) + rise + 0.62);
     cam.position.set(here.x + c * reach - s * d, y, here.z + s * reach + c * d);
@@ -1647,7 +1652,7 @@ export class Scene3D {
     const near = Math.atan2(nearY + 0.28 - y, reachY);
     const far = Math.atan2(ahead.y - y, distance);
     const pitch = lerp(far, near, (near > far ? 0.57 : 0.36) * (1 - this.#send)) - 0.096 * braking;
-    const independent = v.run.course.trail?.id === 'knife-edge' && !reducedMotion();
+    const independent = (trail?.id === 'knife-edge' || trail?.id === 'riot') && !reducedMotion();
     // Filter tyre-scale chatter, but catch up quickly over a rollover.
     const pitchEase = independent && !this.#snapRoll
       ? 1 - Math.exp(-lerp(7, 18, THREE.MathUtils.smoothstep(Math.abs(pitch - this.#ly), .035, .19)) * dt)
@@ -1735,7 +1740,7 @@ export class Scene3D {
     if (run.rush) {
       this.#ground!.clock?.(run, v.time);
       this.#ground!.lights(run.condition, v.time, cam.position);
-      const { trail, plan, ground } = run.course;
+      const { trail, plan, ground } = run.line;
       const rise = bankRise(b.x, plan.turn(b.x), run.rush.offset, trail);
       const clear = openSky(ground, b.x, trail);
       const shade = tunnelShade(b.x, trail);
@@ -2272,6 +2277,14 @@ class Group3D {
         } else e = this.#lat(x, d + wander, k);
         const tread = rush && onTrail && !inPit ? treadAt(x, e, k, c.trail, c.event) : undefined;
         let y = this.#side(x, e, pose, height, yb, k);
+        if (c.detour) {
+          if (x > 620 && x < 656) {
+            const cut = THREE.MathUtils.smoothstep(Math.min(x - 620, 656 - x) + .56 * Math.sin(e * 2), 0, 6);
+            const fall = Math.max(0, Math.abs(e) - 12);
+            y = THREE.MathUtils.lerp(y, height - 3.3 - fall * fall, cut);
+          }
+          if (inPit) y += (height - yb) * THREE.MathUtils.smoothstep(ad, looseEdge, looseEdge + .08);
+        }
         if (mountain && ad === skirt) y -= 55;
         if (!wild) {
           if (tread === 'rut') {
@@ -2390,6 +2403,12 @@ class Group3D {
         if (onTrail && !inPit && Math.abs(e) > leaves) tmpc.lerp(feat.setHex(0xe86a11), .25 + .55 * rand(i * 21 + j));
         if (winter && onTrail && !inPit) tmpc.lerp(snow, .15 + .33 * rand(i * 11 + j));
         if (onTrail && stripe) tmpc.copy(gold);
+        if (c.detour && onTrail && e > .62) {
+          for (const fork of FORKS) {
+            const dx = fork.x0 - x;
+            if (dx >= 0 && dx <= 18 && (dx < .7 || e < .83 || (dx + e) % 4 < .74)) tmpc.setHex(0x35f4dc);
+          }
+        }
         if (rush && !(onTrail && stripe)) {
           // Broken patches of cool canopy shade are baked into the dirt; the
           // actual firs cast sharper moving-edged shadows on top.
@@ -2594,6 +2613,18 @@ class Group3D {
       // enough. Don't put the next turn's advance board in the same sightline.
       const boards = new Map<number, THREE.Mesh>();
       const natural = c.trail?.track?.natural;
+      if (c.detour) for (const fork of FORKS) {
+        const board = textPlane(2.35, .96, (ctx, w, h) => {
+          ctx.fillStyle = '#162937';
+          ctx.fillRect(0, 0, w, h);
+          ctx.font = `900 ${h * .31}px system-ui`;
+          ctx.fillStyle = '#ffcd67';
+          ctx.fillText(`↑ ${fork.direct.toUpperCase()}`, w * .06, h * .39);
+          ctx.fillStyle = '#53eee1';
+          ctx.fillText(`↗ ${fork.name.toUpperCase()}`, w * .06, h * .84);
+        });
+        at(fork.x0 - 13, 3.45, 2.1, board, 2);
+      }
       const warnings = new Map<string, THREE.Mesh>();
       const warn = (x: number, side: number, label: 'BRAKE' | 'CLIFF') => {
         const key = label + side;
@@ -2633,7 +2664,9 @@ class Group3D {
         warnings.set(key, board);
         at(x, side * (looseEdge - .04), 1.38, board.clone(), 1.48);
       };
-      if (natural) for (const cut of natural.traverses) warn(cut.x0 - 7, cut.side, 'CLIFF');
+      if (natural) for (const cut of natural.traverses) {
+        if (!c.detour || cut.side < 0) warn(cut.x0 - 7, cut.side, 'CLIFF');
+      }
       for (const turn of c.plan.turns) {
         if (natural && !isHairpin(turn)) continue;
         const dir = Math.sign(turn.to - turn.from);

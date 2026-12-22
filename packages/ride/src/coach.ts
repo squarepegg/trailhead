@@ -1,4 +1,5 @@
 import type { Run } from './run.ts';
+import { FORKS } from './forks.ts';
 import { rollersFor } from './tread.ts';
 
 /** Read the same stations as the tyres. No timer or state to rewind on a retry. */
@@ -6,15 +7,38 @@ export function rideCue(run: Run, ghost: Run | undefined): string | undefined {
   const r = run.rush, b = run.bike;
   if (!r || run.over || r.wipeout || b.crashed) return;
   if (!b.grounded) {
+    if (r.trail.track?.natural?.bigAir && b.airTime > .12 && b.vy > 1 && !b.jumpTricks.pose) return 'X barspin · hold T tabletop · release before landing';
     if (b.airTime > .18 && b.vy < 0 && !b.landingPending) return 'Match the slope · straighten the bars';
     return;
+  }
+  if (run.course.detour) {
+    for (const fork of FORKS) {
+      if (b.x >= fork.x0 - 36 && b.x < fork.x0) return `${fork.direct} straight · turquoise right for ${fork.name}`;
+      if (run.line !== run.course && b.x >= fork.x0 && b.x < fork.x0 + 15) return `${fork.name} · brake before the bend`;
+    }
+    if (b.x > 410 && b.x < 434) return 'Fallen cedar · hop or pass right';
+    if (b.x > 592 && b.x < 622) return 'Creek · aim just left of centre';
   }
   if (r.brakeTurn) return r.brakeTurn;
   if (r.slip > .35) return 'Ease off the brakes · recover grip';
   if (r.activeLine) return 'Hold your line · small steering taps';
   const x = b.x, speed = b.speed;
   if (run.finishX - x < 12) return 'Straighten up · sprint to the line';
-  const turns = run.course.plan.turns;
+  const natural = r.trail.track?.natural;
+  if (natural?.bigAir) {
+    const jump = run.line.features.find(f => f.lip !== undefined && x >= f.x0 - 75 && x < f.lip);
+    if (jump) {
+      if (jump.kind === 'gap' && x < jump.x0 - 8) return 'Ravine · aim for 92 km/h before the ramp';
+      if (x < jump.x0 - 8 && speed > 24) return 'Brake to 80 km/h · avoid overshooting';
+      if (x >= jump.x0 - 22) return x < jump.x0 + 7 ? 'Crouch · load the ramp' : 'Release to pop · hold to scrub';
+    }
+  }
+  if (natural?.walls) for (const wall of natural.walls) {
+    if (x < wall.x0 - 19 || x > wall.x1) continue;
+    if (x > wall.x1 - 16) return 'Carve down to the dirt';
+    return wall.side < 0 ? 'Wall left · go wide then carve right' : 'Wall right · go wide then carve left';
+  }
+  const turns = run.line.plan.turns;
   // Long descents can have hundreds of bends. Find the first unpassed exit.
   let lo = 0, hi = turns.length;
   while (lo < hi) {

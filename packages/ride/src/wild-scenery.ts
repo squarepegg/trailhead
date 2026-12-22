@@ -1,8 +1,10 @@
 import * as THREE from 'three';
 import type { Course } from './course.ts';
+import { FORKS } from './forks.ts';
 import { hash01, type Surface } from './ink.ts';
 import { alpineCover, district, type District, type MountainBounds } from './landscape.ts';
 import { isHairpin } from './plan.ts';
+import { riotLandmarks } from './riot-landmarks.ts';
 import { cliffSide, treadAt } from './tread.ts';
 import type { Run } from './run.ts';
 import { ridingWidth } from './rush.ts';
@@ -18,6 +20,21 @@ type Rocker = {
   tilt: number;
   rows: { x: number; first: number; base: number[] }[];
 };
+
+// Reserve the right bench through each split and 20 m past both ends.
+// Allow another 4 m for the crown and deadfall placed downstream of a tree.
+function riotCover(x: number, side: number) {
+  if (side > 0 && (x >= 21 && x <= 256 || x >= 826 && x <= 1124 || x >= 1646 && x <= 2004)) return 0;
+  if (x < 295) return 0;
+  if (x < 575) return .55 + .45 * THREE.MathUtils.smoothstep(x, 295, 318);
+  if (x < 810) return x >= 621 && x <= 655 ? 0 : .46;
+  if (x < 1150) return 0; // chairlift clearing
+  if (x < 1450) return .82 + .14 * Math.sin(x * .069);
+  if (x < 1660) return .24;
+  if (x < 2020) return x >= 1821 && x <= 1872 ? 0 : .35;
+  if (x < 2290) return 1 - THREE.MathUtils.smoothstep(x, 2260, 2290);
+  return 0; // village and run-out
+}
 
 /** One indexed batch per section, not a draw per plank, prop or stone. */
 class Features {
@@ -159,6 +176,90 @@ class Features {
     for (let k = 0; k < 6; k++) this.#index.push(first + k, first + k + 1, first + 21);
   }
 
+  log(o: WildSpan) {
+    for (let j = 0; j <= 12; j++) {
+      const x = o.x0 + j * (o.x1 - o.x0) / 12;
+      const first = this.#pos.length / 3;
+      for (const sign of [-1, 1]) {
+        const d = o.d + sign * o.half;
+        const p = this.#at(x, d);
+        const lift = wildLift(o, x, d);
+        this.#point(p, sign < 0 ? -.03 : lift, 0xedb978);
+        this.#point(p, lift, j % 4 === 0 ? 0x47332a : 0x83523b);
+        this.#point(p, sign > 0 ? -.03 : lift, 0xedb978);
+      }
+      if (j) this.#strip(first - 6, first, 5);
+    }
+  }
+
+  // Cut a second shelf out of the valley. At the mouths only draw the
+  // exposed part of the shelf so the main line stays readable on approach.
+  forks(course: Course, start: number, end: number) {
+    const { plan, ground, trail } = course.detour!;
+    for (const f of FORKS) {
+      const lo = Math.max(start, f.x0), hi = Math.min(end, f.x1);
+      if (lo >= hi) continue;
+      const step = f.wood ? .25 : .5;
+      for (let x = lo; x < hi; x += step) {
+        const a = this.#pos.length / 3;
+        const grain = .79 + .36 * hash01(17 * x);
+        const soil = f.wood ? x % 1 === 0 ? 0x804c31 : 0xc18b51 : 0xa77854;
+        for (const s of [x, x + step]) {
+          const p = plan.at(s), main = course.plan.at(s);
+          const sep = Math.hypot(p.x - main.x, p.z - main.z);
+          const h = ground.height(s) + .035;
+          const left = Math.max(-ridingWidth(plan.turn(s), -1, s, trail) - .27, .62 - sep);
+          const right = ridingWidth(plan.turn(s), 1, s, trail) + .27;
+          const at = (d: number): Point => [p.x - Math.sin(p.h) * d, h, p.z + Math.cos(p.h) * d];
+          // Break the shelf into a weathered lip, talus slope and deep
+          // apron, keeping the inside toe clear of the other riding line.
+          const shoulder = (side: number, bottom: boolean) => {
+            const d = side < 0 ? left : right;
+            const rock = .5 + .28 * Math.sin(s * .74) + .22 * Math.cos(s * 2.3);
+            const room = side > 0 ? 1 : Math.min(1, Math.max(0, (sep - 5) / 11));
+            const wide = f.wood ? 0 : room * side;
+            const near = at(d + wide * (.74 + rock));
+            const mid = at(d + wide * (3.1 + 1.7 * rock));
+            const foot = at(d + wide * (7 + rock));
+            if (bottom) {
+              this.#point(foot, f.wood ? -.27 : -Math.min(65, sep * 5), 0x344551);
+              this.#point(mid, f.wood ? -.18 : -8 - 3 * rock, 0x74655d);
+              this.#point(near, f.wood ? -.1 : -.5 - rock, 0x978873);
+              this.#point(at(d), 0, 0x59412e);
+            } else {
+              this.#point(at(d), 0, 0x59412e);
+              this.#point(near, f.wood ? -.1 : -.5 - rock, 0x978873);
+              this.#point(mid, f.wood ? -.18 : -8 - 3 * rock, 0x74655d);
+              this.#point(foot, f.wood ? -.27 : -Math.min(65, sep * 5), 0x344551);
+            }
+          };
+          shoulder(-1, true);
+          this.#point(at(left), 0, 0x53eee1);
+          this.#point(at(left + .078), 0, 0x53eee1);
+          this.#point(at(left + .078), 0, soil, grain);
+          this.#point(at(right - .078), 0, soil, grain);
+          this.#point(at(right - .078), 0, 0x53eee1);
+          this.#point(at(right), 0, 0x53eee1);
+          shoulder(1, false);
+        }
+        this.#strip(a, a + 14, 3);
+        for (let k = 4; k < 10; k += 2) this.#strip(a + k, a + 14 + k, 1);
+        this.#strip(a + 10, a + 24, 3);
+        if (f.wood && x % 5 === 0) {
+          const bent = (s: number, d: number, drop: number): Point => {
+            const p = plan.at(s);
+            return [p.x - Math.sin(p.h) * d, ground.height(s) - drop, p.z + Math.cos(p.h) * d];
+          };
+          for (const d of [-1, 1]) {
+            this.#timber(bent(x, d, 80), bent(x, d, .04), .16, 0x593a2d);
+            this.#timber(bent(x, d, .21), bent(x + 5, d, 4.6), .09, 0x83543d);
+            this.#timber(bent(x, d, 5), bent(x + 5, d, .21), .09, 0x83543d);
+          }
+        }
+      }
+    }
+  }
+
   rock(o: WildSpan, natural: boolean) {
     const launch = o.kind === 'launch';
     // Concentrate vertices at the near-vertical sides of the rounded stones.
@@ -261,10 +362,50 @@ class Features {
           this.#timber(this.#at(x - .55, d), top, .075, 0x375365);
           this.#timber(this.#at(x + .55, d), top, .075, 0x375365);
         } else {
-          this.#timber(this.#at(x, d), top, .071, 0x71432a);
+          const foot = this.#at(x, d);
+          if (o.suspended) foot[1] -= 3.3;
+          this.#timber(foot, top, .071, 0x71432a);
           if (height > .36) this.#timber(this.#at(x, 2 * center - d), top, .038, 0xa77745);
         }
       }
+    }
+  }
+
+  wall(x0: number, x1: number, side: number) {
+    const count = Math.ceil((x1 - x0) / .4);
+    // Twelve facets, with narrow painted edges and a racing line at 2.75 m.
+    const offsets = [.62, .72, 1, 1.28, 1.56, 1.84, 2.12, 2.4, 2.68, 2.82, 3.16, 3.5, 3.6];
+    for (let i = 0; i < count; i++) {
+      const wood = i % 2 ? 0xb76a39 : 0xdc9356;
+      const grain = .84 + .3 * hash01(x0 + i * 3.1);
+      const a = this.#pos.length / 3;
+      for (let j = i; j <= i + 1; j++) {
+        const x = THREE.MathUtils.lerp(x0, x1, j / count);
+        for (let k = 0; k < offsets.length; k++) {
+          const p = this.#at(x, side * offsets[k]!);
+          // Split the vertices at paint boundaries so the colors don't bleed.
+          if (k <= 1) this.#point(p, .04, 0xffbd26);
+          if (k >= 1 && k <= 8) this.#point(p, .04, wood, grain);
+          if (k === 8 || k === 9) this.#point(p, .04, 0x36f6ef);
+          if (k >= 9 && k <= 11) this.#point(p, .04, wood, grain);
+          if (k >= 11) this.#point(p, .04, 0xffbd26);
+        }
+      }
+      const b = a + 17;
+      this.#strip(a, b, 1);
+      this.#strip(a + 2, b + 2, 7);
+      this.#strip(a + 10, b + 10, 1);
+      this.#strip(a + 12, b + 12, 2);
+      this.#strip(a + 15, b + 15, 1);
+    }
+
+    // Seat the posts behind the lip, down to the unbanked trail elevation.
+    const posts = Math.ceil((x1 - x0) / 2);
+    for (let i = 0; i <= posts; i++) {
+      const x = THREE.MathUtils.lerp(x0, x1, i / posts);
+      const top = this.#at(x, side * 3.76);
+      top[1] = this.#at(x, side * 3.6)[1] + .24;
+      this.#timber([top[0], this.#at(x, 0)[1] - .2, top[2]], top, .095, 0x754227);
     }
   }
 
@@ -308,6 +449,9 @@ export function wildScenery(course: Course, world: THREE.Group, at: Surface, dir
   const { obstacles } = trail!.wild!;
   const track = trail!.track!;
   const knife = trail!.id === 'knife-edge';
+  const riot = trail!.id === 'riot';
+  const tight = knife || riot;
+  if (riot) riotLandmarks(course, world, at);
   const area = district(course);
   const wood = new THREE.MeshStandardMaterial({ vertexColors: true, flatShading: true, side: THREE.DoubleSide });
   const bark = new THREE.MeshStandardMaterial({ vertexColors: true, flatShading: true });
@@ -359,7 +503,11 @@ export function wildScenery(course: Course, world: THREE.Group, at: Surface, dir
     slot.floor.geometry = terrain(reach && !start ? -7 : start, reach && end === ground.length ? end + 12 : end);
     slot.floor.visible = true;
     const batch = new Features(at);
+    if (course.detour) batch.forks(course, start, end);
     if (reach) batch.scree(course, start, end);
+    for (const { x0, x1, side } of track.natural?.walls ?? []) {
+      if (x0 >= start && x0 < end) batch.wall(x0, x1, side);
+    }
     if (trail!.id === 'talus-falls') {
       for (const slab of track.slabs ?? []) {
         const lo = Math.max(start, slab.x0), hi = Math.min(end, slab.x1);
@@ -374,7 +522,8 @@ export function wildScenery(course: Course, world: THREE.Group, at: Surface, dir
       if (o.kind === 'tree' || o.kind === 'camber' || o.x0 < start) continue;
       if (o.x0 >= end) break;
       if (o.kind !== 'rock' && !(reach && o.kind === 'launch')) batch.approach(o);
-      if (o.kind === 'rock' || o.kind === 'launch') batch.rock(o, !!reach);
+      if (o.kind === 'log') batch.log(o);
+      else if (o.kind === 'rock' || o.kind === 'launch') batch.rock(o, !!reach);
       else batch.deck(o);
     }
 
@@ -387,27 +536,27 @@ export function wildScenery(course: Course, world: THREE.Group, at: Surface, dir
       const seed = start + i;
       const x = start + (i & ~3) + 4 * hash01(seed + 17);
       if (x >= end) continue;
-      // Exposed start, dark timber, rock garden, then jumps under thinner cover.
-      const density = knife ? x < 170 ? THREE.MathUtils.smoothstep(x, 155, 170)
+      const side = i % 2 ? 1 : -1;
+      const density = riot ? riotCover(x, side) : knife ? x < 170 ? THREE.MathUtils.smoothstep(x, 155, 170)
         : x < 390 ? 1 - .72 * THREE.MathUtils.smoothstep(x, 380, 390)
         : x < 740 ? .28 : x < 1020 ? .62 : 1 : 0;
-      const alpine = reach && !knife ? alpineCover(course, x) : 0;
-      const clearing = knife ? .95 - .91 * density + .08 * Math.sin(x * .13)
+      if (riot && !density) continue;
+      const alpine = reach && !tight ? alpineCover(course, x) : 0;
+      const clearing = tight ? .95 - .91 * density + .08 * Math.sin(x * .13)
         : .2 + .19 * Math.sin(x * .044) + .93 * alpine;
       if (hash01(seed + 23) < clearing) continue;
-      const side = i % 2 ? 1 : -1;
-      const turn = knife ? plan.turn(x) : 0;
-      const keepOut = knife ? ridingWidth(turn, side, x, trail) + track.shoulder + .95 : clearance;
+      const turn = tight ? plan.turn(x) : 0;
+      const keepOut = tight ? ridingWidth(turn, side, x, trail) + track.shoulder + .95 : clearance;
       // Leave the water side open; keep uphill trunks as vertical references.
       if (trail!.id === 'talus-falls' && side > 0 && ground.onRock(x)) continue;
       const room = reach ? reach(x, side) - keepOut - .65 : 0;
       if (reach && (room < .5 || cliffSide(x, trail) === side)) continue;
       const spread = hash01(seed + 103);
-      const near = knife && !(i & 2);
+      const near = tight && !(i & 2);
       const offset = keepOut + (near ? Math.min(room, 3.8) * (1 - .8 * density) * spread ** 2
         : reach ? room * (.045 + .9 * spread ** 2) : (i & 2 ? 6 : 0) + (i & 2 ? 20 : 4) * spread);
       const d = offset * side;
-      if ((knife ? turn : plan.turn(x)) * d > .8) continue;
+      if ((tight ? turn : plan.turn(x)) * d > .8) continue;
       const p = at(x, d);
       let clear = true;
       for (let j = x - offset * 2; j <= x + offset * 2; j += 2) {
@@ -416,7 +565,7 @@ export function wildScenery(course: Course, world: THREE.Group, at: Surface, dir
         const distance2 = dx ** 2 + dz ** 2;
         let limit = keepOut;
         // The next station may have a wider built bank, or face the other way.
-        if (knife && distance2 < (clearance + 1.12) ** 2) {
+        if (riot || knife && distance2 < (clearance + 1.12) ** 2) {
           const lateral = dz * Math.cos(q.h) - dx * Math.sin(q.h);
           const edge = ridingWidth(plan.turn(j), lateral, j, trail);
           limit = Math.max(limit, edge + track.shoulder + .95);
@@ -427,15 +576,17 @@ export function wildScenery(course: Course, world: THREE.Group, at: Surface, dir
         }
       }
       if (!clear) continue;
-      const size = knife ? .64 + .53 * density + (.55 + .35 * density) * hash01(seed + 91)
+      const oldGrowth = riot && x >= 295 && x < 575;
+      const rocky = riot && x >= 2020 && x < 2290;
+      const size = tight ? .64 + .53 * density + (.55 + .35 * density) * hash01(seed + 91)
         : (.71 + 1.09 * hash01(seed + 91)) * (1 - .62 * alpine);
-      const radius = knife ? size * (.16 + .12 * hash01(seed + .79)) : .31 * size;
+      const radius = tight ? size * (.16 + .12 * hash01(seed + .79)) : .31 * size;
       part.position.set(...p);
       part.rotation.y = seed;
-      part.scale.set(radius, size, radius);
+      part.scale.set(radius, oldGrowth ? size * 1.32 : rocky ? size * .81 : size, radius);
       part.updateMatrix();
       forest.setMatrixAt(forest.count++, part.matrix);
-      if (near && reach && hash01(seed + .32) < .46 * density) {
+      if (near && reach && hash01(seed + .32) < (rocky ? .88 : .46) * density) {
         batch.deadfall(course, x, side * Math.max(offset, clearance + .4), seed, end, reach);
       }
     }
@@ -452,7 +603,7 @@ export function wildScenery(course: Course, world: THREE.Group, at: Surface, dir
   return (run: Run) => {
     const { x } = run.bike;
     const rush = run.rush!;
-    const here = plan.at(x);
+    const here = run.line.plan.at(x);
     rider.set(here.x - rush.offset * Math.sin(here.h), here.z + rush.offset * Math.cos(here.h));
     const section = Math.floor(x / SECTION);
     if (current !== section) {

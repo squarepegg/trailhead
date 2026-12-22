@@ -3,7 +3,7 @@ import type { Bot } from './bots.ts';
 import type { Digest } from './digest.ts';
 import type { Feature, Knot, PathBuilder } from './ground.ts';
 import type { Trail, TrailBuilder } from './park.ts';
-import { A_LINE_SECRET, banked, cliffSide, cutDistance, ROLLERS, rollersFor, rootSkew, rutLine, secretBlend, treadAt, type Tread } from './tread.ts';
+import { A_LINE_SECRET, banked, cliffSide, cutDistance, ROLLERS, rollersFor, rootSkew, rutLine, secretBlend, treadAt, wallAt, wallHeight, type Tread } from './tread.ts';
 import type { Condition, CrewEvent } from './mountain.ts';
 import { CHUTE_LINE, LineRide } from './lines.ts';
 import type { Plan } from './plan.ts';
@@ -45,6 +45,8 @@ export function ridingWidth(turn: number, side: number, x: number, trail: Trail 
     const cut = trail.track.natural;
     const width = cut.widthAt?.(x) ?? trail.track.width;
     const outside = -Math.sign(side) * turn;
+    const wall = wallAt(x, cut);
+    if (wall && wall.side * side > 0) return width + (3.6 - width) * unit(Math.min(x - wall.x0, wall.x1 - x) / 10);
     return width + (banked(x, cut) ? 1.12 * unit(outside / .04) : .22 * unit(outside / .08));
   }
   let width = (trail.track?.width ?? 1.1) - 0.38 * exposure(x, trail) + 1.25 * unit(-Math.sign(side) * turn / 0.03);
@@ -181,7 +183,7 @@ export const A_LINE_RUSH: Trail = {
 /** One stroke per face. The release point chooses drive or lift.
  * Only a confirmed clean landing from that lip banks another link. */
 export class Rush {
-  readonly trail: Trail;
+  trail: Trail;
   readonly condition: Condition;
   readonly handling = new Handling();
   readonly wild?: WildRide;
@@ -279,13 +281,17 @@ export class Rush {
     return this.#armed !== null || this.#flight ? this.#line : null;
   }
 
+  #landingEnd(f: Feature): number {
+    return this.trail.track?.natural?.bigAir && f.zone ? f.zone.x1 : f.lip! + DEEP;
+  }
+
   // Touch down on the backside, past the deck or the last roller.
   readonly cleanAt = (x: number): boolean => {
     const f = this.#flight;
     if (this.#crossed) return false;
     if (!f) return true;
     const distance = x - f.lip!;
-    return distance <= DEEP && (f.kind === 'stepdown' ? distance > CLEAR : x >= (f.zone?.x0 ?? f.lip! + 8));
+    return x <= this.#landingEnd(f) && (f.kind === 'stepdown' ? distance > CLEAR : x >= (f.zone?.x0 ?? f.lip! + 8));
   };
   #stroke: 'loaded' | 'scrubbed' | null = null;
 
@@ -410,6 +416,9 @@ export class Rush {
     if (this.wild) this.heading += this.wild.prepare(b, this.offset, this.heading - tail, this.weight);
     const axle = this.wild ? .5 * b.tuning.wheelbase * b.facing : 0;
     const frontX = b.x + axle, frontD = axle ? this.offset + axle * sin(this.heading - tail) : this.offset;
+    if (this.wild && this.trail.track?.timber && b.x >= this.trail.track.timber.x0 && b.x <= this.trail.track.timber.x1) {
+      this.wild.surface = 'wood';
+    }
     this.tread = this.wild?.surface === 'wood' ? 'hardpack' : this.wild && outside > 0 ? 'marbles' :
       treadAt(frontX, frontD, turn, this.trail, this.event);
     const h = this.handling;
@@ -452,7 +461,8 @@ export class Rush {
       if (natural || support) this.#rotateRear(b, c, steer, soil.hold * traction);
       const pivot = this.#brakeSlide ? -this.drift : 0;
       const help = this.trail.wild?.difficulty === 'casual' ? 1 + .18 * unit((v - 12) / 5) : 1;
-      const wallGrip = natural && !banked(b.x, natural) ? .65 : 5;
+      const timber = wallAt(b.x, natural);
+      const wallGrip = timber || (natural && banked(b.x, natural)) ? 5 : natural ? .65 : 5;
       const grip = (RUSH.grip + wall * wallGrip + 3 * press) * soil.hold * traction * help * (1 - 0.46 * loose) * (1 - 0.48 * this.braking)
         * (b.tuning.grip / 1.1) * (b.jumpTricks.fakie ? 0.72 : 1) * (1 + 0.19 * hips * this.carve);
       const frontLock = c.front && !c.brake && !(c.front === true && c.rear === true) ?
@@ -502,6 +512,17 @@ export class Rush {
         } else {
           // Climb freely from below; the lip resists steering over the top.
           steering *= 1 - banked * unit(1 + outside / 1.5);
+        }
+      }
+      if (timber) {
+        // Below riding speed gravity pulls the bike down the sloping boards.
+        // With speed the wall supports the arc, leaving the rider free to
+        // carve higher or drop back to the low line.
+        const height = wallHeight(timber, b.x, this.offset);
+        if (height > 0) {
+          const load = unit(height / .85);
+          const hold = unit((v - 6) / 6);
+          steering += load * (hold * (demand - steering) * .62 - timber.side * (1 - hold) * b.tuning.gravity);
         }
       }
       if (this.wild) {
@@ -637,7 +658,8 @@ export class Rush {
     this.whip += (target - this.whip) * STEP * (target ? 6 : 9);
     this.#routes.prepare(this.trail, plan, this.event);
     const start = b.x;
-    const turn = plan.turn(start);
+    const scale = plan.scale(start);
+    const turn = plan.turn(start) / scale;
     const braking = c.brake || !!c.front || !!c.rear;
     if (b.grounded && b.jumpTricks.fakie && c.steer) c = { ...c, steer: -c.steer };
     this.#steer(b, c, turn);
@@ -737,7 +759,14 @@ export class Rush {
     const airTime = b.airTime;
     this.#routes.beforeStep(b, this.offset);
     b.step(c, this);
-    this.wild?.rideOut(b, this.offset);
+    if (scale !== 1) {
+      // Convert travelled metres back to shared route stations. Keep the
+      // suspension's clearance continuous as the station spacing changes.
+      const station = start + (b.x - start) / scale;
+      b.y += b.ground.height(station) - b.ground.height(b.x);
+      b.x = station;
+    }
+    this.wild?.rideOut(b, this.offset, this.trail.track!);
     const touched = impact !== b.impactSeq;
     const obstacle = touched && (this.tread === 'bumps' || this.tread === 'roots' || this.tread === 'slab' ||
       b.surface === 'wood' || features.some(f => b.x + 0.5 >= f.x0 && b.x <= f.x1 &&
@@ -752,7 +781,7 @@ export class Rush {
     this.compression += (stroke - this.compression) * STEP * (stroke > this.compression ? 48 : 10);
     if (flying && impact !== b.impactSeq && b.landingPending && (!b.crashed || b.crashCause === 'landing')) {
       const pitch = b.touchdownPitch;
-      const long = b.x - flight.lip! - DEEP;
+      const long = b.x - this.#landingEnd(flight);
       if (long > 2 || (long > 0 && b.crashed)) {
         b.crashed = true;
         b.crashCause = 'overshot';
@@ -822,7 +851,7 @@ export class Rush {
       return;
     }
     const l = b.last!;
-    const deep = this.#flight && l.x - this.#flight.lip! > DEEP;
+    const deep = this.#flight && l.x > this.#landingEnd(this.#flight);
     this.lastMiss = null;
     if (!l.clean) {
       if (l.cased) this.lastMiss = 'CASED IT';
@@ -843,7 +872,8 @@ export class Rush {
       b.vy *= retain;
     } else if (face) {
       this.chain = Math.min(3, this.chain + 1);
-      const target = face.kind === 'stepdown' ? 14 : this.#line === 'SCRUB' ? 10 : 13;
+      const target = this.trail.track?.natural?.bigAir && face.zone ? (face.zone.x0 + face.zone.x1) / 2 - face.lip!
+        : face.kind === 'stepdown' ? 14 : this.#line === 'SCRUB' ? 10 : 13;
       const perfect = Math.abs(l.x - face.lip! - target) <= 1.5 && l.misalign < 0.1;
       const gain = RUSH.landing * (perfect ? 1.6 : 1) + (l.tricks.length || l.flips ? RUSH.trick : 0);
       // Push along the downside. A horizontal impulse alone kicks the

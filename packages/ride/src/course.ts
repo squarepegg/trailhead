@@ -154,6 +154,8 @@ const place = (p: PathBuilder, e: LineChunk): void => {
 const EXTRAS = new Set<string>(['berm', 'skinny', 'logs', 'whoops', 'bigdrop', 'bridge', 'drop', 'double', 'table', 'stepup', 'stepdown', 'rockroll', 'wallride', 'manual', 'fork', 'gap']);
 
 export interface Course {
+  /** Shared, immutable alternative survey, selected per rider at each fork. */
+  detour?: Course;
   activity?: Activity;
   furniture?: readonly Furniture[];
   event?: CrewEvent;

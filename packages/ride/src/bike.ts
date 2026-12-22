@@ -207,7 +207,7 @@ export class Bike {
   airTime = 0;
   /** Chassis rotation accumulated this jump, counter-clockwise positive. */
   airRot = 0;
-  readonly ground: Ground;
+  ground: Ground;
   readonly tuning: Tuning;
   /** Simcade contact and air tuning. Unset for the original park bike. */
   readonly handling?: { airGravity: number; airAssist: number; airSpin: number; travel: number; rearTravel?: number; cleanAngle: number };

@@ -21,6 +21,9 @@ const GOALS: Record<string, string | number> = {
   ridgeline: 390,
   'the-descent': 900,
   'knife-edge': 110,
+  afterburn: 'Land two clean tricks on different jumps · crash-free',
+  sawtooth: 'Clear a bridge and ride a timber wall high for 10 m · crash-free',
+  riot: 'Clear the creek and land a clean trick over the ravine · crash-free',
   'meadow-run': 'Pump twice · release Space on a downslope',
   'crank-it-up-rush': 'Land 2 clean · aim both wheels down the landing',
   'b-line-rush': 'Stay planted · under 1 s sliding through the berms',
@@ -101,6 +104,7 @@ export class Lap {
   #landings = 0;
   #streak = 0;
   #longest = 0;
+  #trickJumps?: Set<number>;
 
   tick(run: Run): void {
     const b = run.bike, rush = run.rush!;
@@ -120,6 +124,12 @@ export class Lap {
     if (this.#landings !== b.landings) {
       this.#landings = b.landings;
       if (!b.last?.clean) trouble.misses++;
+      else if ((rush.trail.id === 'afterburn' || rush.trail.id === 'riot') && (b.last.tricks.length || b.last.flips)) {
+        const landing = b.last.x;
+        const jump = run.line.features.find(f => f.zone && landing >= f.zone.x0 && landing <= f.zone.x1 &&
+          (rush.trail.id !== 'riot' || f.kind === 'gap'));
+        if (jump) (this.#trickJumps ??= new Set()).add(jump.x0);
+      }
       this.#streak = b.last?.clean ? this.#streak + 1 : 0;
       this.#longest = Math.max(this.#longest, this.#streak);
     }
@@ -159,6 +169,9 @@ export class Lap {
         case 'b-line-rush': case 'deadfall': stats.push(`${(this.#sliding * STEP).toFixed(2)} s sliding`); break;
         case 'the-gauntlet': stats.push(`${this.#longest}/5 clean in a row`); break;
         case 'high-wire': stats.push(`${r.wild!.crossings} deck crossings`); break;
+        case 'sawtooth': stats.push(`${r.wild!.crossings} bridges · ${r.wild!.walls} walls`); break;
+        case 'afterburn': stats.push(`${this.#trickJumps?.size ?? 0} trick landings`); break;
+        case 'riot': stats.push(this.#trickJumps?.size ? 'Ravine trick landed' : 'No ravine trick'); break;
       }
     }
     return stats.join(' · ');
@@ -214,6 +227,9 @@ export class Lap {
       return Math.round(run.bike.time * 100) <= goal * 100;
     }
     switch (id) {
+      case 'afterburn': return (this.#trickJumps?.size ?? 0) >= 2;
+      case 'riot': return !!run.rush!.wild!.crossings && !!this.#trickJumps?.size;
+      case 'sawtooth': return !!run.rush!.wild!.crossings && !!run.rush!.wild!.walls;
       case 'meadow-run': return this.#pumps >= 2;
       case 'crank-it-up-rush': return run.bike.clean >= 2;
       case 'b-line-rush': case 'deadfall': return this.#sliding * STEP < 1;

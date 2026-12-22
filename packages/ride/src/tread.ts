@@ -16,11 +16,30 @@ export interface Natural {
   /** Surveyed half-width and optional stretch of machine-built banks. */
   widthAt?: (x: number) => number;
   banks?: Span;
+  walls?: (Span & { side: 1 | -1 })[];
+  bigAir?: boolean;
   ruts?: Span[];
   turns: Turn[];
   traverses: (Span & { side: 1 | -1 })[];
   gravel: Span[];
   loose: Span[];
+}
+
+export type TimberWall = NonNullable<Natural['walls']>[number];
+
+export function wallAt(x: number, natural?: Natural): TimberWall | undefined {
+  if (natural?.walls) for (const wall of natural.walls) {
+    if (x < wall.x0) break;
+    if (x <= wall.x1) return wall;
+  }
+}
+
+// Ease the planks into dirt over the first and last twelve metres. The
+// cross-section rises quadratically to a 67° tangent at the upper rail.
+export function wallHeight(wall: TimberWall, x: number, d: number): number {
+  const t = Math.max(0, Math.min(1, (x - wall.x0) / 12, (wall.x1 - x) / 12));
+  const u = Math.max(0, Math.min(1, (d * wall.side - .6) / 3));
+  return 3.5 * u * u * t * t * (3 - 2 * t);
 }
 
 export function banked(x: number, natural: Natural): boolean {
@@ -40,6 +59,7 @@ export function cliffSide(x: number, trail?: Trail): -1 | 0 | 1 {
 /** Physical bench dimensions (half-widths in metres), bank sweep in radians,
  * and the marks a crew would put on a trail map. No per-course bike tuning. */
 export interface Track {
+  timber?: Span;
   natural?: Natural;
   width: number;
   shoulder: number;

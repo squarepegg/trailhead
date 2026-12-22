@@ -1,6 +1,7 @@
 import { Bike, NO_INPUT, STEP, TUNING, type Controls, type Tuning } from './bike.ts';
 import type { Course } from './course.ts';
 import { Digest } from './digest.ts';
+import { FORKS } from './forks.ts';
 import type { Feature } from './ground.ts';
 import { MoveTracker } from './moves.ts';
 import { exposure, RUSH, Rush } from './rush.ts';
@@ -32,6 +33,15 @@ export const RUN = {
 /** One ride over a course: the bike, the rivals, checkpoints and the score. Pure: no DOM, no clock. */
 export class Run {
   readonly course: Course;
+  #merge = 0;
+  get line(): Course { return this.#merge ? this.course.detour! : this.course; }
+
+  #switchLine(merge: number): void {
+    this.#merge = merge;
+    const line = this.line;
+    this.bike.ground = line.ground;
+    this.rush!.trail = line.trail!;
+  }
   readonly bike: Bike;
   readonly rush: Rush | null;
   readonly condition: Condition;
@@ -98,7 +108,10 @@ export class Run {
       this.rush.season = this.activity?.season;
       if (this.initialRuts) this.rush.handling.ruts.restore(this.initialRuts);
     }
-    this.bike = new Bike(course.ground, bikeTuning(tuning, this.setup), startX, startSpeed, this.rush ? bikeHandling(RUSH, this.setup) : undefined);
+    // On the big-air line retain normal gravity in flight instead of the
+    // extra downward pull used to keep short park jumps compact.
+    const handling = course.trail?.track?.natural?.bigAir ? { ...RUSH, airGravity: tuning.gravity } : RUSH;
+    this.bike = new Bike(course.ground, bikeTuning(tuning, this.setup), startX, startSpeed, this.rush ? bikeHandling(handling, this.setup) : undefined);
     const rough = course.features.filter((f) => f.kind === 'roots' || f.kind === 'garden');
     this.bike.pays = (x) => !rough.some((f) => x >= f.x0 && x < f.x1);
     if (this.rush) this.bike.cleanAt = this.rush.cleanAt;
@@ -161,6 +174,7 @@ export class Run {
   digest(d: Digest = new Digest()): Digest {
     d.num(this.crashes).bool(this.over).num(this.lives).num(this.crashSeq).str(this.lastCrash).num(this.#stall).num(this.#checkpoint);
     this.bike.digest(d);
+    if (this.course.detour) d.num(this.#merge);
     if (this.rush) {
       this.rush.digest(d.bool(this.practice).bool(this.party).str(this.event ?? null).num(this.finishX));
       this.flow.digest(d);
@@ -171,6 +185,7 @@ export class Run {
   }
 
   #respawn(): void {
+    if (this.#merge) this.#switchLine(0);
     this.rush?.remount();
     const checkpoint = this.course.checkpoints[this.#checkpoint]!;
     const start = Math.max(checkpoint, this.#practiceStart);
@@ -204,7 +219,15 @@ export class Run {
     }
     if (this.rush) {
       const landing = b.last;
-      this.rush.step(b, c, this.course.features, this.course.plan);
+      const start = b.x, line = this.line;
+      this.rush.step(b, c, line.features, line.plan);
+      if (this.course.detour) {
+        if (this.#merge) {
+          if (b.x >= this.#merge) this.#switchLine(0);
+        } else if (this.rush.offset >= .62) {
+          for (const fork of FORKS) if (start < fork.x0 && b.x >= fork.x0) this.#switchLine(fork.x1);
+        }
+      }
       if (b.last !== landing && b.last?.clean && this.activity?.living?.prs?.length) this.#creditMerge(b.last.x);
       this.freestyle.tick(this, c);
       const links = this.flow.links;
@@ -216,13 +239,13 @@ export class Run {
     stepRivals(this.rivals, dt, this.party ? this : undefined);
     const cps = this.course.checkpoints;
     while (this.#checkpoint + 1 < cps.length && b.x >= cps[this.#checkpoint + 1]!) this.#checkpoint++;
-    const g = this.course.ground;
+    const g = b.ground;
     this.#stall = b.speed < RUN.stallSpeed ? this.#stall + dt : 0;
     const fell = b.y < g.height(b.x) - RUN.fallDepth || (b.y < g.line(b.x) - RUN.pitDepth && g.pits.some((p) => b.x > p.x0 && b.x < p.x1));
     if (this.rush?.washedOut || b.crashed || fell || this.#stall >= RUN.stallTime) {
       if (this.rush?.spunOut) this.lastCrash = 'spinout';
       else if (this.rush?.washedOut) {
-        const trail = this.course.trail;
+        const trail = this.line.trail;
         const cliff = trail?.track?.natural ? cliffSide(b.x, trail) * this.rush.offset > 0 : this.rush.offset > 0 && exposure(b.x, trail) > .5;
         this.lastCrash = cliff ? 'cliff' : 'washout';
       } else if (b.crashCause === 'landing') this.lastCrash = landingCrash(this.course, b.x, b.touchdown);

@@ -3,12 +3,15 @@ import type { Run } from './run.ts';
 import type { Digest } from './digest.ts';
 import { cos, sin } from './fmath.ts';
 import { Ground } from './ground.ts';
-import type { Track } from './tread.ts';
+import { FORKS } from './forks.ts';
+import { wallAt, wallHeight, type Track } from './tread.ts';
 import type { Difficulty } from './mountain.ts';
 import type { TrailGrade } from './park.ts';
 
 export interface WildSpan {
-  kind: 'rock' | 'launch' | 'drop' | 'skinny' | 'bridge' | 'seesaw' | 'camber';
+  kind: 'rock' | 'log' | 'launch' | 'drop' | 'skinny' | 'bridge' | 'seesaw' | 'camber';
+  /** A suspended span has no rideable dirt beside it. */
+  suspended?: boolean;
   x0: number;
   x1: number;
   d: number;
@@ -83,6 +86,7 @@ export function wildLift(o: WildSpan, x: number, d: number, tilt = 0): number {
         : o.rise * (u < .75 ? (u / .75) ** 2 : 4 * (1 - u));
       return o.bevel ? lift * smooth((1 - edge) / o.bevel) : lift;
     }
+    case 'log': return o.rise * Math.sqrt(4 * u * (1 - u));
     case 'drop': return o.rise * smooth(u);
     case 'seesaw': return ramp(u) * (o.rise + tilt * (x - (o.x0 + o.x1) / 2));
     default: return o.rise * ramp(u);
@@ -107,6 +111,9 @@ export class WildRide {
   #deck?: WildSpan;
   #entered = false;
   readonly #cleared = new Set<number>();
+  #walls?: Set<number>;
+  #wallStart: number | undefined;
+  get walls(): number { return this.#walls?.size ?? 0; }
   completed: string | null = null;
   get crossings(): number { return this.#cleared.size; }
   get active(): string | null { return this.#deck && this.#entered ? this.#deck.kind : null; }
@@ -132,10 +139,15 @@ export class WildRide {
     d.num(this.#tilt).num(this.#tipSpeed).num(this.#deck?.x0 ?? -1).num(this.#pivot?.x0 ?? -1).num(this.#clipped ? start(this.#clipped) : -1);
     d.bool(this.#entered).str(this.completed).num(this.#cleared.size);
     for (const x of this.#cleared) d.num(x);
+    if (this.#track.natural?.walls) {
+      d.num(this.#wallStart ?? -1).num(this.walls);
+      if (this.#walls) for (const x of this.#walls) d.num(x);
+    }
   }
 
   remount(): void {
     this.#deck = this.#pivot = this.#clipped = undefined;
+    this.#wallStart = undefined;
     this.#entered = false;
     this.#tilt = .1;
     this.#tipSpeed = this.camber = this.#first = this.#root = 0;
@@ -160,7 +172,19 @@ export class WildRide {
 
   /** Pay only a crossing from the foot to the far ramp, not a sideways
    * entry or a second pass over the same boards after a checkpoint. */
-  rideOut(b: Bike, offset: number): void {
+  rideOut(b: Bike, offset: number, track: Track = this.#track): void {
+    if (track.natural?.walls) {
+      const wall = wallAt(b.x, track.natural);
+      if (!wall || b.crashed || !b.grounded || b.speed < 10 || wallHeight(wall, b.x, offset) < .65) {
+        this.#wallStart = undefined;
+      } else {
+        this.#wallStart ??= b.x;
+        if (b.x - this.#wallStart >= 10 && !this.#walls?.has(wall.x0)) {
+          (this.#walls ??= new Set()).add(wall.x0);
+          this.completed = `Wall ride · ${this.walls}`;
+        }
+      }
+    }
     const o = this.#deck;
     if (!o || o.kind === 'drop' || b.crashed) return;
     if (Math.abs(offset - wildCenter(o, b.x)) > o.half) this.#entered = false;
@@ -230,6 +254,10 @@ export class WildRide {
         // Enter from the foot or land from above. Riding beside a raised plank cannot pull a bike up onto it.
         if (!this.#deck && x >= o.x0 - 1 && x <= o.x1 && Math.abs(side) <= o.half &&
             b.y - b.ground.height(x) - b.ext >= wildLift(o, x, offset, this.tiltAt(o)) + .32) this.#deck = o;
+        if (o.suspended && x > o.x0 + 5 && x < o.x1 - 5 && b.grounded && (this.#deck !== o || Math.abs(side) > o.half)) {
+          b.crashed = true;
+          b.crashCause = 'deck';
+        }
         if (this.#deck !== o) continue;
         if (o.kind === 'seesaw') this.#balance(o, b, weight);
         const axle = b.tuning.wheelbase * .5;
@@ -284,10 +312,21 @@ export class WildRide {
 /** Follow a scouted line with ordinary steering and braking. Look ahead for
  * the next corner's peak curvature; braking in the turn consumes tyre grip. */
 export function wildControls(run: Run, pace: number, lane = 0, rideWood = false): Controls {
-  const r = run.rush!, b = run.bike, plan = run.course.plan;
+  const r = run.rush!, b = run.bike, plan = run.line.plan;
   const x = b.x, v = Math.max(4, b.vx);
   const wet = run.condition === 'rain';
   let target = lane, limit = pace;
+  const natural = r.trail.track?.natural;
+  // Plan from the run-in, not the lip: braking to corner pace on a big
+  // table leaves even the fastest rider stranded on the deck.
+  const jump = natural?.bigAir && run.line.features.find(f => f.lip !== undefined && x >= f.x0 - 110 && x < f.lip);
+  if (jump) limit = jump.kind === 'gap' ? 26 : Math.min(22, pace + 8);
+  if (run.course.detour && rideWood) for (const fork of FORKS) {
+    const approach = fork.x0 - x;
+    if (approach > 27 || approach < 0) continue;
+    target += (1 - lane) * smooth((27 - approach) / 10);
+    limit = Math.min(limit, 10);
+  }
   for (const line of r.trail.wild!.path ?? []) {
     if (line.x1 < x - 12) continue;
     if (line.x0 > x + 22) break;
@@ -305,15 +344,15 @@ export function wildControls(run: Run, pace: number, lane = 0, rideWood = false)
     limit = Math.min(limit, Math.sqrt(corner * corner + 6 * Math.max(0, bend.x0 - x - 6)));
     break;
   }
-  const turn = plan.turn(x + v * .11);
+  const turn = plan.turn(x + v * .11) / plan.scale(x);
   const error = target - r.offset;
   const aid = r.wild!.support;
-  const natural = r.trail.track?.natural;
   const arc = v * v * turn / (natural ? Math.max(.5, 1 - turn * r.offset) : 1);
   const force = arc * (1 - r.wild!.bend) + 7 * error -
     (4.7 - (aid?.damping ?? 0)) * v * r.heading + r.wild!.camber * b.tuning.gravity;
   const steer = Math.round(Math.max(-1, Math.min(1, force / (natural && aid ? 6 : 9))) * 100) / 100;
-  const face = run.course.features.find(f => f.kind === 'table' && x >= f.x0 - 5 && x <= f.x1);
-  const brake = !face && b.speed > limit;
-  return { ...NO_INPUT, steer: b.grounded ? steer : 0, brake, pedal: !brake, pump: !!face && x < face.lip! + 2 };
+  const face = natural?.bigAir ? jump : run.course.features.find(f => f.kind === 'table' && x >= f.x0 - 5 && x <= f.x1);
+  const brake = (!face || x < face.x0 - 5) && b.speed > limit;
+  const pump = !!face && (natural?.bigAir ? x >= face.x0 - 9 && x < face.x0 + 10 : x < face.lip! + 2);
+  return { ...NO_INPUT, steer: b.grounded ? steer : 0, brake, pedal: !brake, pump };
 }

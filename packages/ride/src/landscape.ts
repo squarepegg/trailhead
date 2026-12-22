@@ -113,6 +113,7 @@ export function district(course: Course): District {
 
 /** Snowline, scrub, then dark timber on the summit-to-valley ride. */
 export function alpineCover(course: Course, x: number): number {
+  if (course.detour) return 1 - THREE.MathUtils.smoothstep(x, 231, 292);
   const terrain = course.trail?.track?.natural?.terrain;
   return terrain === 'summit' ? 1 - THREE.MathUtils.smoothstep(x / course.ground.length, .16, .81) : terrain === 'ridge' ? .71 : 0;
 }

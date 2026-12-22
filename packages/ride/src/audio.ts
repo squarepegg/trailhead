@@ -314,6 +314,7 @@ export class Sound {
   readonly #hits = new ContactSounds();
   #forest?: GainNode;
   #cliff?: GainNode;
+  #water?: GainNode;
   #left!: Voice;
   #right!: Voice;
   #dig!: Voice;
@@ -430,6 +431,7 @@ export class Sound {
     this.#resetHits(ctx);
     this.#wind.gain.gain.setValueAtTime(0, ctx.currentTime);
     this.#tyre.gain.gain.setValueAtTime(0, ctx.currentTime);
+    this.#water?.gain.setValueAtTime(0, ctx.currentTime);
     if (this.#loops) {
       const { hub, gravel, crowd } = this.#loops;
       for (const gain of [hub.gain, gravel.gain, crowd.gain, this.#left.gain.gain, this.#right.gain.gain,
@@ -452,6 +454,22 @@ export class Sound {
     src.connect(filter).connect(gain).connect(out);
     src.start(0, offset);
     return { gain, filter };
+  }
+
+  /** The same two noise taps under both crossings: low current and brighter spray. */
+  #river(ctx: AudioContext): GainNode {
+    const water = ctx.createGain();
+    water.gain.value = 0;
+    water.connect(this.#master);
+    const current = this.#voice(ctx, water, 0.58);
+    current.filter.frequency.value = 320;
+    current.filter.Q.value = 0.8;
+    current.gain.gain.value = 0.23;
+    const spray = this.#voice(ctx, water, 1.85);
+    spray.filter.frequency.value = 1650;
+    spray.filter.Q.value = 0.65;
+    spray.gain.gain.value = 0.52;
+    return water;
   }
 
   /** Short early reflection from firs vs a darker, distant slap off the rock face.
@@ -646,7 +664,7 @@ export class Sound {
   }
 
   #park(ctx: AudioContext, run: Run, speed: number, rolling: boolean): number {
-    const { bike: b, course, condition } = run;
+    const { bike: b, line: course, condition } = run;
     const rush = run.rush!;
     const audience = this.#audience!;
     audience.update(run);
@@ -710,7 +728,11 @@ export class Sound {
     const distant = 0.13 * proximity;
     const close = Math.max(0, 2 * proximity - 1);
     const attendance = condition === 'night' || condition === 'rain' ? 0.76 : 1;
-    return attendance * (distant + close * (0.08 + 0.44 * response)) * clamp01(speed / 6);
+    // Spectators line the entire village approach, not just the photo points.
+    const village = course.trail?.id === 'riot'
+      ? 0.32 * clamp01((b.x - 2290) / 65) + 0.36 * clamp01((b.x - 2355) / 145)
+      : 0;
+    return attendance * Math.max(village, distant + close * (0.08 + 0.44 * response)) * clamp01(speed / 6);
   }
 
   // All notes are short-lived and share a bus per streak. Even a queued
@@ -888,7 +910,16 @@ export class Sound {
       this.#hydraulic.gain.setTargetAtTime(m.hydraulic, t, hits.stroke > 0 ? 0.008 : 0.035);
 
       let cheer = 0;
+      let water = 0;
       if (run && rush && b) {
+        if (run.course.trail?.id === 'riot' && !this.muted && !rush.wipeout) {
+          const x = b.x;
+          // Full over the bridge and the gap; the more distant ravine carries farther.
+          water = x < 810
+            ? clamp01(Math.min((x - 575) / 45, (810 - x) / 154))
+            : 0.72 * clamp01(Math.min((x - 1660) / 173, (2020 - x) / 159));
+          if (water) this.#water ??= this.#river(ctx);
+        }
         this.#forest ??= this.#reflection(ctx, 0.032, 3200, -0.35);
         this.#cliff ??= this.#reflection(ctx, 0.16, 1250, 0.68);
         this.#forest.gain.setTargetAtTime((1 - state.sky) * 0.28, t, 0.08);
@@ -939,6 +970,7 @@ export class Sound {
           }
         }
       }
+      this.#water?.gain.setTargetAtTime(water * m.ambience, t, breeze);
       crowd.gain.setTargetAtTime(cheer * m.ambience, t, m.ambience < 1 ? 0.018 : 0.09);
     }
   }

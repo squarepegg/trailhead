@@ -121,6 +121,15 @@ export class Plan {
     }
   }
 
+  /** Alternate surveys can wind through more metres at the same race station. */
+  protected setPose(i: number, point: Pick<Pose, 'x' | 'z'>, h: number): void {
+    this.#xs[i] = point.x;
+    this.#zs[i] = point.z;
+    this.#hs[i] = h;
+  }
+
+  scale(_x: number): number { return 1; }
+
   #heading(x: number): number {
     let h = this.turns[0]?.from ?? 0;
     for (const t of this.turns) {
