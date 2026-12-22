@@ -9,6 +9,16 @@ export const BERM = { s0: 40, s1: 80, radius: 18, top: 3.2, rise: 2 } as const;
 export const ROCKS = { s0: 106, s1: 146 } as const;
 export const JUMP = { approach: 147, lip: 152, landing: 168, rise: 1.5 } as const;
 export const CHECKPOINTS = [92, LENGTH] as const;
+export const LAST_BANK = 145;
+export const GAP = { from: 157, to: 169, edge: .5, bonus: 300 } as const;
+
+/** The left lane rolls out on grade; the right lane has a marked lip and a recessed gap. */
+export function stakesHeight(s: number, d: number): number {
+  if (s < JUMP.approach) return height(s, d);
+  if (d < GAP.edge) return 0;
+  const gap = ramp((s - GAP.from) / 1.25) * ramp((GAP.to - s) / 1.25);
+  return height(s, d) - 2.8 * gap;
+}
 
 export interface Boulder { s: number; d: number; r: number }
 export const BOULDERS: readonly Boulder[] = [
