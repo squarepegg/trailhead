@@ -3,6 +3,7 @@ import { rideCue } from './coach.ts';
 import { journeyName, rememberJourney } from './journey.ts';
 import { openTrail } from './living-panel.ts';
 import { acceptRace, invite, join, markFinish, personalGhost, type LineMatch } from './dispatch.ts';
+import { mountGameMode } from './game-mode.ts';
 import { mountThumbs } from './thumbs.ts';
 import { Sound } from './audio.ts';
 import { STEP, TUNING, type Controls } from './bike.ts';
@@ -1057,12 +1058,16 @@ function resize(): void {
 addEventListener('resize', resize);
 resize();
 
+function riding(): boolean {
+  return !!run?.rush && !playback && !inPhoto && !desk.visible && !lodge.visible && phase === 'run';
+}
+
 let last = performance.now();
 function frame(now: number): void {
   // A queued frame can predate initialization or the return from photo mode.
   const dt = Math.max(0, Math.min(0.1, (now - last) / 1000));
   last = now;
-  thumbs(!!run?.rush && !playback && !inPhoto && !desk.visible && !lodge.visible && phase === 'run');
+  thumbs.show(riding());
   if (run && !inPhoto && !lodge.visible && !desk.visible) {
     const { bike: b, rush } = run;
     const liveRoom = !playback && run.activity?.kind === 'room' && phase === 'run';
@@ -1094,7 +1099,7 @@ function frame(now: number): void {
           const miss = rush?.failedLine;
           const gates = rush?.gates;
           const input = keys.take();
-          recording!.recorder.step(run, assist(run, rush ? rideInput(input) : input, options));
+          recording!.recorder.step(run, assist(run, rush ? rideInput(thumbs.apply(input)) : input, options));
           lap?.tick(run);
           ghost?.step();
           if (rush) racePressure.tick(run, ghost?.run);
@@ -1290,6 +1295,7 @@ const thumbs = mountThumbs(keys, restart, () => {
   if (run?.activity) { phase = 'ready'; openDesk(activityPage(run.activity)); }
   else village();
 });
+mountGameMode(() => riding() || desk.exploring);
 void load();
 requestAnimationFrame(frame);
 

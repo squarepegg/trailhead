@@ -1,13 +1,30 @@
 #thumbs { position: fixed; inset: 0; pointer-events: none; z-index: 3; color: #fffbed; }
-#thumbs > div { position: absolute; bottom: max(46px, env(safe-area-inset-bottom)); display: grid; gap: 5px; }
-#thumbs .thumb-steer { left: max(8px, env(safe-area-inset-left)); grid-template-columns: repeat(2, auto); }
-#thumbs .thumb-actions { right: max(8px, env(safe-area-inset-right)); grid-template-columns: repeat(3, auto); }
-#thumbs nav { grid-column: 1 / -1; justify-self: end; display: flex; gap: 5px; }
-#thumbs button { touch-action: none; pointer-events: auto; border: 2px solid #fffbed99; border-radius: 18px; height: clamp(56px, 11vh, 72px); font: 800 14px system-ui; color: inherit; background: #15363bbc; }
-#thumbs > div > button { width: clamp(52px, 14vw, 72px); padding-inline: 3px; }
-#thumbs button.thumb-air { height: 46px; border-radius: 12px; font-size: 12px; white-space: nowrap; }
-#thumbs button[data-hold="ShiftLeft"] { border-color: #ffae73; }
-#thumbs button small { display: block; font-size: 10px; letter-spacing: .08em; text-transform: uppercase; }
-#thumbs nav button { min-width: 46px; height: 40px; font-size: 12px; border-radius: 10px; }
+/* The link back to the dashboard sits under Sprint: one slip would leave the game. */
+body:has(#thumbs:not([hidden])) #home { display: none; }
+#thumbs { --pad: clamp(88px, 24vw, 104px); --low: max(46px, env(safe-area-inset-bottom)); }
+#thumbs > div { position: absolute; bottom: var(--low); }
+#thumbs .thumb-pad {
+  left: max(8px, env(safe-area-inset-left)); width: var(--pad); aspect-ratio: 1;
+  box-sizing: border-box; border: 2px solid #fffbed99; border-radius: 50%; background: #15363bb0;
+  touch-action: none; pointer-events: auto; -webkit-touch-callout: none; -webkit-user-select: none; user-select: none;
+  display: grid; place-items: center; font: 700 11px system-ui;
+}
+#thumbs .thumb-pad > * { pointer-events: none; }
+#thumbs .thumb-pad span { position: absolute; }
+#thumbs .thumb-pad span:nth-child(1) { top: 4px; }
+#thumbs .thumb-pad span:nth-child(2) { left: 5px; }
+#thumbs .thumb-pad span:nth-child(3) { right: 5px; }
+#thumbs .thumb-pad span:nth-child(4) { bottom: 4px; }
+#thumbs .thumb-pad i { width: 34%; aspect-ratio: 1; border: 2px solid #fffbedbb; border-radius: 50%; background: #42666b; }
+#thumbs .thumb-pad.held i { background: #ff893c; }
+#thumbs .thumb-actions { right: max(8px, env(safe-area-inset-right)); display: grid; grid-template-columns: repeat(3, auto); gap: 4px; }
+/* Away from the trick buttons, so a rushed tap can't restart or leave the ride. */
+#thumbs nav { position: absolute; left: max(8px, env(safe-area-inset-left)); bottom: calc(var(--low) + var(--pad) + 18px); display: flex; gap: 6px; }
+#thumbs button {
+  touch-action: none; pointer-events: auto; border: 2px solid #fffbed99; border-radius: 50%;
+  width: clamp(48px, 13vw, 54px); aspect-ratio: 1; padding: 0; font: 800 11px system-ui; color: inherit; background: #15363bbc;
+}
+#thumbs button.thumb-trick { border-color: #ffbc85; background: #573a30b8; }
+#thumbs button[data-hold="Space"] { background: #295a60db; }
+#thumbs nav button { width: 46px; height: 36px; aspect-ratio: auto; border-radius: 10px; }
 #thumbs button.held { background: #ff893c; color: #152e33; }
-@media(max-width:359px) { #thumbs > div > button:not(.thumb-air) { font-size: 13px; } }

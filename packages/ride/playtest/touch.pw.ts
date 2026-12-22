@@ -1,6 +1,6 @@
 import { setTimeout as delay } from 'node:timers/promises';
 import { expect, test, type Locator } from '@playwright/test';
-import { decode } from '../src/replay.ts';
+import { decode, replay } from '../src/replay.ts';
 import { installClock, runTicks, sync } from './clock.ts';
 
 test.use({ hasTouch: true, viewport: { width: 390, height: 720 } });
@@ -8,9 +8,9 @@ test.beforeEach(async ({ browserName }) => {
   test.skip(browserName !== 'chromium', 'Uses CDP to hold, move and cancel real browser touches');
 });
 
-async function center(button: Locator, id: number) {
-  await expect(button).toBeVisible();
-  const { x, y, width, height } = (await button.boundingBox())!;
+async function center(control: Locator, id: number) {
+  await expect(control).toBeVisible();
+  const { x, y, width, height } = (await control.boundingBox())!;
   return { x: x + width / 2, y: y + height / 2, id };
 }
 
@@ -56,7 +56,59 @@ test('downhill controls survive a long press and release on lift, cancellation a
   await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
 });
 
-test('phone riders can pitch and perform tricks in the same jump', async ({ page, context }) => {
+test('touch stick meters steering through a berm and centres when interrupted', async ({ page, context }) => {
+  await installClock(page);
+  await page.goto('/?trail=a-line-rush&at=87');
+  await page.waitForFunction(() => !!window.__ride?.run, undefined, { polling: 50 });
+  await page.keyboard.press('Enter');
+  await sync(page);
+  await runTicks(page, 2);
+  const pad = page.getByRole('group', { name: 'Steer and pitch' });
+  const knob = pad.locator('i');
+  const at = await center(pad, 1);
+  const cdp = await context.newCDPSession(page);
+  async function sample() {
+    await runTicks(page, 18);
+    const { mask, carve } = await page.evaluate(() => ({
+      mask: window.__ride.recording()!.inputs.at(-1)![0],
+      carve: window.__ride.run!.rush!.carve,
+    }));
+    const input = decode(mask);
+    return { steer: input.steer ?? 0, lean: input.lean, carve };
+  }
+
+  await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [at] });
+  await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ ...at, x: at.x - 3 }] });
+  expect(await sample()).toMatchObject({ steer: 0, lean: 0 });
+  await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ ...at, x: at.x - 14, y: at.y + 9 }] });
+  await expect(knob).toHaveCSS('translate', /^-/);
+  const fine = await sample();
+  expect(fine.steer).toBeGreaterThan(-0.5);
+  expect(fine.steer).toBeLessThan(-0.12);
+  expect(fine.lean).toBe(0);
+  expect(fine.carve).toBeLessThan(-0.08);
+
+  // Stay captured beyond the rim, then countersteer without lifting.
+  await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ ...at, x: at.x + 52 }] });
+  await expect(knob).toHaveCSS('translate', /^[1-9]/);
+  const lock = await sample();
+  expect(lock.steer).toBe(1);
+  expect(lock.carve).toBeGreaterThan(0);
+  await cdp.send('Input.dispatchTouchEvent', { type: 'touchCancel', touchPoints: [] });
+  expect(await sample()).toMatchObject({ steer: 0, lean: 0 });
+  await expect(pad).not.toHaveClass(/\bheld\b/);
+
+  await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ ...at, x: at.x - 24 }] });
+  expect((await sample()).steer).toBeLessThan(-0.5);
+  await page.evaluate(() => window.dispatchEvent(new Event('blur')));
+  expect(await sample()).toMatchObject({ steer: 0, lean: 0 });
+  await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+
+  const rec = (await page.evaluate(() => window.__ride.recording()))!;
+  expect(replay(rec).outcome).toEqual(rec.expect);
+});
+
+test('phone riders can pitch and perform tricks in the same jump', async ({ page, context }, info) => {
   await page.setViewportSize({ width: 320, height: 640 });
   await installClock(page);
   await page.goto('/');
@@ -66,11 +118,12 @@ test('phone riders can pitch and perform tricks in the same jump', async ({ page
   const controls = page.locator('#thumbs');
   const cdp = await context.newCDPSession(page);
   const retry = controls.getByRole('button', { name: 'Retry' });
+  const at = await center(controls.getByRole('group', { name: 'Steer and pitch' }), 1);
 
-  for (const [name, id, pitch, sign] of [
-    ['Whip', 'whip', 'Nose up', 1],
-    ['Barspin', 'barspin', 'Nose down', -1],
-    ['Tabletop', 'table', 'Nose up', 1],
+  for (const [name, id, sign] of [
+    ['Whip', 'whip', 1],
+    ['Barspin', 'barspin', -1],
+    ['Tabletop', 'table', 1],
   ] as const) {
     const crouch = await center(controls.getByRole('button', { name: 'Crouch' }), 1);
     await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [crouch] });
@@ -83,7 +136,7 @@ test('phone riders can pitch and perform tricks in the same jump', async ({ page
     }
     expect(air, 'release crouch into a jump').toBeGreaterThanOrEqual(0.15);
 
-    const nose = await center(controls.getByRole('button', { name: pitch }), 1);
+    const nose = { ...at, y: at.y - sign * 25 };
     const trick = await center(controls.getByRole('button', { name, exact: true }), 2);
     const before = await page.evaluate(() => window.__ride.run!.bike.angle);
     await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [nose, trick] });
@@ -104,14 +157,20 @@ test('phone riders can pitch and perform tricks in the same jump', async ({ page
     await runTicks(page, 24);
   }
 
+  // Riding went full screen, and a full-screen window cannot be resized.
+  await page.evaluate(() => document.exitFullscreen());
   for (const [width, height] of [[320, 640], [640, 320]] as const) {
     await page.setViewportSize({ width, height });
-    const blocked = await controls.getByRole('button').evaluateAll(buttons => buttons.flatMap(button => {
+    await runTicks(page, 2);
+    const blocked = await controls.locator('.thumb-pad, button').evaluateAll(buttons => buttons.flatMap(button => {
       const { x, y, right, bottom, width, height } = button.getBoundingClientRect();
       const target = document.elementFromPoint(x + width / 2, y + height / 2);
       return x < 0 || y < 0 || right > innerWidth || bottom > innerHeight || !button.contains(target) ? [button.textContent] : [];
     }));
     expect(blocked, `${width}×${height} touch layout`).toEqual([]);
+    const actions = (await controls.getByRole('group', { name: 'Ride and tricks' }).boundingBox())!;
+    expect(actions.height, 'right cluster leaves the trail ahead clear').toBeLessThan(160);
+    await info.attach(`${width}×${height}`, { body: await page.screenshot(), contentType: 'image/png' });
   }
 });
 

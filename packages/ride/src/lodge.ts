@@ -1,5 +1,6 @@
 import { CONDITIONS, DEFAULT_RIDE, DIFFICULTIES, raceClock, SKY, type Condition, type Difficulty, type Finish, type Gear, type LodgeActions, type LodgeState, type RideOptions, type TrailCard } from './mountain.ts';
 import { KITS } from './rider-kit.ts';
+import { needsHomeScreen } from './game-mode.ts';
 import { markRoute, panorama } from './lodge-art.ts';
 import './lodge.css';
 import { garageMarkup, choosePart } from './garage.ts';
@@ -78,7 +79,7 @@ function controls(trail: TrailCard, o: RideOptions) {
       <dt>S / ↓</dt><dd>Use both brakes early for the slow line. Ease off to steer.${trail.range === 'mountain' ? ' Aim for about 23 km/h before the tightest hairpins.' : ''}</dd>
       ${brakeTurns ? '<dt>Brake turn</dt><dd>Hold B (rear brake) and steer with A / D at turn-in to flick the rear out. Release B and steer through. Countersteer with a tap the other way to catch a slide.</dd>' : ''}
       <dt>← / →</dt><dd>Pitch nose up / down</dd><dt>Space</dt><dd>Hold to crouch and cut drag. Release in a dip to pump, up a ramp to jump, or on flat dirt to hop. Hold over the crest to scrub.</dd>
-      <dt>Phone</dt><dd>Hold Nose ↑ or Nose ↓ to pitch. Once airborne, tap Whip or Barspin, or hold Table and release before landing.</dd>
+      <dt>Phone</dt><dd>Drag the left stick sideways to steer. A small drag makes a small turn. Drag up or down to raise or lower the nose. In the air, tap Whip or Barspin, or hold Table and release before landing. On Android, rides go full screen and sideways; swipe back to leave.</dd>
       <dt>W / ↑</dt><dd>Same as Space on dirt</dd>
       <dt>U / N</dt><dd>Shift weight forward / back. H and J move left / right without steering.</dd>
       <dt>G</dt><dd>Power stroke. Watch for pedal strikes on rough ground.</dd>
@@ -99,7 +100,8 @@ function controls(trail: TrailCard, o: RideOptions) {
 function trailBoard(s: LodgeState, selected: TrailCard, rows: TrailCard[]) {
   return `<div class="board-title"><h2>Trail board</h2>
       <button data-page="goals" aria-label="Medals and goals" title="Medals and goals">${icon('goals')} Goals ${s.trails.filter(t => t.medal).length}/${s.trails.length}</button></div>
-    <button class="dispatch learn" data-meadow><span><small>First ride · green trail</small><strong>Quick drop · Meadow Run</strong>Tap to steer. Hold Shift to sprint. Crouch, then release downhill to pump.</span>${icon('drop')}</button>
+    <button class="dispatch learn" data-meadow><span><small>First ride · green trail</small><strong>Quick drop · Meadow Run</strong>Steer gently. Hold Shift or Sprint to pedal harder. Crouch, then release downhill to pump.</span>${icon('drop')}</button>
+    ${needsHomeScreen ? '<p class="note"><b>Play full screen</b> · Tap Share, then Add to Home Screen. Open Trailhead from there and turn your phone sideways.</p>' : ''}
     <button class="bulletin" data-desk="hub">${icon('lift')} Mountain village <small>Explore · Race · Play online</small>${icon('drop')}</button>
     <button class="bulletin" data-page="today">${icon('flag')} Today at the park <small>${Number(s.dailyDone) + Number(s.eventDone)}/2</small>${icon('drop')}</button>
     <div class="ranges" role="group" aria-label="Trail group">

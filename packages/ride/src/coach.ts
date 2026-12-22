@@ -65,5 +65,5 @@ export function rideCue(run: Run, ghost: Run | undefined): string | undefined {
   }
   if (r.takeoff) return 'Release to jump · hold to stay low';
   if (ghost && !ghost.over && ghost.bike.x > x + 3) return 'Chase the ghost · pedal on clear dirt';
-  if (x < 16 && r.trail.id === 'meadow-run') return 'Tap to steer · stay on the wide dirt';
+  if (x < 16 && r.trail.id === 'meadow-run') return 'Steer gently · stay on the wide dirt';
 }
