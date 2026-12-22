@@ -56,6 +56,65 @@ test('downhill controls survive a long press and release on lift, cancellation a
   await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
 });
 
+test('phone riders can pitch and perform tricks in the same jump', async ({ page, context }) => {
+  await page.setViewportSize({ width: 320, height: 640 });
+  await installClock(page);
+  await page.goto('/');
+  await page.locator('[data-meadow]').tap();
+  await sync(page);
+  await runTicks(page, 24);
+  const controls = page.locator('#thumbs');
+  const cdp = await context.newCDPSession(page);
+  const retry = controls.getByRole('button', { name: 'Retry' });
+
+  for (const [name, id, pitch, sign] of [
+    ['Whip', 'whip', 'Nose up', 1],
+    ['Barspin', 'barspin', 'Nose down', -1],
+    ['Tabletop', 'table', 'Nose up', 1],
+  ] as const) {
+    const crouch = await center(controls.getByRole('button', { name: 'Crouch' }), 1);
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [crouch] });
+    await runTicks(page, 66);
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+    let air = 0;
+    for (let i = 0; i < 12 && air < 0.15; i++) {
+      await runTicks(page, 4);
+      air = await page.evaluate(() => window.__ride.run!.bike.airTime);
+    }
+    expect(air, 'release crouch into a jump').toBeGreaterThanOrEqual(0.15);
+
+    const nose = await center(controls.getByRole('button', { name: pitch }), 1);
+    const trick = await center(controls.getByRole('button', { name, exact: true }), 2);
+    const before = await page.evaluate(() => window.__ride.run!.bike.angle);
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [nose, trick] });
+    await runTicks(page, 16);
+    const bike = await page.evaluate(() => {
+      const b = window.__ride.run!.bike;
+      return { angle: b.angle, pose: b.jumpTricks.pose?.id };
+    });
+    expect(bike.pose).toBe(id);
+    expect(sign * (bike.angle - before)).toBeGreaterThan(0.1);
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+    await runTicks(page, 2);
+    const [mask] = (await page.evaluate(() => window.__ride.recording()?.inputs.at(-1)))!;
+    const input = decode(mask);
+    expect({ lean: input.lean, trick: input.tricks[id] }).toEqual({ lean: 0, trick: false });
+    await retry.tap();
+    await sync(page);
+    await runTicks(page, 24);
+  }
+
+  for (const [width, height] of [[320, 640], [640, 320]] as const) {
+    await page.setViewportSize({ width, height });
+    const blocked = await controls.getByRole('button').evaluateAll(buttons => buttons.flatMap(button => {
+      const { x, y, right, bottom, width, height } = button.getBoundingClientRect();
+      const target = document.elementFromPoint(x + width / 2, y + height / 2);
+      return x < 0 || y < 0 || right > innerWidth || bottom > innerHeight || !button.contains(target) ? [button.textContent] : [];
+    }));
+    expect(blocked, `${width}×${height} touch layout`).toEqual([]);
+  }
+});
+
 test('opening the range map releases the held ride button', async ({ page, context }) => {
   await installClock(page);
   await page.goto('/?trail=switchback');
