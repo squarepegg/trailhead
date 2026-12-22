@@ -24,7 +24,7 @@ export function mountThumbs(keys: Keys, restart: () => void, leave: () => void, 
       <button data-upper></button><button data-side></button><button data-hold="Space">Crouch</button>
     </div>`;
   const upper = root.querySelector<HTMLButtonElement>('[data-upper]')!, side = root.querySelector<HTMLButtonElement>('[data-side]')!;
-  const view = root.querySelector<HTMLButtonElement>('[data-view]')!;
+  const view = root.querySelector<HTMLButtonElement>('[data-view]')!, load = root.querySelector<HTMLButtonElement>('[data-hold="Space"]')!;
   const pad = root.querySelector<HTMLElement>('.thumb-pad')!;
   const knob = pad.querySelector('i')!;
   const clearButtons = bindHoldButtons(root, (code, held) => held ? keys.down(code) : keys.up(code));
@@ -92,8 +92,9 @@ export function mountThumbs(keys: Keys, restart: () => void, leave: () => void, 
   }
   document.body.append(root);
   return {
-    /** `air`: high enough to trick, so Sprint and Brake give their places to the tricks. */
-    show(active: boolean, air: boolean, firstPerson: boolean) {
+    /** `air`: high enough to trick, so Sprint and Brake give their places to the tricks.
+     * `pop`: the bike rides low by itself, so the big button only loads a jump. */
+    show(active: boolean, air: boolean, firstPerson: boolean, pop: boolean) {
       const hide = !active || !touch.matches;
       if (!hide) {
         // A whip needs a side to go to; with the stick centred the same button spins the bars.
@@ -101,6 +102,8 @@ export function mountThumbs(keys: Keys, restart: () => void, leave: () => void, 
         assign(side, air ? TABLE : BRAKE);
         const pressed = String(firstPerson);
         if (view.ariaPressed !== pressed) view.ariaPressed = pressed;
+        const label = pop ? 'Pop' : 'Crouch';
+        if (load.textContent !== label) load.textContent = label;
       }
       if (root.hidden === hide) return;
       root.hidden = hide;

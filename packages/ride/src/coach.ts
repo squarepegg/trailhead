@@ -1,5 +1,6 @@
 import type { Run } from './run.ts';
 import { FORKS } from './forks.ts';
+import { onReliefRock } from './relief.ts';
 import { rollersFor } from './tread.ts';
 
 /** Read the same stations as the tyres. No timer or state to rewind on a retry. */
@@ -19,12 +20,18 @@ export function rideCue(run: Run, ghost: Run | undefined): string | undefined {
     if (b.x > 410 && b.x < 434) return 'Fallen cedar · hop or pass right';
     if (b.x > 592 && b.x < 622) return 'Creek · aim just left of centre';
   }
+  const x = b.x, speed = b.speed, natural = r.trail.track?.natural, relief = natural?.relief;
+  if (relief) {
+    if (onReliefRock(relief, x)) return r.tread === 'granite' ? 'Good line · stay smooth' : r.offset < -.9 ? 'Pop off the ledges' : 'Pop or lift the nose over the holes';
+    for (const f of relief) {
+      if (f.kind === 'berm' && x >= f.x0 - 20 && x <= f.x1) return 'Let the bank carry you · let go of Pop at the exit';
+      if (f.kind === 'rock' && x >= f.x0 - 24 && x < f.x0) return 'Brake · smooth right, holes middle, ledges left';
+    }
+  }
   if (r.brakeTurn) return r.brakeTurn;
   if (r.slip > .35) return 'Ease off the brakes · recover grip';
   if (r.activeLine) return 'Hold your line · small steering taps';
-  const x = b.x, speed = b.speed;
   if (run.finishX - x < 12) return 'Straighten up · sprint to the line';
-  const natural = r.trail.track?.natural;
   if (natural?.bigAir) {
     const jump = run.line.features.find(f => f.lip !== undefined && x >= f.x0 - 75 && x < f.lip);
     if (jump) {
@@ -56,14 +63,14 @@ export function rideCue(run: Run, ghost: Run | undefined): string | undefined {
     return branch.side < 0 ? 'Secret left · centre for safety' : 'Secret right · centre for safety';
   }
   if (r.drive > .35) return 'Good drive · carry that speed';
-  for (const start of rollersFor(r.trail)) {
+  if (!relief) for (const start of rollersFor(r.trail)) {
     const d = x - start;
     if (d < -12) break;
     if (d >= 12) continue;
     if (d < 0 || d % 6 < 2.75) return 'Hold crouch · pump the downslope';
     if (d % 6 < 5.85) return 'Release on the downslope for speed';
   }
-  if (r.takeoff) return 'Release to jump · hold to stay low';
+  if (r.takeoff && !relief) return 'Release to jump · hold to stay low';
   if (ghost && !ghost.over && ghost.bike.x > x + 3) return 'Chase the ghost · pedal on clear dirt';
   if (x < 16 && r.trail.id === 'meadow-run') return 'Steer gently · stay on the wide dirt';
 }

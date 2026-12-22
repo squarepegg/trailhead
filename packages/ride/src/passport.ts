@@ -21,6 +21,7 @@ const GOALS: Record<string, string | number> = {
   ridgeline: 390,
   'the-descent': 900,
   'knife-edge': 110,
+  'rock-lab': 42,
   afterburn: 'Land two clean tricks on different jumps · crash-free',
   sawtooth: 'Clear a bridge and ride a timber wall high for 10 m · crash-free',
   riot: 'Clear the creek and land a clean trick over the ravine · crash-free',

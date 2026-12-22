@@ -4,6 +4,7 @@ import type { Digest } from './digest.ts';
 import { cos, sin } from './fmath.ts';
 import { Ground } from './ground.ts';
 import { FORKS } from './forks.ts';
+import { onReliefRock, reliefHeight, type ReliefEdge } from './relief.ts';
 import { wallAt, wallHeight, type Track } from './tread.ts';
 import type { Difficulty } from './mountain.ts';
 import type { TrailGrade } from './park.ts';
@@ -128,7 +129,8 @@ export class WildRide {
   constructor(map: Wild, track: Track) {
     this.support = SUPPORT[map.difficulty ?? 'simulation'];
     // The mountain has no bank to steer for you. Casual still gives a tow.
-    this.bend = track.natural && map.difficulty === 'sport' ? .45 : this.support?.bend ?? 0;
+    // A bank you can climb turns the bike itself; steering for the rider would hide it.
+    this.bend = track.natural?.relief ? 0 : track.natural && map.difficulty === 'sport' ? .45 : this.support?.bend ?? 0;
     this.#map = map;
     this.#track = track;
   }
@@ -207,6 +209,14 @@ export class WildRide {
     b.combo = b.flow = 0;
   }
 
+  /** The hole or ledge whose far edge the front tyre crossed between two stations. */
+  edgeHit(from: number, to: number, d: number): ReliefEdge | undefined {
+    for (const f of this.#track.natural?.relief ?? []) {
+      if (f.x0 > to) break;
+      if ((f.kind === 'hole' || f.kind === 'ledge') && from < f.x1 && to >= f.x1 && Math.abs(d - f.d) < f.half - .12) return f;
+    }
+  }
+
   prepare(b: Bike, offset: number, heading: number, weight: number): number {
     const { obstacles } = this.#map;
     const x = b.x, yaw = sin(heading), along = cos(heading);
@@ -282,7 +292,15 @@ export class WildRide {
       this.#deck = undefined;
       this.#entered = false;
     }
-    if (!raised && (!activeRoot || activeRoot.x > x + 12)) return glance;
+    const relief = this.#track.natural?.relief;
+    let cut = false;
+    if (relief) for (const f of relief) {
+      if (f.x0 > x + 3) break;
+      if (f.x1 > x - 3) cut = true;
+    }
+    // A bank carries the bike round. The side of a hole or ledge only tugs at it.
+    if (cut) this.camber += (reliefHeight(relief!, x, offset + .2) - reliefHeight(relief!, x, offset - .2)) / .4 * (onReliefRock(relief, x) ? .22 : 1);
+    if (!raised && !cut && (!activeRoot || activeRoot.x > x + 12)) return glance;
     const { xs, ys } = this.#slice;
     for (let j = 0; j < xs.length; j++) {
       const delta = (j - 20) * .1, station = x + delta, d = offset + yaw * delta;
@@ -301,6 +319,7 @@ export class WildRide {
         if (o.kind === 'tree' || o.x1 < station || isWood(o) && this.#deck !== o) continue;
         lift += wildLift(o, station, d, this.tiltAt(o));
       }
+      if (cut) lift += reliefHeight(relief!, station, d);
       xs[j] = station;
       ys[j] = b.ground.height(station) + lift;
     }

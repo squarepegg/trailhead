@@ -556,6 +556,8 @@ export function wildScenery(course: Course, world: THREE.Group, at: Surface, dir
       const offset = keepOut + (near ? Math.min(room, 3.8) * (1 - .8 * density) * spread ** 2
         : reach ? room * (.045 + .9 * spread ** 2) : (i & 2 ? 6 : 0) + (i & 2 ? 20 : 4) * spread);
       const d = offset * side;
+      // Keep the sun on ground you have to read.
+      if (track.natural?.relief?.some(f => x > f.x0 - 26 && x < f.x1 + 14) && offset < 12.5) continue;
       if ((tight ? turn : plan.turn(x)) * d > .8) continue;
       const p = at(x, d);
       let clear = true;

@@ -20,6 +20,7 @@ import { survey, type Site } from './high-country.ts';
 import { furniture } from './freestyle.ts';
 import { spectatorAreas } from './park-events.ts';
 import { banked, cliffSide, rollersFor, rootsFor, rutLine, secretBlend, treadAt, wallAt, wallHeight, WEAVES } from './tread.ts';
+import { onReliefRock, reliefHeight } from './relief.ts';
 import { linesFor, onLine, transferSlot, type TrailLine } from './lines.ts';
 import { lineScenery } from './line-scenery.ts';
 import { MountainAir } from './weather.ts';
@@ -91,6 +92,9 @@ const skirt = looseEdge + 17;
 const mountainSide = [.16, .34, .63, .88, edge, edge + .09, edge + .31, edge + .61, looseEdge,
   ...[.08, .23, .5, .93, 1.6, 2.9, 5, 8, 12, 16].map(d => looseEdge + d), skirt];
 const mountainColumns = [...mountainSide.map(d => -d).reverse(), 0, ...mountainSide];
+// Rock with holes in it needs an even grid across the whole tread.
+const reliefSide = [...Array.from({ length: 16 }, (_, i) => edge * (i + 1) / 17), ...mountainSide.slice(mountainSide.indexOf(edge))];
+const reliefColumns = [...reliefSide.map(d => -d).reverse(), 0, ...reliefSide];
 
 // Only the widened, outside part of a bend builds a wall. d is in actual metres,
 // not the unexpanded column coordinates used to lay out terrain and ink strokes.
@@ -801,8 +805,9 @@ class BikeModel {
     const bars = lastCrash === 'bars';
     // A short landing rebounds into the gap instead of climbing the near-vertical wall.
     const pit = ground.pits.find(p => b.x > p.x0 && b.x < p.x1);
+    const relief = trail?.track?.natural?.relief;
     const land = (x: number, z: number, clearance: number) =>
-      ground.height(b.x + x) + bankRise(b.x + x, plan.turn(b.x + x), d + z, trail) - this.root.position.y +
+      ground.height(b.x + x) + bankRise(b.x + x, plan.turn(b.x + x), d + z, trail) + (relief ? reliefHeight(relief, b.x + x, d + z) : 0) - this.root.position.y +
       clearance * (pit ? 1 : Math.hypot(1, ground.slope(b.x + x)));
     const loop = lastCrash === 'loopout';
     const throwX = pit ? Math.min(1.55, pit.x1 - b.x - 1.65) : bars ? 2.55 : loop ? -1.1 : 1.55;
@@ -1552,7 +1557,12 @@ export class Scene3D {
       // lag. The switchback and gap shots still close in on their own marks.
       const pull = responsive ? 0.62 * pace : 0;
       const chase = (responsive ? 4.05 + pull : 4.85 - 1.32 * pace) - 0.75 * this.#tech + 1.32 * this.#send + 2.1 * this.#wide;
-      const back = (natural ? THREE.MathUtils.lerp(3.85 + 0.7 * pull + this.#send, 2.55, bend)
+      // Stand taller over broken rock to see past the rider into the holes.
+      let scout = 0;
+      for (const f of natural?.relief ?? []) {
+        if (f.kind === 'rock') scout = Math.max(scout, smoothstep(b.x, f.x0 - 14, f.x0) * (1 - smoothstep(b.x, f.x1, f.x1 + 8)));
+      }
+      const back = (natural ? THREE.MathUtils.lerp(3.85 + 0.7 * pull + this.#send, 2.55, bend) + .7 * scout
         : pit ? Math.min(5, 0.85 * (b.x - pit.x0)) : THREE.MathUtils.lerp(chase, 4.85, reveal)) + clear * v.fx.motion.lag;
       const rx = b.x - back;
       const rear = plan.at(rx);
@@ -1574,7 +1584,7 @@ export class Scene3D {
       const slope = (aheadY - rearY) / (back + lead);
       // Follow the bike's travel, not the rider sinking towards the bars.
       const height = Math.max(rearY + 2.52, rider.y - b.ext + 2.25 - slope * back) - 0.78 * pace - .34 * tuck + 5.6 * reveal
-        + 0.72 * this.#send + .83 * this.#wide - 0.26 * this.#tech + (natural ? .88 + 1.14 * bend : wild ? .52 : 0);
+        + 0.72 * this.#send + .83 * this.#wide - 0.26 * this.#tech + (natural ? .88 + 1.14 * bend + .9 * scout : wild ? .52 : 0);
       // Let the rider drop away briefly, then follow down the chute.
       const follow = (height < this.#cy ? 9 : 13) + pace * 4;
       this.#cy += (height - this.#cy) * (this.#snapRoll ? 1 : 1 - Math.exp(-follow * dt));
@@ -1595,7 +1605,7 @@ export class Scene3D {
       const riderPitch = Math.atan2(focus - cam.position.y, Math.hypot(dx, dz));
       // Keep a little horizon over a rollover. Aiming down the sightline
       // alone levels the face before the front wheel even reaches the edge.
-      const revealFace = !reducedMotion() && (natural?.bigAir || course.trail?.id === 'fern-gully' || course.trail?.id === 'talus-falls' || course.trail?.id === 'knife-edge')
+      const revealFace = !reducedMotion() && (natural?.bigAir || course.trail?.id === 'fern-gully' || course.trail?.id === 'talus-falls' || course.trail?.id === 'knife-edge' || course.trail?.id === 'rock-lab')
         ? smoothstep((g.line(b.x) - g.line(b.x + 18)) / 18, .18, .5) : 0;
       const framed = clamp(pitch + .13 * revealFace, riderPitch - 0.25, riderPitch + 0.22) - 0.092 * braking;
       // On a narrow screen or a sharp switchback, don't pan past the rider.
@@ -2026,6 +2036,11 @@ class Group3D {
       const road = pit && x >= pit.x0 && x <= pit.x1;
       if (road && ad <= 12) return y0;
       let wall = bankRise(x, k, d, trail);
+      const relief = trail.track?.natural?.relief;
+      if (relief) {
+        const w = ridingWidth(k, d, x, trail) + shoulderWidth(x, d, trail);
+        wall += reliefHeight(relief, x, THREE.MathUtils.clamp(d, -w, w));
+      }
       for (const o of this.#cambers) {
         if (x >= o.x0 && x <= o.x1) wall += wildLift(o, x, THREE.MathUtils.clamp(d, o.d - o.half, o.d + o.half));
       }
@@ -2188,16 +2203,18 @@ class Group3D {
     const rush = !!c.trail?.downhill;
     const wild = c.trail?.wild;
     const mountain = this.#reach;
-    const cols = mountain ? mountainColumns : wild ? wildColumns : rush ? rushColumns : columns;
+    const relief = c.trail?.track?.natural?.relief;
+    const cols = relief ? reliefColumns : mountain ? mountainColumns : wild ? wildColumns : rush ? rushColumns : columns;
     const rollers = rush ? rollersFor(c.trail) : [];
     const branch = c.trail?.secret;
     // A straight pitch in the physics profile can turn in plan. Subdivide long
     // spans so the dirt follows the bike around bends instead of cutting across.
-    const rowsPerMetre = rush ? 2 : 1;
+    const spanRows = (x0: number, x1: number) =>
+      Math.ceil((x1 - x0) * (relief?.some(f => f.kind === 'rock' && x0 < f.x1 && x1 > f.x0) ? 5 : rush ? 2 : 1));
     const first = g.seg(start), last = g.seg(end) + 1;
     const station = (i: number) => i === first ? start : i === last ? end : g.xs[i]!;
     let rows = 1;
-    for (let i = first + 1; i <= last; i++) rows += Math.ceil((station(i) - station(i - 1)) * rowsPerMetre);
+    for (let i = first + 1; i <= last; i++) rows += spanRows(station(i - 1), station(i));
     const pos = new Float32Array(rows * cols.length * 3);
     const col = new Float32Array(rows * cols.length * 3);
     const uv = rush ? new Float32Array(rows * cols.length * 2) : null;
@@ -2215,6 +2232,9 @@ class Group3D {
     const granite = new THREE.Color('#746c65');
     const shale = new THREE.Color('#393f46');
     const chalk = new THREE.Color('#e6dbbe');
+    const plate = new THREE.Color('#d9d2c4');
+    const rubble = new THREE.Color('#6b625b');
+    const hollow = new THREE.Color('#1d1512');
     const packed = new THREE.Color('#dbac71');
     const loam = new THREE.Color('#492a21');
     const valley = new THREE.Color('#789b9d');
@@ -2233,6 +2253,7 @@ class Group3D {
       const inPit = g.pits.some((p) => x > p.x0 && x < p.x1);
       const f = c.features.find((ft) => x >= ft.x0 && x < ft.x1 && FEATURE_COLOR[ft.kind]);
       const rock = g.onRock(x);
+      const reliefRock = onReliefRock(relief, x);
       const line = rush ? rutLine(x, c.trail) : 0;
       const trench = rush && treadAt(x, line, k, c.trail, c.event) === 'rut';
       const route = rush ? lines.find(l => x >= l.x0 - 4 && x <= l.x1) : undefined;
@@ -2372,11 +2393,19 @@ class Group3D {
             case 'slab': {
               // Fractured blue-grey plates with pale quartz on the broken edges.
               const joint = Math.sin(x * 1.8 + e * 1.1 + 0.21 * Math.sin(e * 8 + x));
-              tmpc.copy(granite).lerp(shale, 0.4 + 0.48 * joint).lerp(chalk, Math.max(0, -joint - 0.67) * 1.8);
+              if (reliefRock) {
+                tmpc.copy(rubble).lerp(shale, .2 + .2 * joint);
+                // Chalk from just before the lip to the foot of the drop.
+                if (relief!.some(f => f.kind === 'ledge' && x <= f.x1 && x >= f.x1 - .12 * (f.x1 - f.x0) - .35 && Math.abs(e - f.d) <= f.half)) tmpc.lerp(chalk, .75);
+              } else tmpc.copy(granite).lerp(shale, 0.4 + 0.48 * joint).lerp(chalk, Math.max(0, -joint - 0.67) * 1.8);
               break;
             }
+            case 'granite':
+              tmpc.copy(plate);
+              break;
             case 'blown':
-              tmpc.copy(loam).lerp(gravel, mountain ? .14 + .58 * rand(seed * 37 + j) ** 2 : .68 * rand(i * 37 + j) ** 3);
+              if (reliefRock) tmpc.copy(hollow);
+              else tmpc.copy(loam).lerp(gravel, mountain ? .14 + .58 * rand(seed * 37 + j) ** 2 : .68 * rand(i * 37 + j) ** 3);
               break;
           }
           if (pair !== undefined) {
@@ -2400,7 +2429,7 @@ class Group3D {
           } else if (route.kind === 'transfer' && Math.abs(x - route.lip - 8) < .6) tmpc.copy(chalk);
           else tmpc.lerp(packed, fade * .75);
         }
-        if (onTrail && !inPit && Math.abs(e) > leaves) tmpc.lerp(feat.setHex(0xe86a11), .25 + .55 * rand(i * 21 + j));
+        if (onTrail && !inPit && Math.abs(e) > leaves && tread !== 'granite') tmpc.lerp(feat.setHex(0xe86a11), .25 + .55 * rand(i * 21 + j));
         if (winter && onTrail && !inPit) tmpc.lerp(snow, .15 + .33 * rand(i * 11 + j));
         if (onTrail && stripe) tmpc.copy(gold);
         if (c.detour && onTrail && e > .62) {
@@ -2409,7 +2438,7 @@ class Group3D {
             if (dx >= 0 && dx <= 18 && (dx < .7 || e < .83 || (dx + e) % 4 < .74)) tmpc.setHex(0x35f4dc);
           }
         }
-        if (rush && !(onTrail && stripe)) {
+        if (rush && !(onTrail && (stripe || reliefRock))) {
           // Broken patches of cool canopy shade are baked into the dirt; the
           // actual firs cast sharper moving-edged shadows on top.
           const light = Math.sin(x * 1.53 + d * 2.2) + Math.sin(x * 0.69 - d * 1.4) + 0.6 * Math.sin(x * 4.5 + d * 4);
@@ -2420,7 +2449,7 @@ class Group3D {
           tmpc.b *= 1.12 - 0.48 * shade;
         }
         if (wild && ad === edge) tmpc.multiplyScalar(mountain ? .72 : .32);
-        const jitter = mountain ? .8 + .4 * rand(seed * 31 + j) : .94 + rand(seed * 31 + j) * .12;
+        const jitter = tread === 'granite' ? .98 + .04 * rand(seed * 31 + j) : mountain ? .8 + .4 * rand(seed * 31 + j) : .94 + rand(seed * 31 + j) * .12;
         col[o] = tmpc.r * jitter;
         col[o + 1] = tmpc.g * jitter;
         col[o + 2] = tmpc.b * jitter;
@@ -2432,7 +2461,7 @@ class Group3D {
       const x0 = station(i - 1);
       const dx = station(i) - x0;
       if (!dx) continue;
-      const count = Math.ceil(dx * rowsPerMetre);
+      const count = spanRows(x0, station(i));
       for (let j = 1; j < count; j++) {
         const x = x0 + dx * j / count;
         row(r++, x, g.height(x));

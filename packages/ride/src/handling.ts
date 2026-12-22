@@ -116,6 +116,8 @@ export class Handling {
   saveSeq = 0;
   bonk = 0;
   preJump = 0;
+  /** Front wheel just stopped by the far lip of a hole. */
+  snag = 0;
   bodyX = 0;
   bodyY = 0;
   /** Clockwise from level. The right foot is down at π/2. */
@@ -143,6 +145,7 @@ export class Handling {
     if (this.#save) return this.#caught ? 'TRACTION SAVE' : 'SAVED IT';
     if (this.#window) return this.#slideSide > 0 ? 'COUNTER RIGHT' : 'COUNTER LEFT';
     if (this.bottomOut) return 'BOTTOM OUT';
+    if (this.snag) return 'IN A HOLE';
     if (this.bonk) return 'NOSE BONK';
     if (this.preJump) return 'PRE-JUMP';
     if (this.stoppie) return this.balance < -0.8 ? 'RELEASE FRONT' : 'STOPPIE';
@@ -154,7 +157,7 @@ export class Handling {
 
   remount(): void {
     this.front = this.rear = this.skid = this.balance = this.airPitch = 0;
-    this.dab = this.bottomOut = this.bonk = this.preJump = 0;
+    this.dab = this.bottomOut = this.bonk = this.preJump = this.snag = 0;
     this.#save = this.#cooldown = 0;
     this.bodyX = this.bodyY = this.crank = this.pedalDrive = this.strike = 0;
     this.#powerLeft = this.#slideSide = this.#window = this.#correction = 0;
@@ -169,6 +172,7 @@ export class Handling {
     d.num(this.mud).num(this.bottomOut).num(this.dab).num(this.saveSeq).num(this.bonk).num(this.preJump);
     d.bool(this.#danger).num(this.#save).num(this.#cooldown).bool(this.#onStop);
     if (this.bodyX || this.bodyY) d.str('body').num(this.bodyX).num(this.bodyY);
+    if (this.snag) d.str('snag').num(this.snag);
     if (this.crank || this.#powerLeft || this.#powerHeld || this.strikeSeq) {
       d.str('crank').num(this.crank).num(this.#powerLeft).bool(this.#powerHeld).num(this.strike).num(this.strikeSeq);
     }
@@ -183,6 +187,7 @@ export class Handling {
     if (!this.#save) this.#caught = false;
     this.bonk = Math.max(0, this.bonk - STEP);
     this.preJump = Math.max(0, this.preJump - STEP);
+    this.snag = Math.max(0, this.snag - STEP);
     this.dab = Math.sign(this.dab) * Math.max(0, Math.abs(this.dab) - STEP * 2.8);
     this.bottomOut = Math.max(0, this.bottomOut - STEP * 2.2);
     this.bodyX += ((c.bodyX ?? 0) - this.bodyX) * STEP * 10;
@@ -197,7 +202,7 @@ export class Handling {
     this.skid += (lock - this.skid) * STEP * (lock > this.skid ? 19 : 10);
     if (this.skid < 0.001) this.skid = 0;
     this.ruts.sample(b.x + 0.5, offset);
-    if (!b.grounded || b.vx < 2 || tread === 'slab') return;
+    if (!b.grounded || b.vx < 2 || tread === 'slab' || tread === 'granite') return;
     const wet = rain || season === 'spring';
     if ((!front && !rear && !wet) || b.surface !== 'dirt') return;
     if (wet) this.mud = unit(this.mud + b.vx * STEP * (0.003 + 0.006 * this.skid + 0.004 * this.rutDepth));

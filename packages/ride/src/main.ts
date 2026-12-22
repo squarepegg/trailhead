@@ -1069,7 +1069,7 @@ function frame(now: number): void {
   // A queued frame can predate initialization or the return from photo mode.
   const dt = Math.max(0, Math.min(0.1, (now - last) / 1000));
   last = now;
-  thumbs.show(riding(), !!run && !run.bike.grounded && run.bike.airTime >= TRICK.minAir, helmet);
+  thumbs.show(riding(), !!run && !run.bike.grounded && run.bike.airTime >= TRICK.minAir, helmet, !!run?.course.trail?.track?.natural?.relief);
   if (run && !inPhoto && !lodge.visible && !desk.visible) {
     const { bike: b, rush } = run;
     const liveRoom = !playback && run.activity?.kind === 'room' && phase === 'run';

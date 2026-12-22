@@ -78,13 +78,13 @@ function controls(trail: TrailCard, o: RideOptions) {
       <dt>Shift</dt><dd>Hold either Shift or the Sprint button to pedal harder on a straight. Release or tuck to recover stamina. Building Flow restores some too.</dd>
       <dt>S / ↓</dt><dd>Use both brakes early for the slow line. Ease off to steer.${trail.range === 'mountain' ? ' Aim for about 23 km/h before the tightest hairpins.' : ''}</dd>
       ${brakeTurns ? '<dt>Brake turn</dt><dd>Hold B (rear brake) and steer with A / D at turn-in to flick the rear out. Release B and steer through. Countersteer with a tap the other way to catch a slide.</dd>' : ''}
-      <dt>← / →</dt><dd>Pitch nose up / down</dd><dt>Space</dt><dd>Hold to crouch and cut drag. Release in a dip to pump, up a ramp to jump, or on flat dirt to hop. Hold over the crest to scrub.</dd>
+      <dt>← / →</dt><dd>Pitch nose up / down</dd><dt>Space</dt><dd>${trail.id === 'rock-lab' ? 'Hold to load up. Let go to pop. You ride low without it.' : 'Hold to crouch and cut drag. Release in a dip to pump, up a ramp to jump, or on flat dirt to hop. Hold over the crest to scrub.'}</dd>
       <dt>Phone</dt><dd>Drag the left stick sideways to steer. A small drag makes a small turn. Drag up or down to raise or lower the nose. In the air, Sprint and Brake turn into tricks: tap Barspin, push the stick left or right to make it a Whip, or hold Table and release before landing. POV switches to first person. On Android, rides go full screen and sideways; swipe back to leave.</dd>
       <dt>W / ↑</dt><dd>Same as Space on dirt</dd>
       <dt>U / N</dt><dd>Shift weight forward / back. H and J move left / right without steering.</dd>
       <dt>G</dt><dd>Power stroke. Watch for pedal strikes on rough ground.</dd>
       <dt>Gamepad</dt><dd>Left stick steers and pitches, right stick moves your body. Press and hold the right stick (R3) to sprint. LT / RT brake front / rear. A crouches, B brakes, LB spins and RB whips. X / Y barspin and kick.</dd>
-      <dt>Berms</dt><dd>Set up wide. Hold Space as you lean into the turn, then release past the apex to drive out.</dd>
+      <dt>Berms</dt><dd>${trail.id === 'rock-lab' ? 'Speed carries you up the bank. Hold Space through the turn and release past the apex for extra drive.' : 'Set up wide. Hold Space as you lean into the turn, then release past the apex to drive out.'}</dd>
       <dt>Flow</dt><dd>Link five pumps, berm exits, scrubs or clean landings. A bad landing breaks your rhythm.</dd>
       <dt>E / B</dt><dd>Front / rear brake. Lean forward to stoppie or back to manual. Feather B to balance. In air, tip the bike beneath you.</dd>
       <dt>Recover</dt><dd>Countersteer and compress to dab a foot. Pull back on a nose touch to bonk. Lean forward and release before a crest to pre-jump.</dd>
@@ -101,6 +101,7 @@ function trailBoard(s: LodgeState, selected: TrailCard, rows: TrailCard[]) {
   return `<div class="board-title"><h2>Trail board</h2>
       <button data-page="goals" aria-label="Medals and goals" title="Medals and goals">${icon('goals')} Goals ${s.trails.filter(t => t.medal).length}/${s.trails.length}</button></div>
     <button class="dispatch learn" data-meadow><span><small>First ride · green trail</small><strong>Quick drop · Meadow Run</strong>Steer gently. Hold Shift or Sprint to pedal harder. Crouch, then release downhill to pump.</span>${icon('drop')}</button>
+    <button class="dispatch" data-lab><span><small>Test trail · new handling</small><strong>Rock Lab</strong>Rail two banks, then pick your way down the rock.</span>${icon('drop')}</button>
     ${needsHomeScreen ? '<p class="note"><b>Play full screen</b> · Tap Share, then Add to Home Screen. Open Trailhead from there and turn your phone sideways.</p>' : ''}
     <button class="bulletin" data-desk="hub">${icon('lift')} Mountain village <small>Explore · Race · Play online</small>${icon('drop')}</button>
     <button class="bulletin" data-page="today">${icon('flag')} Today at the park <small>${Number(s.dailyDone) + Number(s.eventDone)}/2</small>${icon('drop')}</button>
@@ -225,10 +226,8 @@ export class Lodge {
         this.hide();
         return this.#actions.review(Number(button.dataset.review));
       }
-      if (button.dataset.meadow !== undefined) {
-        this.#actions.select('meadow-run', this.#state.options);
-        return this.#leave('start');
-      }
+      if (button.dataset.meadow !== undefined) return this.#quickDrop('meadow-run');
+      if (button.dataset.lab !== undefined) return this.#quickDrop('rock-lab');
       if (button.dataset.resume !== undefined) {
         const board = this.#actions.board();
         this.#actions.select(this.#state.selected, board.options);
@@ -276,6 +275,11 @@ export class Lodge {
   hide() {
     window.clearTimeout(this.#lift);
     this.#root.close();
+  }
+
+  #quickDrop(id: string) {
+    this.#actions.select(id, this.#state.options);
+    this.#leave('start');
   }
 
   #leave(action: 'start' | 'classic' | 'replay' | 'retry', spaceHeld = false) {

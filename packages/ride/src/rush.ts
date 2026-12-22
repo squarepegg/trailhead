@@ -30,7 +30,12 @@ const SOIL: Record<Tread, { hold: number; bite: number; buzz: number; drag: numb
   rut: { hold: 0.94, bite: 0.86, buzz: 0.33, drag: 0.24 },
   slab: { hold: 0.79, bite: 0.74, buzz: 0.75, drag: 0.32 },
   blown: { hold: 0.64, bite: 0.6, buzz: 0.83, drag: 1.6 },
+  granite: { hold: 1, bite: 1.05, buzz: 0.06, drag: 0 },
 };
+
+/** Trails with real side-to-side ground: the rider sits low by default, and
+ * the ground, not the button, does the compressing. */
+const STANCE = { rest: .35, load: .6, hop: 3.1, hopLoad: 3.1, carry: .42, exit: 2.6, clear: 12, ledge: .19 };
 
 /** Taper the bench on the exposed chutes, opening it up again before the lip. */
 export function exposure(x: number, trail?: Trail): number {
@@ -254,6 +259,38 @@ export class Rush {
 
   get brakeBite(): number { return SOIL[this.tread].bite * this.#traction; }
   get bodyY(): number { return this.handling.bodyY; }
+  /** How low the rider sits without holding Pop, 0 to 1 of full travel. */
+  stance: number | undefined;
+
+  /** Low by default, lower as the ground pushes back: up a bank or through the bottom of a dip. */
+  #settle(b: Bike): void {
+    const bend = (b.ground.slope(b.x + 1) - b.ground.slope(b.x - 1)) / 2;
+    const push = b.grounded ? unit(Math.max(this.bank, bend * b.vx * b.vx / 20)) : 0;
+    const target = STANCE.rest + STANCE.load * push;
+    this.stance = (this.stance ?? STANCE.rest) + (target - (this.stance ?? STANCE.rest)) * STEP * 9;
+  }
+
+  /** The far lip of a hole stops a slow, heavy front wheel. Speed skims it;
+   * a light front or a pop goes over. Rolling off a ledge costs a hit. */
+  #snag(b: Bike, from: number, c: Controls): void {
+    const axle = .5 * b.tuning.wheelbase * b.facing;
+    // The front has already dropped off a ledge by its edge: only a real hop misses it.
+    const edge = b.airTime < .15 && this.wild!.edgeHit(from + axle, b.x + axle, this.offset);
+    if (!edge || edge.kind === 'hole' && !b.frontOn) return;
+    if (edge.kind === 'ledge') {
+      b.vx *= 1 - STANCE.ledge;
+      b.vy *= 1 - STANCE.ledge;
+      return;
+    }
+    const heavy = c.lean === -1 ? .3 : 1 + .3 * Math.max(0, this.weight);
+    const bite = unit((STANCE.clear - b.vx) / 5) * heavy;
+    if (bite < .1) return;
+    const retain = 1 - .55 * Math.min(1, bite);
+    b.vx *= retain;
+    b.vy *= retain;
+    b.combo = b.flow = 0;
+    this.handling.snag = .9;
+  }
   get pedalDrive(): number { return this.handling.pedalDrive; }
   // Extend against the dirt until the lip supplies lift. Extending past
   // neutral halfway up the face unloads the tyres early and kills the jump.
@@ -326,6 +363,7 @@ export class Rush {
     d.num(this.drift).num(this.compression).num(this.#preload).num(this.#bias);
     d.num(this.weight).num(this.bank).num(this.#wallLoad).num(this.#press).num(this.drive).str(this.tread).num(this.chatter).bool(this.coasting);
     d.num(this.stamina).num(this.sprint).num(this.#lowTime);
+    if (this.stance !== undefined) d.str('stance').num(this.stance);
     for (const x of this.#cleared) d.num(x);
   }
 
@@ -424,19 +462,22 @@ export class Rush {
     const h = this.handling;
     h.contact(b, c, this.offset, this.tread, this.condition === 'rain', this.season);
     const soil = SOIL[this.tread];
-    const soft = c.pump || b.manualing;
+    const relief = this.trail.track?.natural?.relief;
+    const soft = c.pump || b.manualing || !!relief;
     const buzz = b.grounded ? soil.buzz * unit(v / 12) * (soft ? 0.52 : 1) : 0;
     this.chatter += (buzz - this.chatter) * STEP * (buzz > this.chatter ? 42 : 12);
     const demand = v * v * turn;
     const wall = unit(-turn * this.offset / 0.05);
-    const load = b.grounded ? unit(Math.abs(demand) / 12) * (0.26 + wall * 0.74) : 0;
+    // Higher up a real bank the bike is pressed harder into it.
+    const high = relief ? .55 + .45 * unit(Math.abs(this.offset) / 2.4) : 1;
+    const load = b.grounded ? unit(Math.abs(demand) / 12) * (0.26 + wall * 0.74) * high : 0;
     this.bank += (load - this.bank) * STEP * 14;
     const support = this.wild?.support;
     const natural = this.trail.track?.natural;
     this.bankPress = b.grounded ? Math.sign(turn) * wall * this.bank * unit(-b.ext / b.tuning.pumpDepth) : 0;
     // Hold the compression earned up the wall through the flattening exit.
     const decay = support && c.pump && turn * this.offset < 0 ? .65 : 2.2;
-    this.#wallLoad = Math.max(this.#wallLoad * (1 - STEP * decay), c.pump ? this.bank * (1 - this.slip) : 0);
+    this.#wallLoad = Math.max(this.#wallLoad * (1 - STEP * decay), (c.pump ? 1 : relief ? STANCE.carry : 0) * this.bank * (1 - this.slip));
     const steer = c.steer ?? 0;
     const catching = b.grounded && this.drift * steer > 0.035;
     if (h.counter(b, c, this.drift, outside)) {
@@ -462,14 +503,16 @@ export class Rush {
       const pivot = this.#brakeSlide ? -this.drift : 0;
       const help = this.trail.wild?.difficulty === 'casual' ? 1 + .18 * unit((v - 12) / 5) : 1;
       const timber = wallAt(b.x, natural);
-      const wallGrip = timber || (natural && banked(b.x, natural)) ? 5 : natural ? .65 : 5;
+      const wallGrip = timber || relief || (natural && banked(b.x, natural)) ? 5 : natural ? .65 : 5;
       const grip = (RUSH.grip + wall * wallGrip + 3 * press) * soil.hold * traction * help * (1 - 0.46 * loose) * (1 - 0.48 * this.braking)
         * (b.tuning.grip / 1.1) * (b.jumpTricks.fakie ? 0.72 : 1) * (1 + 0.19 * hips * this.carve);
       const frontLock = c.front && !c.brake && !(c.front === true && c.rear === true) ?
         unit(1 - Math.abs(b.spinFront) * b.tuning.wheelRadius / Math.max(1, v)) : 0;
       const front = b.manualing ? 0 : grip * (1 + 0.42 * this.weight) * (1 - 0.74 * frontLock) * (1 - 0.42 * h.rutDepth);
       const rear = grip * (1 - 0.32 * Math.max(0, this.weight)) * (1 - h.skid);
-      const skid = Math.max(loose, h.skid * 0.85, unit((Math.abs(demand) - rear) / 6));
+      // Leaning on a bank, the tyres only have to hold what the slope doesn't.
+      const held = relief ? demand + this.wild!.camber * b.tuning.gravity : demand;
+      const skid = Math.max(loose, h.skid * 0.85, unit((Math.abs(held) - rear) / 6));
       if (b.frontOn) this.heading += STEP * h.ruts.pull * 5;
       if (this.tread === 'roots' && previous !== 'roots' && b.frontOn) {
         h.rootSeq++;
@@ -579,7 +622,7 @@ export class Rush {
   #hop(b: Bike, load: number): void {
     this.#hopping = true;
     this.#wallLoad = this.drive = 0;
-    b.vy += 4.8 + 1.4 * load;
+    b.vy += this.stance === undefined ? 4.8 + 1.4 * load : STANCE.hop + STANCE.hopLoad * load;
   }
 
   /** The rising half of a roller gives lift; the backside gives drive. */
@@ -717,6 +760,17 @@ export class Rush {
     }
     if (!c.pump) this.#stroke = null;
     else this.#stroke ??= 'loaded';
+    if (this.trail.track?.natural?.relief) {
+      this.#settle(b);
+      // The bank gives some of its squash back by itself; a timed Pop gets the rest.
+      if (!c.pump && !braking && b.grounded && this.#wallLoad > .06 && Math.abs(turn) > Math.abs(plan.turn(b.x + 1.5)) && b.speed < RUSH.maxDrive) {
+        const push = 1 + STANCE.exit * this.#wallLoad * STEP / Math.max(4, b.speed);
+        b.vx *= push;
+        b.vy *= push;
+      }
+      // Nobody pedals down a rock face.
+      if (c.pedal && b.ground.slope(b.x) < -.25) c = { ...c, pedal: false };
+    }
     // Rider weight takes time to cross the bike. A one-tick tap at the
     // crest must not be equivalent to driving through the entire face.
     if (!this.#flight) this.#bias += (c.lean - this.#bias) * STEP * 8;
@@ -768,6 +822,7 @@ export class Rush {
     }
     this.wild?.rideOut(b, this.offset, this.trail.track!);
     const touched = impact !== b.impactSeq;
+    if (this.stance !== undefined) this.#snag(b, start, c);
     const obstacle = touched && (this.tread === 'bumps' || this.tread === 'roots' || this.tread === 'slab' ||
       b.surface === 'wood' || features.some(f => b.x + 0.5 >= f.x0 && b.x <= f.x1 &&
         (f.kind === 'swell' || f.kind === 'garden' || f.kind === 'logs' || f.kind === 'whoops' || f.kind === 'ledge')));

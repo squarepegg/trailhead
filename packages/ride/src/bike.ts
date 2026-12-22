@@ -450,7 +450,7 @@ export class Bike {
   }
 
   step(c: Controls, contact?: { brakeBite: number; planted: boolean; checkGap?: (x: number) => boolean; gradeShort?: boolean; bodyY?: number; pedalDrive?: number;
-    tuck?: number; wild?: { ground?: Ground; surface?: 'wood' | 'rock' } }): void {
+    tuck?: number; stance?: number; wild?: { ground?: Ground; surface?: 'wood' | 'rock' } }): void {
     this.#tuck = contact?.tuck ?? 0;
     if (!this.handling) this.pedalSpeed = this.tuning.pedalSpeed;
     this.#contactSurface = contact?.wild?.surface;
@@ -458,7 +458,7 @@ export class Bike {
     const front = Number(c.front ?? 0), rear = Number(c.rear ?? 0);
     if (!this.ground.inWall(this.x)) this.#offWall = false;
     else if (this.speed < WALL.stickSpeed) this.#offWall = true;
-    this.#pump(c.pump, contact?.planted);
+    this.#pump(c.pump, contact?.planted, contact?.stance);
     if (!this.grounded) this.jumpTricks.update(STEP, c.tricks, this.airTime, this.handling ? c : undefined, this.x);
     if (this.handling) {
       // Push/pull the frame under the rider. Only the bike changes angle:
@@ -502,8 +502,9 @@ export class Bike {
     this.#grade(contact?.gradeShort || this.jumpTricks.hopping);
   }
 
-  /** Rider extension, rate limited: hold to load, release to push up by what you loaded, then settle back to neutral. */
-  #pump(held: boolean, planted = false): void {
+  /** Rider extension, rate limited: hold to load, release to push up by what you loaded, then settle back to neutral.
+   * `stance` is how low the rider sits without holding, as a fraction of `pumpDepth`. */
+  #pump(held: boolean, planted = false, stance = 0): void {
     const t = this.tuning;
     const before = this.ext;
     if (held) {
@@ -525,8 +526,11 @@ export class Bike {
         this.ext = Math.min(this.#pushTo, this.ext + rate * STEP);
         if (this.ext >= this.#pushTo) this.#pushTo = null;
       } else {
-        const step = t.pumpIn * STEP;
-        this.ext = Math.abs(this.ext) <= step ? 0 : this.ext - Math.sign(this.ext) * step;
+        const rest = stance ? -t.pumpDepth * stance : 0;
+        // Settling into the low stance must not lift the wheels off the dirt.
+        const step = t.pumpIn * (stance ? .4 : 1) * STEP;
+        const off = this.ext - rest;
+        this.ext = Math.abs(off) <= step ? rest : this.ext - Math.sign(off) * step;
       }
     }
     this.#wasHeld = held;

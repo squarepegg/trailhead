@@ -21,6 +21,7 @@ const TEXTURES: Record<RushSound['tread'], Texture> = {
   roots:    { pitch: 0.7,  q: 2.4, grit: 0.12, knockHz: 1150, spacing: 2.4 },
   rut:      { pitch: 0.55, q: 1.6, grit: 0.55, knockHz: 380,  spacing: 1.2 },
   slab:     { pitch: 1.65, q: 1.8, grit: 0,    knockHz: 2100, spacing: 0.75 },
+  granite:  { pitch: 1.5,  q: 0.8, grit: 0,    knockHz: 1500, spacing: 4 },
   blown:    { pitch: 0.85, q: 0.7, grit: 1.1,  knockHz: 710,  spacing: 0.9 },
 };
 

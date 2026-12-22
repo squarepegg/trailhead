@@ -15,6 +15,7 @@ import { NATURAL_RIDES } from './natural-rides.ts';
 import { KNIFE_EDGE } from './knife-edge.ts';
 import { EXTREME_RIDES } from './extreme-rides.ts';
 import { RIOT } from './riot.ts';
+import { ROCK_LAB } from './rock-lab.ts';
 import { forkCourse } from './forks.ts';
 import type { Difficulty } from './mountain.ts';
 import { wildCourse, type Wild } from './wild.ts';
@@ -317,7 +318,7 @@ export const HIGH_ROAD: Trail = {
 };
 
 export const DOWNHILL: readonly Trail[] = [MEADOW_RUN, CRANK_IT_UP, B_LINE, A_LINE_RUSH, DIRT_MERCHANT, DEADFALL, GAUNTLET];
-export const RIDES: readonly Trail[] = [...LONG_RIDES, ...NATURAL_RIDES, KNIFE_EDGE, ...EXTREME_RIDES, RIOT, ...DOWNHILL];
+export const RIDES: readonly Trail[] = [...LONG_RIDES, ...NATURAL_RIDES, KNIFE_EDGE, ...EXTREME_RIDES, RIOT, ...DOWNHILL, ROCK_LAB];
 
 export const TRAILS: readonly (Trail & { real: RealTrail; grade: Exclude<TrailGrade, 'green'> })[] = [
   {
@@ -680,14 +681,16 @@ export function buildTrail(trail: Trail, event?: Course['event'], difficulty: Di
   // Restart before the braking bumps or on the berm exit, never at the foot of
   // a jump without its run-in. The park reference rider doesn't steer or scrub.
   const natural = trail.track?.natural;
+  const roll = natural?.relief?.find(f => f.kind === 'rock');
   const checkpoints = trail.id === RIOT.id ? [0, 279, 427, 575, 700, 810, 1100, 1298, 1430, 1635, 1980, 2149, 2290] : racing
-    ? [0, ...turns.flatMap(f => [f.x0 - (natural ? 20 : 12), f.x1])]
+    ? [0, ...turns.flatMap(f => [f.x0 - (natural ? 20 : 12), f.x1]), ...roll ? [roll.x0 - 22] : []]
     : [0, ...sections.slice(1, -1).map((s) => s.x0)];
   const respawn = racing ? checkpoints.map((_, i) => natural && i % 2 ? 8 : GATE_SPEED)
     : [GATE_SPEED, ...t.L.speedsAt(checkpoints.slice(1)).map((v) => (Number.isFinite(v) ? v : GATE_SPEED))];
   // Keep the fixed demo heat ordering for the starting grid and classic repo riders.
   const size = racing ? CREW.length : MAP.maxStretches;
-  const field = trail.id === HIGH_ROAD.id ? [] : new Demo(DEMO_NOW).snapshot(DEMO_NOW).sort((a, b) => b.lastTouched - a.lastTouched || a.name.localeCompare(b.name)).slice(0, size);
+  // Nobody in the way while you read the rock.
+  const field = trail.id === HIGH_ROAD.id || roll ? [] : new Demo(DEMO_NOW).snapshot(DEMO_NOW).sort((a, b) => b.lastTouched - a.lastTouched || a.name.localeCompare(b.name)).slice(0, size);
   if (racing) field.forEach((v, i) => {
     const { name, hue } = CREW[i]!;
     v.name = name;

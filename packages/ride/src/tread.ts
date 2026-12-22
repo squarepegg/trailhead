@@ -3,10 +3,11 @@ import { CHUTE_LINE, onLine } from './lines.ts';
 import type { CrewEvent } from './mountain.ts';
 import type { Trail } from './park.ts';
 import type { Turn } from './plan.ts';
+import { reliefSurface, type ReliefFeature } from './relief.ts';
 
 /** Rush track notes, in profile metres. Physics and scenery sample the same
  * worn lines. d is the actual distance right of centre, not texture space. */
-export type Tread = 'hardpack' | 'bumps' | 'marbles' | 'roots' | 'rut' | 'slab' | 'blown';
+export type Tread = 'hardpack' | 'bumps' | 'marbles' | 'roots' | 'rut' | 'slab' | 'blown' | 'granite';
 
 type Span = { x0: number; x1: number };
 type Root = { x: number; skew: number };
@@ -18,6 +19,8 @@ export interface Natural {
   banks?: Span;
   walls?: (Span & { side: 1 | -1 })[];
   bigAir?: boolean;
+  /** Banks, plates, ledges and holes the tyres really ride over, sorted by x0. Also turns on the low stance. */
+  relief?: readonly ReliefFeature[];
   ruts?: Span[];
   turns: Turn[];
   traverses: (Span & { side: 1 | -1 })[];
@@ -144,6 +147,8 @@ export function treadAt(x: number, d: number, turn: number, trail?: Trail, event
     if (inside(x, track.slabs)) return 'slab';
     if (rootSkew(x, d, trail)) return 'roots';
     if (track.natural) {
+      const rock = track.natural.relief && reliefSurface(track.natural.relief, x, d);
+      if (rock) return rock;
       if (inside(x, track.natural.ruts) && Math.abs(d - rutLine(x, trail)) < .27) return 'rut';
       if (inside(x, track.natural.gravel)) return 'marbles';
       if (inside(x, track.natural.loose)) return 'blown';
