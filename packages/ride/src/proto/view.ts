@@ -1,5 +1,9 @@
 /** Chase view of the steering prototype. Everything on the ground is built from world.ts, so what you see is what you hit. */
 import * as THREE from 'three';
+import { reducedMotion } from '../effects.ts';
+import { Ink, INK, type InkGroup, type Stroke } from '../ink.ts';
+import { coastRange } from '../landscape.ts';
+import { KITS, RiderKit } from '../rider-kit.ts';
 import { PUMP, type PathPoint, type Sim } from './sim.ts';
 import {
   BERM, BOULDERS, CHECKPOINTS, GAP, GRADE, HALF, JUMP, LAST_BANK, LENGTH, LINES, ROCKS, STEP_UP,
@@ -60,18 +64,19 @@ function at(s: number, d: number, lift: number): THREE.Vector3 {
   return new THREE.Vector3(c.x + Math.cos(c.heading) * d, c.y + lift, c.z + Math.sin(c.heading) * d);
 }
 
-function groundColour(out: THREE.Color, s: number, column: number, d: number): void {
+function groundColour(out: THREE.Color, s: number, column: number, d: number, stakes: boolean): void {
   const rock = smooth((s - ROCKS.s0 + 3) / 6) * smooth((ROCKS.s1 + 3 - s) / 6);
   const trail = column >= 3 && column < 3 + ACROSS;
   if (trail) {
-    out.set('#bd7f4e');
+    out.set(stakes ? '#d68b4e' : '#bd7f4e');
     const wall = curvature(s) * BERM.radius * clamp(d / BERM.top, 0, 1);
     out.lerp(TONE.wall, wall);
     out.lerp(TONE.rock, rock);
   } else if (column === 2 || column === 3 + ACROSS) {
     out.set('#8d6238').lerp(TONE.rockEdge, rock);
   } else {
-    out.set(column === 1 || column === 4 + ACROSS ? '#97903f' : '#6f7236').lerp(TONE.rockVerge, rock * .7);
+    const near = column === 1 || column === 4 + ACROSS;
+    out.set(stakes ? (near ? '#788e54' : '#315750') : (near ? '#97903f' : '#6f7236')).lerp(TONE.rockVerge, rock * .7);
   }
   out.multiplyScalar(.92 + .16 * noise(Math.floor(s), column));
 }
@@ -107,7 +112,7 @@ function terrain(material: THREE.Material, stakes: boolean): THREE.Mesh[] {
       for (let j = 0; j < COLUMNS - 1; j++) {
         const d = (ds0[j]! + ds0[j + 1]!) / 2;
         if (stakes && s >= GAP.from && s < GAP.to && d >= GAP.edge && j < 3 + ACROSS) colour.set('#453a39');
-        else groundColour(colour, s + .5, j, d);
+        else groundColour(colour, s + .5, j, d, stakes);
         vertex(a, s, ds0[j]!, ys0[j]!);
         vertex(a, s, ds0[j + 1]!, ys0[j + 1]!);
         vertex(b, s + 1, ds1[j]!, ys1[j]!);
@@ -270,7 +275,7 @@ function arches(material: (colour: string) => THREE.Material, stakes: boolean): 
 }
 
 /** Trees and tufts beside the dirt, mostly there to make speed readable. */
-function scenery(material: (colour: string) => THREE.Material): THREE.InstancedMesh[] {
+function scenery(material: (colour: string) => THREE.Material, stakes: boolean): THREE.InstancedMesh[] {
   const trunkShape = new THREE.CylinderGeometry(.12, .18, 1, 5).translate(0, .5, 0);
   const crownShape = new THREE.ConeGeometry(1, 2.6, 6).translate(0, 2.1, 0);
   const tuftShape = new THREE.ConeGeometry(.16, .4, 4).translate(0, .18, 0);
@@ -280,7 +285,7 @@ function scenery(material: (colour: string) => THREE.Material): THREE.InstancedM
   const grass = new THREE.InstancedMesh(tuftShape, material('#b3a54a'), tufts);
   const dummy = new THREE.Object3D(), colour = new THREE.Color();
   const put = (s: number, d: number) => dummy.position.copy(at(s, d, sectionHeight(s, d) - .05));
-  const greens = ['#4f6b34', '#647a35', '#8a7a2f', '#b4662c'];
+  const greens = stakes ? ['#173e3e', '#295754', '#3c6851', '#668353'] : ['#4f6b34', '#647a35', '#8a7a2f', '#b4662c'];
   let n = 0;
   for (let i = 0; i < trees; i++) {
     const s = FIRST + i * 3.5 + noise(i, 1) * 2;
@@ -311,7 +316,7 @@ function scenery(material: (colour: string) => THREE.Material): THREE.InstancedM
 /** Bike and rider facing -z with the tyres on y = 0, plus the parts the pose moves. */
 interface BikeModel { body: THREE.Group; wheels: THREE.Group[]; legs: THREE.Group; torso: THREE.Group }
 
-function bike(material: (colour: string) => THREE.Material): BikeModel {
+function bike(material: (colour: string) => THREE.Material, stakes: boolean): BikeModel {
   const body = new THREE.Group();
   const limb = new THREE.CylinderGeometry(1, 1, 1, 5), box = new THREE.BoxGeometry(1, 1, 1);
   const up = new THREE.Vector3(0, 1, 0), along = new THREE.Vector3();
@@ -337,7 +342,7 @@ function bike(material: (colour: string) => THREE.Material): BikeModel {
     body.add(wheel);
     return wheel;
   });
-  const frame = '#e0432f';
+  const frame = stakes ? KITS.local.frame : '#e0432f';
   rod(body, frame, .05, [0, .4, .6], [0, .42, .08]);
   rod(body, frame, .06, [0, .42, .08], [0, .82, -.4]);
   rod(body, frame, .045, [0, .42, .08], [0, .78, .22]);
@@ -351,18 +356,50 @@ function bike(material: (colour: string) => THREE.Material): BikeModel {
   legs.position.y = .42;
   body.add(legs);
   for (const x of [-.15, .15]) {
-    rod(legs, '#33486b', .07, [x, 0, .06], [x, .34, -.08]);
-    rod(legs, '#33486b', .085, [x, .34, -.08], [x * .8, .66, .24]);
+    const pants = stakes ? KITS.local.pants : '#33486b';
+    rod(legs, pants, .07, [x, 0, .06], [x, .34, -.08]);
+    rod(legs, pants, .085, [x, .34, -.08], [x * .8, .66, .24]);
   }
   const torso = new THREE.Group();
   torso.position.set(0, 1.08, .24);
   body.add(torso);
-  rod(torso, '#ffd34d', .17, [0, 0, 0], [0, .44, -.34]);
-  for (const x of [-.2, .2]) rod(torso, '#ffd34d', .055, [x, .4, -.3], [x * 1.45, -.06, -.66]);
-  const head = new THREE.Mesh(new THREE.IcosahedronGeometry(.17, 1), material('#fff3dd'));
-  head.position.set(0, .63, -.46);
-  torso.add(head);
+  if (stakes) {
+    const kit = new RiderKit();
+    kit.wear('local');
+    kit.torso.position.set(0, .27, -.18);
+    kit.torso.rotation.set(-.68, Math.PI / 2, 0, 'XYZ');
+    kit.torso.scale.setScalar(.8);
+    kit.head.position.set(0, .62, -.44);
+    kit.head.rotation.y = Math.PI / 2;
+    kit.flutter(0, 0, false);
+    torso.add(kit.torso, kit.head);
+  } else {
+    rod(torso, '#ffd34d', .17, [0, 0, 0], [0, .44, -.34]);
+    const head = new THREE.Mesh(new THREE.IcosahedronGeometry(.17, 1), material('#fff3dd'));
+    head.position.set(0, .63, -.46);
+    torso.add(head);
+  }
+  for (const x of [-.2, .2]) rod(torso, stakes ? KITS.local.jersey : '#ffd34d', .055, [x, .4, -.3], [x * 1.45, -.06, -.66]);
   return { body, wheels, legs, torso };
+}
+
+/** Short page-sized strokes rather than one line that boils in sync along the whole descent. */
+function courseStrokes(): Stroke[] {
+  const strokes: Stroke[] = [];
+  const trace = (from: number, to: number, across: (s: number) => number, kind: Stroke['kind'], width: number) => {
+    const pts: number[] = [];
+    for (let s = from; s < to; s += 1) {
+      const d = across(s), p = at(s, d, stakesHeight(s, d) + .045);
+      pts.push(p.x, p.y, p.z);
+    }
+    strokes.push({ pts, kind, width, seed: strokes.length + 1 });
+  };
+  for (let s = FIRST; s < LAST; s += 9) {
+    trace(s, s + 10, () => -HALF, 'edge', .9);
+    trace(s, s + 10, rightEdge, 'edge', .9);
+  }
+  trace(GAP.from, GAP.to + 1, () => GAP.edge - .12, 'lip', 1.25);
+  return strokes;
 }
 
 export class View {
@@ -406,14 +443,16 @@ export class View {
   #fov = 48;
   #rush = 0;
   #surface: typeof height;
+  #comic?: { ink: Ink; rider: InkGroup; ridges: THREE.Mesh; res: THREE.Vector2 };
 
   constructor(canvas: HTMLCanvasElement, stakes = false) {
     this.#canvas = canvas;
     this.#surface = stakes ? stakesHeight : height;
-    this.#renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
+    this.#renderer = new THREE.WebGLRenderer({ canvas, alpha: stakes, antialias: true, powerPreference: 'high-performance' });
     const scene = this.#scene;
-    scene.background = new THREE.Color(SKY);
-    scene.fog = new THREE.Fog(SKY, 38, 110);
+    if (stakes) canvas.style.background = INK.sky;
+    else scene.background = new THREE.Color(SKY);
+    scene.fog = new THREE.Fog(stakes ? INK.paper : SKY, 38, 110);
     const sun = new THREE.DirectionalLight('#ffdcaa', 2);
     sun.position.set(-4, 7, 3);
     scene.add(new THREE.HemisphereLight('#fff2df', '#70503c', 1.5), sun);
@@ -421,10 +460,15 @@ export class View {
     const cache = new Map<string, THREE.Material>();
     const flat = (colour: string): THREE.Material => {
       let material = cache.get(colour);
-      if (!material) cache.set(colour, material = new THREE.MeshLambertMaterial({ color: colour, flatShading: true }));
+      if (!material) {
+        const params = { color: colour, flatShading: true };
+        material = stakes ? new THREE.MeshStandardMaterial(params) : new THREE.MeshLambertMaterial(params);
+        cache.set(colour, material);
+      }
       return material;
     };
-    const vertexColoured = new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true });
+    const vertexParams = { vertexColors: true, flatShading: true };
+    const vertexColoured = stakes ? new THREE.MeshStandardMaterial(vertexParams) : new THREE.MeshLambertMaterial(vertexParams);
 
     for (let i = 0; i < this.#spine.length / 4; i++) {
       const c = centre(FIRST + i * SPINE);
@@ -432,10 +476,14 @@ export class View {
     }
 
     this.#ground = terrain(vertexColoured, stakes);
-    this.#valley = new THREE.Mesh(new THREE.PlaneGeometry(500, 500).rotateX(-Math.PI / 2), new THREE.MeshLambertMaterial({ color: '#7d7042' }));
-    scene.add(this.#valley, ...this.#ground, ...chalk(stakes), ...rocks(vertexColoured), ...arches(flat, stakes), ...scenery(flat));
+    this.#valley = new THREE.Mesh(new THREE.PlaneGeometry(500, 500).rotateX(-Math.PI / 2), flat(stakes ? '#527c74' : '#7d7042'));
+    const landscape = new THREE.Group();
+    landscape.add(...rocks(vertexColoured), ...arches(flat, stakes), ...scenery(flat, stakes));
+    for (const ground of this.#ground) ground.userData.inkNoHull = true;
+    landscape.add(...this.#ground);
+    scene.add(this.#valley, landscape, ...chalk(stakes));
 
-    this.#bike = bike(flat);
+    this.#bike = bike(flat, stakes);
     this.#bike.body.position.y = -.7;
     this.#tumble.position.y = .7;
     this.#tumble.add(this.#bike.body);
@@ -479,6 +527,20 @@ export class View {
     this.#popMarks.frustumCulled = false;
     this.#popMarks.visible = false;
     scene.add(this.#root, this.#shadow, this.#marker, this.#trail, this.#popMarks);
+    if (stakes) {
+      const ink = new Ink(scene), world = ink.group(.35, INK.wobble);
+      const rider = ink.group(2.2, INK.riderWobble, { hero: true });
+      const ridges = coastRange();
+      // Keep the same Coast Range silhouette within the prototype camera's far plane.
+      ridges.scale.setScalar(.17);
+      scene.add(ridges);
+      ink.dress(ridges, ink.group(.01, INK.wobble, { fog: false }));
+      ink.dress(landscape, world);
+      ink.dress(this.#root, rider);
+      ink.strokes(landscape, courseStrokes(), world);
+      ink.set(true);
+      this.#comic = { ink, rider, ridges, res: new THREE.Vector2() };
+    }
   }
 
   resize(width: number, height: number, dpr: number): void {
@@ -652,6 +714,14 @@ export class View {
       camera.updateProjectionMatrix();
     }
     this.#valley.position.set(this.#look.x, this.#look.y - 15, this.#look.z);
+    if (this.#comic) {
+      const { ink, rider, ridges, res } = this.#comic;
+      ridges.position.copy(camera.position);
+      rider.u.uInkAnchor.value.copy(this.#root.position);
+      rider.u.uInkWobble.value = INK.riderWobble + INK.riderWobblePerSpeed * sim.v;
+      this.#renderer.getDrawingBufferSize(res);
+      ink.update(reducedMotion() ? 0 : dt, sim.v, res, this.#renderer.getPixelRatio());
+    }
     this.#renderer.render(this.#scene, camera);
   }
 }
