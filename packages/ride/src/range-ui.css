@@ -9,7 +9,10 @@
   font: inherit; padding: 7px 12px; border-radius: 6px;
 }
 .range-ui button { cursor: pointer; }
-.range-ui button:is(:hover, :active, :focus-visible), .range-ui button.range-action { background: var(--sun); color: var(--ink); }
+.range-ui button:is(:active, :focus-visible, .held, .range-action) { background: var(--sun); color: var(--ink); }
+@media (hover: hover) {
+  .range-ui button:hover { background: var(--sun); color: var(--ink); }
+}
 .range-ui header { position: absolute; inset: 14px 14px auto; display: flex; justify-content: space-between; align-items: start; pointer-events: none; }
 .range-ui header button { pointer-events: auto; }
 .range-ui header div { transform: skew(-4deg); border-left: 6px solid var(--sun); }

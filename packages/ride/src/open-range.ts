@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import type { Desk } from './activity.ts';
 import { buildBase } from './base-park.ts';
 import { controller } from './gamepad.ts';
+import { bindHoldButtons } from './hold-buttons.ts';
 import { type FieldNotes, rangeMap } from './range-map.ts';
 import { makeLocals, makeRider } from './range-rider.ts';
 import { makeScenery } from './range-scenery.ts';
@@ -79,15 +80,20 @@ export function openRange(parent: HTMLElement, start: 'base' | 'summit', desk: D
   resize();
   const observer = new ResizeObserver(resize);
   observer.observe(ui);
-  const keys = new Set<string>(), pointers = new Map<number, string>();
+  const keys = new Set<string>(), touchKeys = new Set<string>();
   const controls: Drive = { turn: 0, pedal: 0, brake: 0, push: false, jump: false, trick: false };
   let large = false, live = true, seconds = 0, gamepad = false, previousButtons = 0;
   let frame = 0, last = performance.now(), remainder = 0, cameraYaw = 0, cameraPitch = 0;
   const events = new AbortController(), { signal } = events;
+  const clearTouch = bindHoldButtons(ui, (code, held) => {
+    if (held) touchKeys.add(code);
+    else touchKeys.delete(code);
+  }, signal);
   function toggleMap() {
     large = !large;
     ui.classList.toggle('range-open', large);
     if (large) {
+      clearTouch();
       const legend = ui.querySelector('.range-legend')!, pins = ui.querySelector('.range-pins')!;
       legend.replaceChildren(); pins.replaceChildren();
       lines.forEach((line, i) => {
@@ -139,24 +145,14 @@ export function openRange(parent: HTMLElement, start: 'base' | 'summit', desk: D
     if (!event.repeat) press(event.code);
   }, { signal });
   window.addEventListener('keyup', event => keys.delete(event.code), { signal });
-  window.addEventListener('blur', () => { keys.clear(); pointers.clear(); controls.jump = false; }, { signal });
+  window.addEventListener('blur', () => { keys.clear(); controls.jump = false; }, { signal });
   ui.addEventListener('click', event => {
     const data = (event.target as Element).closest('button')?.dataset;
     if (data?.key) press(data.key);
     if (data?.pin) press('KeyR', Number(data.pin));
   });
-  ui.addEventListener('pointerdown', event => {
-    const button = (event.target as Element).closest('button');
-    if (button?.dataset.hold) {
-      pointers.set(event.pointerId, button.dataset.hold);
-      button.setPointerCapture(event.pointerId);
-    }
-  });
-  ui.addEventListener('lostpointercapture', event => pointers.delete(event.pointerId));
   function held(key: string) {
-    if (keys.has(key)) return true;
-    for (const v of pointers.values()) if (v === key) return true;
-    return false;
+    return keys.has(key) || touchKeys.has(key);
   }
   const buttons = ['Space', 'KeyR', 'KeyE', 'KeyP', '', '', '', '', 'KeyM', 'Escape'];
   function input() {

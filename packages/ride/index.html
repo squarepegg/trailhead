@@ -7,6 +7,7 @@
     <style>
       html, body { margin: 0; height: 100%; overflow: hidden; background: #cfd8dc; font: 14px system-ui, sans-serif; touch-action: none; user-select: none; }
       canvas { display: block; }
+      :is(#thumbs, .range-ui) button { -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; }
       /* The 2.5D view puts its WebGL canvas behind this one, which then carries only the HUD. */
       #c { position: relative; z-index: 1; width: 100vw; height: 100vh; }
       #riders { position: fixed; z-index: 2; top: 78px; left: 8px; display: flex; align-items: center; gap: 2px; padding: 2px; color: #fffdf4; background: #152e33; }
