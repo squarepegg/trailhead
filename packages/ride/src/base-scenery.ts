@@ -155,8 +155,11 @@ export function villageScenery(scene: THREE.Scene, rec: Recording | undefined, s
     } else if (z === 20) {
       const lap = rec?.expect;
       box(new V(x, 2.2, z + 3.4), 7, 2.4, .16, steel);
-      sign(x, 2.2, z + 3.25, 6.6, lap ? `PLAY  /  ${lap.time.toFixed(1)} s` : 'FILM ROOM', gold);
-      // Taproom counter, brass taps and stools opposite the screen.
+      sign(x, 2.2, z + 3.25, 6.6, lap ? `TELLY  /  ${lap.time.toFixed(1)} s` : 'FILM ROOM', gold);
+      // Taproom counter, brass taps and stools opposite the screen, with two regulars waiting to order.
+      rider(x - 2, 0, z - 1.9, red);
+      rider(x + 2, 0, z - 1.9, teal);
+      for (const i of [-2, 2]) box(new V(x + i + .3, 1.28, z - 2.75), .16, .27, .16, gold);
       box(new V(x, .6, z - 3), 8, 1.1, .85, cedar);
       for (const i of [-3, -1, 1, 3]) {
         box(new V(x + i, 1.32, z - 3), .11, .52, .17, gold);

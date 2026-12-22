@@ -11,6 +11,7 @@ import { leaguePanel } from './league.ts';
 import { livingPanel } from './living.ts';
 import { journeyPanel, journeyWelcome } from './journey.ts';
 import { pressPanel } from './press.ts';
+import { pubPanel } from './pub.ts';
 import { schoolPanel } from './school.ts';
 import { signaturesPanel } from './signature.ts';
 import { stylePanel } from './style-book.ts';
@@ -34,6 +35,7 @@ const rooms = [
   ['career', 'Race office', 'Weekly stages, seasons and one-life descents.', careerPanel],
   ['freeride', 'Marked routes', 'Follow the forks with pins and rewind.', freeridePanel],
   ['clubhouse', 'Clubhouse', 'Locals, rivalries, sponsors and your passport.', clubhousePanel],
+  ['pub', 'Last Lap Pub', 'Pull pints for the locals and catch your replay.', pubPanel],
   ['shop', 'Bike shop', 'Pick a frame and dial in its handling.', shopPanel],
   ['repair', 'Repair stand', 'Inspect your ride and service worn parts.', repairPanel],
   ['style', 'Trick book', 'Name the combinations you land.', stylePanel],

@@ -60,7 +60,7 @@ On downhill runs, amber stakes close up ahead of hazards. Turquoise chevrons poi
 
 Ghost splits compare the first time each rider reached the same point. A named sector compares just that stretch, even if you took different lines. Ride both routes without crashing on the same course and setup, and the next approach shows your best optional-line time **vs main** for that session. Negative means faster.
 
-**Mountain village** (button on the board) holds the rest: ride from the summit or explore the base area, marked routes, signature trails, riding school, race series, freestyle, race office and clubhouse, GitHub mountain, bike shop and repair stand, trick book, trail builder and community trails, line analysis, photo and film, and the newsstand.
+**Mountain village** (button on the board) holds the rest: ride from the summit or explore the base area, marked routes, signature trails, riding school, race series, freestyle, race office and clubhouse, a pub where you pull the pints and watch your last run, GitHub mountain, bike shop and repair stand, trick book, trail builder and community trails, line analysis, photo and film, and the newsstand.
 
 ### Multiplayer rooms
 

@@ -1,0 +1,27 @@
+.pub .pub-bar { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: clamp(16px, 4vw, 40px); align-items: center; padding: 16px clamp(14px, 3vw, 28px); background: #5a3524; color: var(--paper); border-radius: 8px; border-bottom: 10px solid #38201a; }
+.pub .pub-glass { position: relative; width: clamp(84px, 16vw, 120px); height: clamp(150px, 34vh, 220px); border: 4px solid #fffbedd9; border-top: 0; border-radius: 4px 4px 14px 14px; background: #ffffff1f; overflow: hidden; }
+.pub .pub-glass i { position: absolute; inset: auto 0 0; height: 0; background: var(--drink); }
+.pub .pub-glass i::before { content: ''; position: absolute; inset: 0 0 auto; height: 10px; max-height: 100%; background: #fff6dc; }
+/* 12% from the top: LINE in pub.ts. */
+.pub .pub-glass b { position: absolute; inset: 12% 0 auto; border-top: 3px dashed var(--orange); }
+.pub .pub-bar h3 { margin: 4px 0; }
+.pub .pub-bar small { color: #ffd787; }
+.pub .pub-bar p { margin: 6px 0; }
+.pub .pub-talk { min-height: 2.8em; }
+.pub .pub-verdict { min-height: 1.4em; color: #ffd787; }
+.pub .pub-bar button { width: min(100%, 280px); min-height: 60px; font-size: 18px; }
+.pub .pub-tap { touch-action: none; -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; }
+.pub .pub-tap.held { background: #9fe3c6; transform: translateY(3px); }
+.pub .pub-round { display: grid; grid-template-columns: repeat(5, 1fr); gap: 8px; list-style: none; margin: 14px 0 0; padding: 0; }
+.pub .pub-round li { padding: 8px 4px; text-align: center; border: 2px solid var(--line); border-radius: 7px; }
+.pub .pub-round li.now { border-color: var(--ink); background: #ffdf8c; }
+.pub .pub-round strong { font-size: 20px; }
+.pub .pub-best { margin: 10px 0 0; text-align: center; }
+/* A phone on its side: keep the glass and the tap on screen together. */
+@media (max-height: 480px) {
+  .pub .welcome { padding: 8px 14px; margin-bottom: 8px; }
+  .pub .welcome p { display: none; }
+  .pub .pub-bar { padding-block: 10px; }
+  .pub .pub-glass { height: 140px; }
+  .pub .pub-talk { min-height: 0; }
+}
