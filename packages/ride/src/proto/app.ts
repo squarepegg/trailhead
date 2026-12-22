@@ -39,6 +39,7 @@ const view = new View(canvas, stakes);
 let mode: Mode = stakes || localStorage.getItem(MODE_KEY) === 'draw' ? 'draw' : 'place';
 let sim = new Sim(mode, stakes);
 if (stakes) {
+  document.body.classList.add('stakes');
   document.title = 'High Stakes · Trailhead';
   $('modes').hidden = true;
   $('ride-name').hidden = false;

@@ -50,6 +50,9 @@ test('the lines prototype places the bike with a drag and follows a drawn swipe'
 });
 
 test('High Stakes banks at the board ride arches and retries from the last one earned', async ({ page }, info) => {
+  const errors: string[] = [];
+  page.on('pageerror', error => errors.push(error.message));
+  page.on('console', msg => { if (msg.type() === 'error') errors.push(msg.text()); });
   await installClock(page);
   await page.goto('/');
   await page.getByRole('link', { name: /High Stakes/ }).tap();
@@ -108,6 +111,22 @@ test('High Stakes banks at the board ride arches and retries from the last one e
   await advance(LENGTH);
   await expect(page.getByRole('heading', { name: 'Clean finish' })).toBeVisible();
   await expect(page.locator('#clean-best')).toContainText(' s');
+  expect(errors).toEqual([]);
+});
+
+test('High Stakes keeps its ink panels clear of the controls on a small portrait phone', async ({ page }, info) => {
+  await page.setViewportSize({ width: 320, height: 640 });
+  await installClock(page);
+  await page.goto('/lines.html?ride=stakes');
+  await sync(page);
+  await runTicks(page, 20, 2);
+  const score = (await page.locator('#stats').boundingBox())!;
+  const focus = (await page.getByRole('meter', { name: 'Focus' }).boundingBox())!;
+  expect(score.x + score.width).toBeLessThan(focus.x);
+  const brake = page.getByRole('button', { name: 'Brake' });
+  await expect(brake).toBeInViewport();
+  await expect(page.locator('#ride-name')).toBeVisible();
+  await page.screenshot({ path: info.outputPath('ink-portrait.png') });
 });
 
 for (const [name, dx, dy] of [['WHIP', 56, 3], ['TABLETOP', -4, 55]] as const) {
