@@ -45,8 +45,8 @@ test('downhill controls survive a long press and release on lift, cancellation a
   await rideInput(true, true);
   await cdp.send('Input.dispatchTouchEvent', { type: 'touchCancel', touchPoints: [] });
   await rideInput(false, false);
-  await expect(crouch).not.toHaveClass(/\bheld\b/);
-  await expect(sprint).not.toHaveClass(/\bheld\b/);
+  // Letting go of the crouch hops, so by now Sprint may have become a trick: check every button.
+  await expect(page.locator('#thumbs .held')).toHaveCount(0);
 
   await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [point] });
   await rideInput(true, false);
@@ -120,11 +120,13 @@ test('phone riders can pitch and perform tricks in the same jump', async ({ page
   const retry = controls.getByRole('button', { name: 'Retry' });
   const at = await center(controls.getByRole('group', { name: 'Steer and pitch' }), 1);
 
-  for (const [name, id, sign] of [
-    ['Whip', 'whip', 1],
-    ['Barspin', 'barspin', -1],
-    ['Tabletop', 'table', 1],
+  const actions = controls.getByRole('group', { name: 'Ride and tricks' }).getByRole('button');
+  for (const [name, id, sign, sideways] of [
+    ['Whip', 'whip', 1, 30],
+    ['Barspin', 'barspin', -1, 0],
+    ['Tabletop', 'table', 1, 0],
   ] as const) {
+    await expect(actions).toHaveText(['Sprint', 'Brake', 'Crouch']);
     const crouch = await center(controls.getByRole('button', { name: 'Crouch' }), 1);
     await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [crouch] });
     await runTicks(page, 66);
@@ -136,9 +138,11 @@ test('phone riders can pitch and perform tricks in the same jump', async ({ page
     }
     expect(air, 'release crouch into a jump').toBeGreaterThanOrEqual(0.15);
 
-    const nose = { ...at, y: at.y - sign * 25 };
-    const trick = await center(controls.getByRole('button', { name, exact: true }), 2);
+    const nose = { ...at, x: at.x + sideways, y: at.y - sign * 25 };
     const before = await page.evaluate(() => window.__ride.run!.bike.angle);
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [nose] });
+    await runTicks(page, 2);
+    const trick = await center(controls.getByRole('button', { name, exact: true }), 2);
     await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [nose, trick] });
     await runTicks(page, 16);
     const bike = await page.evaluate(() => {
@@ -168,10 +172,62 @@ test('phone riders can pitch and perform tricks in the same jump', async ({ page
       return x < 0 || y < 0 || right > innerWidth || bottom > innerHeight || !button.contains(target) ? [button.textContent] : [];
     }));
     expect(blocked, `${width}×${height} touch layout`).toEqual([]);
-    const actions = (await controls.getByRole('group', { name: 'Ride and tricks' }).boundingBox())!;
-    expect(actions.height, 'right cluster leaves the trail ahead clear').toBeLessThan(160);
+    const cluster = (await controls.getByRole('group', { name: 'Ride and tricks' }).boundingBox())!;
+    expect(cluster.height, 'right cluster leaves the trail ahead clear').toBeLessThan(160);
     await info.attach(`${width}×${height}`, { body: await page.screenshot(), contentType: 'image/png' });
   }
+});
+
+test('a sprint held off a lip stays a sprint until it is let go', async ({ page, context }) => {
+  await installClock(page);
+  await page.goto('/');
+  await page.locator('[data-meadow]').tap();
+  await sync(page);
+  await runTicks(page, 24);
+  const cdp = await context.newCDPSession(page);
+  const crouch = await center(page.getByRole('button', { name: 'Crouch' }), 1);
+  const sprint = await center(page.getByRole('button', { name: 'Sprint', exact: true }), 2);
+  await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [crouch] });
+  await runTicks(page, 66);
+  await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+  await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [sprint] });
+  await expect(page.getByRole('button', { name: 'Tabletop' })).toHaveCount(0);
+  for (let i = 0; i < 12 && !await page.getByRole('button', { name: 'Tabletop' }).count(); i++) await runTicks(page, 4);
+  await expect(page.getByRole('button', { name: 'Tabletop' }), 'in the air').toBeVisible();
+  await expect(page.getByRole('button', { name: 'Sprint', exact: true })).toHaveClass(/\bheld\b/);
+  expect(await page.evaluate(() => window.__ride.run!.bike.jumpTricks.pose?.id)).toBeUndefined();
+
+  await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+  await runTicks(page, 2);
+  await expect(page.getByRole('button', { name: 'Barspin' })).toBeVisible();
+  await runTicks(page, 2);
+  const inputs = (await page.evaluate(() => window.__ride.recording()))!.inputs;
+  expect(!!decode(inputs.at(-1)![0]).sprint, 'the lifted sprint is released').toBe(false);
+});
+
+test('POV switches to first person and is remembered', async ({ page }, info) => {
+  await page.setViewportSize({ width: 740, height: 360 });
+  await installClock(page);
+  await page.goto('/');
+  await page.locator('[data-meadow]').tap();
+  await sync(page);
+  await runTicks(page, 60);
+  const pov = page.getByRole('button', { name: 'First-person view' });
+  await expect(pov).toHaveAttribute('aria-pressed', 'false');
+  await page.screenshot({ path: info.outputPath('chase.png') });
+  await pov.tap();
+  await runTicks(page, 4);
+  await expect(pov).toHaveAttribute('aria-pressed', 'true');
+  await page.screenshot({ path: info.outputPath('pov.png') });
+
+  await page.reload();
+  await page.locator('[data-meadow]').tap();
+  await sync(page);
+  await runTicks(page, 2);
+  await expect(pov).toHaveAttribute('aria-pressed', 'true');
+  await pov.tap();
+  await runTicks(page, 2);
+  await expect(pov).toHaveAttribute('aria-pressed', 'false');
 });
 
 test('opening the range map releases the held ride button', async ({ page, context }) => {

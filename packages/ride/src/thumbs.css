@@ -17,7 +17,11 @@ body:has(#thumbs:not([hidden])) #home { display: none; }
 #thumbs .thumb-pad span:nth-child(4) { bottom: 4px; }
 #thumbs .thumb-pad i { width: 34%; aspect-ratio: 1; border: 2px solid #fffbedbb; border-radius: 50%; background: #42666b; }
 #thumbs .thumb-pad.held i { background: #ff893c; }
-#thumbs .thumb-actions { right: max(8px, env(safe-area-inset-right)); display: grid; grid-template-columns: repeat(3, auto); gap: 4px; }
+/* Crouch sits under the resting thumb and never moves; the two shared buttons are a short roll away. */
+#thumbs .thumb-actions { right: max(8px, env(safe-area-inset-right)); display: grid; grid-template-columns: auto auto; gap: 6px; place-items: center; }
+#thumbs .thumb-actions button { width: 60px; font-size: 12px; }
+#thumbs .thumb-actions [data-upper] { grid-column: 2; }
+#thumbs .thumb-actions [data-hold="Space"] { width: 76px; font-size: 13px; }
 /* Away from the trick buttons, so a rushed tap can't restart or leave the ride. */
 #thumbs nav { position: absolute; left: max(8px, env(safe-area-inset-left)); bottom: calc(var(--low) + var(--pad) + 18px); display: flex; gap: 6px; }
 #thumbs button {
@@ -27,4 +31,4 @@ body:has(#thumbs:not([hidden])) #home { display: none; }
 #thumbs button.thumb-trick { border-color: #ffbc85; background: #573a30b8; }
 #thumbs button[data-hold="Space"] { background: #295a60db; }
 #thumbs nav button { width: 46px; height: 36px; aspect-ratio: auto; border-radius: 10px; }
-#thumbs button.held { background: #ff893c; color: #152e33; }
+#thumbs button:is(.held, [aria-pressed="true"]) { background: #ff893c; color: #152e33; }

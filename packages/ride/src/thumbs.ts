@@ -3,7 +3,13 @@ import { bindHoldButtons } from './hold-buttons.ts';
 import type { Keys } from './input.ts';
 import './thumbs.css';
 
-export function mountThumbs(keys: Keys, restart: () => void, leave: () => void) {
+/** What a shared button does now: its key, label and full name. */
+type Move = readonly [code: string, label: string, name: string];
+const SPRINT: Move = ['ShiftLeft', 'Sprint', 'Sprint'], BRAKE: Move = ['KeyS', 'Brake', 'Brake'];
+const WHIP: Move = ['KeyZ', 'Whip', 'Whip'], BARSPIN: Move = ['KeyX', 'Barspin', 'Barspin'];
+const TABLE: Move = ['KeyT', 'Table', 'Tabletop'];
+
+export function mountThumbs(keys: Keys, restart: () => void, leave: () => void, switchView: () => void) {
   const touch = matchMedia('(any-pointer: coarse)');
   const root = document.createElement('div');
   root.id = 'thumbs';
@@ -12,14 +18,13 @@ export function mountThumbs(keys: Keys, restart: () => void, leave: () => void) 
       <span aria-hidden="true">▲</span><span aria-hidden="true">◀</span>
       <span aria-hidden="true">▶</span><span aria-hidden="true">▼</span><i></i>
     </div>
-    <nav aria-label="Ride menu"><button data-retry>Retry</button><button data-exit aria-label="Leave ride">Exit</button></nav>
+    <nav aria-label="Ride menu"><button data-retry>Retry</button><button data-exit aria-label="Leave ride">Exit</button>
+      <button data-view aria-label="First-person view" aria-pressed="false">POV</button></nav>
     <div class="thumb-actions" role="group" aria-label="Ride and tricks">
-      <button class="thumb-trick" data-hold="KeyZ">Whip</button>
-      <button class="thumb-trick" data-hold="KeyX">Barspin</button>
-      <button class="thumb-trick" data-hold="KeyT" aria-label="Tabletop" aria-description="Hold in the air, release before landing">Table</button>
-      <button data-hold="KeyS">Brake</button><button data-hold="Space">Crouch</button>
-      <button data-hold="ShiftLeft" aria-description="Hold to sprint">Sprint</button>
+      <button data-upper></button><button data-side></button><button data-hold="Space">Crouch</button>
     </div>`;
+  const upper = root.querySelector<HTMLButtonElement>('[data-upper]')!, side = root.querySelector<HTMLButtonElement>('[data-side]')!;
+  const view = root.querySelector<HTMLButtonElement>('[data-view]')!;
   const pad = root.querySelector<HTMLElement>('.thumb-pad')!;
   const knob = pad.querySelector('i')!;
   const clearButtons = bindHoldButtons(root, (code, held) => held ? keys.down(code) : keys.up(code));
@@ -75,10 +80,28 @@ export function mountThumbs(keys: Keys, restart: () => void, leave: () => void) 
     restart();
   };
   root.querySelector<HTMLButtonElement>('[data-exit]')!.onclick = leave;
+  view.onclick = switchView;
+
+  function assign(button: HTMLButtonElement, move: Move) {
+    // A held button keeps its job until it is let go, so a sprint off a lip never turns into a trick.
+    if (button.dataset.hold === move[0] || button.classList.contains('held')) return;
+    button.dataset.hold = move[0];
+    button.textContent = move[1];
+    button.ariaLabel = move[2];
+    button.classList.toggle('thumb-trick', move !== SPRINT && move !== BRAKE);
+  }
   document.body.append(root);
   return {
-    show(active: boolean) {
+    /** `air`: high enough to trick, so Sprint and Brake give their places to the tricks. */
+    show(active: boolean, air: boolean, firstPerson: boolean) {
       const hide = !active || !touch.matches;
+      if (!hide) {
+        // A whip needs a side to go to; with the stick centred the same button spins the bars.
+        assign(upper, !air ? SPRINT : Math.abs(steer) > .3 ? WHIP : BARSPIN);
+        assign(side, air ? TABLE : BRAKE);
+        const pressed = String(firstPerson);
+        if (view.ariaPressed !== pressed) view.ariaPressed = pressed;
+      }
       if (root.hidden === hide) return;
       root.hidden = hide;
       if (hide) {

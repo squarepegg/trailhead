@@ -47,7 +47,7 @@ import { drawOverlay, type View } from './render.ts';
 import { Scene3D } from './render3d.ts';
 import { badge, KITS, type RiderId } from './rider-kit.ts';
 import { CRASH_TEXT, Run } from './run.ts';
-import { TRICK_LABEL } from './tricks.ts';
+import { TRICK, TRICK_LABEL } from './tricks.ts';
 import { MOVE_LABEL, MOVES } from './moves.ts';
 import { mountTune } from './tune.ts';
 import { FixedStep, Keys } from './input.ts';
@@ -987,10 +987,7 @@ addEventListener('keydown', (e) => {
     return;
   }
   if (e.code === 'KeyF' && run?.rush && !e.metaKey && !e.ctrlKey && !e.altKey) {
-    if (!e.repeat) {
-      helmet = !helmet;
-      prefs.setItem(HELMET_KEY, helmet ? '1' : '0');
-    }
+    if (!e.repeat) switchView();
     return;
   }
   if (e.code === 'KeyV' && !e.metaKey && !e.ctrlKey && !e.altKey) {
@@ -1058,6 +1055,11 @@ function resize(): void {
 addEventListener('resize', resize);
 resize();
 
+function switchView(): void {
+  helmet = !helmet;
+  prefs.setItem(HELMET_KEY, helmet ? '1' : '0');
+}
+
 function riding(): boolean {
   return !!run?.rush && !playback && !inPhoto && !desk.visible && !lodge.visible && phase === 'run';
 }
@@ -1067,7 +1069,7 @@ function frame(now: number): void {
   // A queued frame can predate initialization or the return from photo mode.
   const dt = Math.max(0, Math.min(0.1, (now - last) / 1000));
   last = now;
-  thumbs.show(riding());
+  thumbs.show(riding(), !!run && !run.bike.grounded && run.bike.airTime >= TRICK.minAir, helmet);
   if (run && !inPhoto && !lodge.visible && !desk.visible) {
     const { bike: b, rush } = run;
     const liveRoom = !playback && run.activity?.kind === 'room' && phase === 'run';
@@ -1294,7 +1296,7 @@ const thumbs = mountThumbs(keys, restart, () => {
   if (run?.activity?.kind === 'room') return leaveHeat();
   if (run?.activity) { phase = 'ready'; openDesk(activityPage(run.activity)); }
   else village();
-});
+}, switchView);
 mountGameMode(() => riding() || desk.exploring);
 void load();
 requestAnimationFrame(frame);

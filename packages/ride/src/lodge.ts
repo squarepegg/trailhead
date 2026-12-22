@@ -79,7 +79,7 @@ function controls(trail: TrailCard, o: RideOptions) {
       <dt>S / ↓</dt><dd>Use both brakes early for the slow line. Ease off to steer.${trail.range === 'mountain' ? ' Aim for about 23 km/h before the tightest hairpins.' : ''}</dd>
       ${brakeTurns ? '<dt>Brake turn</dt><dd>Hold B (rear brake) and steer with A / D at turn-in to flick the rear out. Release B and steer through. Countersteer with a tap the other way to catch a slide.</dd>' : ''}
       <dt>← / →</dt><dd>Pitch nose up / down</dd><dt>Space</dt><dd>Hold to crouch and cut drag. Release in a dip to pump, up a ramp to jump, or on flat dirt to hop. Hold over the crest to scrub.</dd>
-      <dt>Phone</dt><dd>Drag the left stick sideways to steer. A small drag makes a small turn. Drag up or down to raise or lower the nose. In the air, tap Whip or Barspin, or hold Table and release before landing. On Android, rides go full screen and sideways; swipe back to leave.</dd>
+      <dt>Phone</dt><dd>Drag the left stick sideways to steer. A small drag makes a small turn. Drag up or down to raise or lower the nose. In the air, Sprint and Brake turn into tricks: tap Barspin, push the stick left or right to make it a Whip, or hold Table and release before landing. POV switches to first person. On Android, rides go full screen and sideways; swipe back to leave.</dd>
       <dt>W / ↑</dt><dd>Same as Space on dirt</dd>
       <dt>U / N</dt><dd>Shift weight forward / back. H and J move left / right without steering.</dd>
       <dt>G</dt><dd>Power stroke. Watch for pedal strikes on rough ground.</dd>

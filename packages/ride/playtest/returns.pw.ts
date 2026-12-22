@@ -109,7 +109,7 @@ test.describe('phone', () => {
     const pump = page.getByRole('button', {name:'Crouch',exact:true});
     await expect(pump).toBeVisible();
     await expect(page.getByRole('group', {name:'Steer and pitch',exact:true})).toBeVisible();
-    await expect(page.getByRole('button', {name:'Barspin',exact:true})).toBeVisible();
+    await expect(page.getByRole('button', {name:'Sprint',exact:true})).toBeVisible();
     await pump.tap();
     await expect.poll(() => page.evaluate(() => window.__ride.recording()?.inputs.some(([mask]) => (mask & 2) !== 0))).toBe(true);
     await page.getByRole('button',{name:'Leave ride'}).tap();
