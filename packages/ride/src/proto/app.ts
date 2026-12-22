@@ -1,0 +1,206 @@
+/** The steering prototype's page (`lines.html`): one berm and one rock section, ridden with `place` or `draw`. */
+import './proto.css';
+import { mountGameMode } from '../game-mode.ts';
+import { Sim, type Input, type Mode, type PathPoint } from './sim.ts';
+import { View } from './view.ts';
+
+declare global {
+  interface Window {
+    /** For browser tests. */
+    __proto: { readonly sim: Sim; readonly view: View };
+  }
+}
+
+const STEP = 1 / 120;
+/** Metres of target per pixel of drag. */
+const DRAG = .025;
+/** Metres a second a held arrow key moves the target. */
+const KEY_DRAG = 4;
+/** How fast time runs while a finger is drawing. */
+const SLOW = .35;
+const MODE_KEY = 'ride-lines-mode';
+const HINT: Record<Mode, string> = {
+  place: 'Drag to put the bike where you want it. It stays there. Hold Pop, release to hop.',
+  draw: 'Swipe a line on the ground ahead and the bike follows it. Time slows while you draw.',
+};
+
+const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
+const canvas = $<HTMLCanvasElement>('c');
+const pads = $('pads'), popButton = $('pop'), brakeButton = $('brake');
+const speed = $('speed'), risk = $('risk'), banked = $('banked');
+const rail = $('rail'), railFill = rail.querySelector('i')!;
+const toast = $('toast'), finish = $('finish');
+const modeButtons = document.querySelectorAll<HTMLButtonElement>('#modes button');
+
+const view = new View(canvas);
+let mode: Mode = localStorage.getItem(MODE_KEY) === 'draw' ? 'draw' : 'place';
+let sim = new Sim(mode);
+window.__proto = { get sim() { return sim; }, view };
+
+/** The one finger on the trail: where it last was (`place`) and the line it has swiped (`draw`). */
+let finger: { id: number; x: number; points: PathPoint[] } | null = null;
+/** Who is holding each button: pointer ids, or the keyboard. */
+const popping = new Set<number | 'key'>(), braking = new Set<number | 'key'>();
+const arrows = new Set<string>();
+/** A Pop pressed and released between two frames still has to reach one step. */
+let tapped = false;
+let acc = 0;
+let said = 0;
+let toastTimer = 0;
+
+function restart(): void {
+  sim = new Sim(mode);
+  acc = said = 0;
+  finger = null;
+  tapped = false;
+  clearTimeout(toastTimer);
+  toast.hidden = finish.hidden = true;
+  $('hint').textContent = HINT[mode];
+  for (const b of modeButtons) b.setAttribute('aria-pressed', String(b.dataset.mode === mode));
+}
+
+for (const b of modeButtons) {
+  b.addEventListener('click', () => {
+    if (b.dataset.mode === mode) return;
+    mode = b.dataset.mode as Mode;
+    localStorage.setItem(MODE_KEY, mode);
+    restart();
+  });
+}
+$('retry').addEventListener('click', restart);
+$('again').addEventListener('click', restart);
+
+canvas.addEventListener('pointerdown', e => {
+  if (finger || sim.finished) return;
+  // A thumb that misses a button must not move the bike.
+  if (mode === 'place' && e.clientX >= pads.getBoundingClientRect().left) return;
+  canvas.setPointerCapture(e.pointerId);
+  finger = { id: e.pointerId, x: e.clientX, points: [] };
+  const p = mode === 'draw' ? view.pick(e.clientX, e.clientY) : null;
+  if (p) finger.points.push(p);
+});
+canvas.addEventListener('pointermove', e => {
+  if (e.pointerId !== finger?.id) return;
+  if (mode === 'place') {
+    sim.drag((e.clientX - finger.x) * DRAG);
+    finger.x = e.clientX;
+    return;
+  }
+  const p = view.pick(e.clientX, e.clientY);
+  if (p) finger.points.push(p);
+  sim.draw(finger.points);
+});
+
+const RELEASES = ['pointerup', 'pointercancel', 'lostpointercapture'] as const;
+for (const type of RELEASES) {
+  canvas.addEventListener(type, e => {
+    if (e.pointerId === finger?.id) finger = null;
+  });
+}
+
+for (const [button, held] of [[popButton, popping], [brakeButton, braking]] as const) {
+  button.addEventListener('pointerdown', e => {
+    button.setPointerCapture(e.pointerId);
+    held.add(e.pointerId);
+    if (held === popping) tapped = true;
+  });
+  for (const type of RELEASES) button.addEventListener(type, e => held.delete(e.pointerId));
+}
+
+addEventListener('keydown', e => {
+  if (e.metaKey || e.ctrlKey || e.altKey) return;
+  if (e.code === 'ArrowLeft' || e.code === 'ArrowRight') arrows.add(e.code);
+  else if (e.code === 'KeyS') braking.add('key');
+  // On the finish panel, Space presses the focused button as usual.
+  else if (e.code === 'Space' && !sim.finished) {
+    if (!e.repeat) {
+      popping.add('key');
+      tapped = true;
+    }
+  } else return;
+  e.preventDefault();
+});
+addEventListener('keyup', e => {
+  arrows.delete(e.code);
+  if (e.code === 'KeyS') braking.delete('key');
+  if (e.code === 'Space' && popping.delete('key')) e.preventDefault();
+});
+addEventListener('blur', () => {
+  finger = null;
+  popping.clear();
+  braking.clear();
+  arrows.clear();
+  tapped = false;
+});
+addEventListener('contextmenu', e => e.preventDefault());
+mountGameMode(() => true);
+
+interface Result { score: number; time: number }
+
+function showFinish(): void {
+  finger = null;
+  const key = `ride-lines-best-${mode}`;
+  const old = JSON.parse(localStorage.getItem(key) ?? 'null') as Result | null;
+  const now: Result = { score: sim.banked, time: sim.time };
+  const better = !old || now.score > old.score || (now.score === old.score && now.time < old.time);
+  const best = better ? now : old;
+  if (better) localStorage.setItem(key, JSON.stringify(now));
+  $('score').textContent = String(now.score);
+  $('time').textContent = `${now.time.toFixed(1)} s`;
+  $('crashes').textContent = String(sim.crashes);
+  $('best-label').textContent = `${better ? 'New best' : 'Best'} (${mode})`;
+  $('best').textContent = `${best.score} · ${best.time.toFixed(1)} s`;
+  finish.hidden = false;
+}
+
+/** Writes only on change, so a still number costs no layout. */
+function text(el: HTMLElement, value: number): void {
+  const s = String(Math.round(value));
+  if (el.textContent !== s) el.textContent = s;
+}
+
+function hud(): void {
+  text(speed, sim.v * 3.6);
+  text(risk, sim.risk);
+  text(banked, sim.banked);
+  rail.hidden = sim.rail <= 0;
+  if (!rail.hidden) railFill.style.transform = `scaleX(${sim.rail})`;
+  popButton.classList.toggle('held', popping.size > 0);
+  brakeButton.classList.toggle('held', braking.size > 0);
+  if (sim.seq !== said) {
+    said = sim.seq;
+    toast.textContent = sim.message;
+    toast.hidden = false;
+    clearTimeout(toastTimer);
+    toastTimer = window.setTimeout(() => { toast.hidden = true; }, 1600);
+  }
+  if (sim.finished && finish.hidden) showFinish();
+}
+
+const input: Input = { brake: false, load: false };
+let last = performance.now();
+
+function frame(now: number): void {
+  const real = Math.max(0, Math.min(.1, (now - last) / 1000));
+  last = now;
+  const dt = mode === 'draw' && finger ? real * SLOW : real;
+  if (mode === 'place') {
+    const way = Number(arrows.has('ArrowRight')) - Number(arrows.has('ArrowLeft'));
+    if (way) sim.drag(way * KEY_DRAG * real);
+  }
+  for (acc += dt; acc >= STEP; acc -= STEP) {
+    input.brake = braking.size > 0;
+    input.load = popping.size > 0 || tapped;
+    sim.step(STEP, input);
+    tapped = false;
+  }
+  view.render(sim, dt);
+  hud();
+  requestAnimationFrame(frame);
+}
+
+const resize = () => view.resize(innerWidth, innerHeight, devicePixelRatio);
+addEventListener('resize', resize);
+resize();
+restart();
+requestAnimationFrame(frame);

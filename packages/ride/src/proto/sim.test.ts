@@ -1,0 +1,75 @@
+import { expect, it } from 'vitest';
+import { Sim, type Mode, type PathPoint } from './sim.ts';
+import { BERM, LENGTH, LINES, STEP_UP } from './world.ts';
+
+const DT = 1 / 120;
+
+/** A thumb, not a bot: at each distance it makes one move and then leaves the bike alone. */
+function ride(sim: Sim, moves: readonly (readonly [at: number, d: number])[], until = LENGTH, popAt?: number) {
+  let next = 0;
+  while (sim.s < until && !sim.finished && !sim.crashes && sim.time < 90) {
+    if (next < moves.length && sim.s >= moves[next]![0]) sim.drag(moves[next++]![1] - sim.target);
+    sim.step(DT, { brake: false, load: popAt !== undefined && sim.s > popAt - 6 && sim.s < popAt });
+  }
+  return sim;
+}
+
+it('crashes a rider who does nothing', () => {
+  expect(ride(new Sim(), []).crashes).toBe(1);
+});
+
+// Each move may land 30 cm (about 12 px of thumb) either side of where it was meant to.
+it.each([-.3, 0, .3])('gets down the safe line with four swipes, %f m out', error => {
+  const sim = ride(new Sim(), [[100, -1.3 + error], [117, -.85 + error], [127, -1.6 + error], [147, 0]]);
+  expect(sim.crashes).toBe(0);
+  expect(sim.finished).toBe(true);
+});
+
+it.each([-.3, 0, .3])('gets down the bold line with two swipes and a pop, %f m out, for more points', error => {
+  const bold = ride(new Sim(), [[100, 1.45 + error], [132, 1.1 + error]], LENGTH, STEP_UP.s - 1);
+  expect(bold.crashes).toBe(0);
+  const safe = ride(new Sim(), [[100, -1.3], [117, -.85], [127, -1.6], [147, 0]]);
+  expect(bold.banked).toBeGreaterThan(safe.banked + 200);
+});
+
+it('crashes the bold line without the pop', () => {
+  expect(ride(new Sim(), [[100, 1.45], [132, 1.1]]).message).toContain('CLIPPED THE STEP');
+});
+
+function railed(d: number) {
+  const sim = new Sim();
+  sim.drag(0);
+  let best = 0, held = 0;
+  while (sim.s < BERM.s1) {
+    if (sim.s > BERM.s0 - 4) sim.drag(d - sim.target);
+    sim.step(DT, { brake: false, load: false });
+    if (sim.s > BERM.s0 + 8 && sim.s < BERM.s1 - 8) {
+      best = Math.max(best, sim.rail);
+      held += sim.d;
+    }
+  }
+  return { speed: sim.v, points: sim.risk, best, crashes: sim.crashes };
+}
+
+it('rewards holding the middle of the berm over its foot or lip, without ejecting anyone', () => {
+  const foot = railed(0), middle = railed(1.5), lip = railed(3.1);
+  expect(middle.best).toBeGreaterThan(.8);
+  expect(middle.speed).toBeGreaterThan(foot.speed + 1);
+  expect(middle.speed).toBeGreaterThan(lip.speed);
+  expect(middle.points).toBeGreaterThan(foot.points * 2);
+  expect(lip.crashes).toBe(0);
+});
+
+it.each<Mode>(['draw'])('follows a drawn line down both routes (%s)', mode => {
+  for (const line of LINES) {
+    const sim = new Sim(mode);
+    const points: PathPoint[] = line.points.map(([s, d]) => ({ s, d }));
+    while (!sim.finished && !sim.crashes && sim.time < 90) {
+      // Drawn a stretch at a time, as far as a phone screen shows.
+      if (sim.s > 80 && !sim.path.length) sim.draw(points);
+      sim.step(DT, { brake: false, load: line.name === 'bold' && sim.s > STEP_UP.s - 7 && sim.s < STEP_UP.s - 1 });
+    }
+    expect(sim.message, line.name).not.toMatch(/HIT|CLIPPED/);
+    expect(sim.finished).toBe(true);
+  }
+});

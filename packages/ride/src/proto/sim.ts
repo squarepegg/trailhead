@@ -1,0 +1,143 @@
+/** Placement riding: the player says where the bike should be and the bike goes there. No balance, no drift. */
+import { BOULDERS, CHECKPOINTS, GRADE, HALF, LENGTH, STEP_UP, bankSlope, curvature, rightEdge } from './world.ts';
+
+export type Mode = 'place' | 'draw';
+export interface Input { brake: boolean; load: boolean }
+export interface PathPoint { s: number; d: number }
+
+const G = 9.81, AIR = .55, RIDER = .22;
+
+export class Sim {
+  mode: Mode;
+  s = 0; d = 0; v = 7; time = 0;
+  /** Where the bike is heading, metres right of centre. */
+  target = 0;
+  /** Drawn line, ascending in s. Only used in `draw`. */
+  path: PathPoint[] = [];
+  /** Height above the ground from a pop. */
+  air = 0;
+  loading = false;
+  /** 0..1: how well the height on the wall matches the speed. */
+  rail = 0;
+  /** Points at risk until the next checkpoint, and points kept. */
+  risk = 0; banked = 0;
+  /** Seconds left lying down. */
+  down = 0;
+  crashes = 0;
+  finished = false;
+  /** Latest thing worth saying; `seq` changes each time. */
+  message = ''; seq = 0;
+  #checkpoint = 0;
+  #airTime = 0;
+
+  constructor(mode: Mode = 'place') { this.mode = mode; }
+
+  /** `place`: move the target by a drag, in metres. */
+  drag(dd: number): void {
+    this.target = Math.max(-HALF + .1, Math.min(rightEdge(this.s) - .1, this.target + dd));
+  }
+
+  /** `draw`: a new stroke replaces everything from where it starts. */
+  draw(points: readonly PathPoint[]): void {
+    const stroke: PathPoint[] = [];
+    for (const p of points) {
+      if (p.s > this.s + .5 && (!stroke.length || p.s > stroke.at(-1)!.s + .2)) stroke.push({ s: p.s, d: p.d });
+    }
+    if (!stroke.length) return;
+    this.path = [...this.path.filter(p => p.s < stroke[0]!.s - 2), ...stroke];
+  }
+
+  #follow(): void {
+    const next = this.path.findIndex(p => p.s >= this.s + .8);
+    if (next < 0) {
+      this.target = this.path.at(-1)?.d ?? this.target;
+      return;
+    }
+    const b = this.path[next]!, a = this.path[next - 1] ?? { s: this.s, d: this.d };
+    const t = Math.max(0, Math.min(1, (this.s + .8 - a.s) / Math.max(.2, b.s - a.s)));
+    this.target = a.d + (b.d - a.d) * t;
+  }
+
+  #say(text: string): void {
+    this.message = text;
+    this.seq++;
+  }
+
+  #crash(why: string): void {
+    this.crashes++;
+    this.down = 1.1;
+    this.#say(this.risk >= 1 ? `${why} · lost ${Math.round(this.risk)}` : why);
+    this.risk = 0;
+  }
+
+  step(dt: number, input: Input): void {
+    if (this.finished) return;
+    this.time += dt;
+    if (this.down > 0) {
+      this.down -= dt;
+      if (this.down <= 0) {
+        this.down = this.air = this.#airTime = 0;
+        this.s = this.#checkpoint;
+        this.d = this.target = 0;
+        this.path = [];
+        this.loading = false;
+        this.v = 7;
+      }
+      return;
+    }
+    const from = this.s;
+    if (this.mode === 'draw') this.#follow();
+    if (this.#airTime > 0) {
+      this.#airTime = Math.max(0, this.#airTime - dt);
+      const u = 1 - this.#airTime / AIR;
+      this.air = 3.2 * u * (1 - u);
+    } else {
+      // Settle onto the target quickly, but never slide sideways faster than the wheels roll.
+      const want = (this.target - this.d) * (1 - Math.exp(-dt * 11));
+      const cap = Math.min(5.5, .9 * this.v) * dt;
+      this.d += Math.max(-cap, Math.min(cap, want));
+      if (this.loading && !input.load) {
+        this.#airTime = AIR;
+        if (this.rail > .6) {
+          this.v += 1.2;
+          this.risk += 50;
+          this.#say('PUMPED OUT');
+        }
+      }
+    }
+    this.loading = input.load;
+
+    let accel = G * GRADE - .012 * this.v * this.v - (input.brake && !this.air ? 5.5 : 0);
+    const k = curvature(this.s);
+    this.rail = 0;
+    if (k > .02 && !this.air) {
+      // The wall angle that would hold this speed with no help from the tyres.
+      const ideal = this.v * this.v * k / G, slope = bankSlope(this.s, this.d), off = slope - ideal;
+      this.rail = Math.max(0, 1 - Math.abs(off) / .45);
+      accel += 1.1 * this.rail;
+      this.risk += 60 * this.rail * dt;
+      // Too low for the speed and the tyres scrub; too high and you climb for nothing.
+      accel -= off < -.45 ? 4 * (-off - .45) : off > .45 ? 2.5 * (off - .45) : 0;
+    }
+    this.v = Math.max(2, Math.min(14, this.v + accel * dt));
+    this.s += this.v * dt;
+    this.d = Math.max(-HALF + .1, Math.min(rightEdge(this.s) - .1, this.d));
+
+    for (const b of BOULDERS) {
+      if (Math.hypot(b.s - this.s, b.d - this.d) < b.r + RIDER) return this.#crash('HIT A ROCK');
+    }
+    if (from < STEP_UP.s && this.s >= STEP_UP.s && this.d > STEP_UP.d0 && this.d < STEP_UP.d1) {
+      if (this.air < .15) return this.#crash('CLIPPED THE STEP');
+      this.risk += 250;
+      this.#say('CLEAN STEP +250');
+    }
+    const next = CHECKPOINTS.find(c => c > from && c <= this.s);
+    if (next !== undefined) {
+      this.#checkpoint = next;
+      if (this.risk >= 1) this.#say(`BANKED ${Math.round(this.risk)}`);
+      this.banked += Math.round(this.risk);
+      this.risk = 0;
+      this.finished = next === LENGTH;
+    }
+  }
+}

@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <title>Trailhead Lines</title>
+    <meta name="theme-color" content="#15363b" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <link rel="icon" href="data:," />
+  </head>
+  <body>
+    <canvas id="c"></canvas>
+    <a id="back" href="./index.html">‹ Game</a>
+    <div id="stats">
+      <p><b id="speed">0</b> km/h</p>
+      <p>at stake <b id="risk">0</b></p>
+      <p>banked <b id="banked">0</b></p>
+      <div id="rail" hidden>rail <span><i></i></span></div>
+    </div>
+    <div id="modes" role="group" aria-label="Steering">
+      <button type="button" data-mode="place">Place</button>
+      <button type="button" data-mode="draw">Draw</button>
+    </div>
+    <button type="button" id="retry">Retry</button>
+    <p id="toast" role="status" hidden></p>
+    <p id="hint"></p>
+    <div id="pads">
+      <button type="button" id="brake">Brake</button>
+      <button type="button" id="pop">Pop</button>
+    </div>
+    <div id="finish" role="dialog" aria-labelledby="finish-title" hidden>
+      <h2 id="finish-title">Finished</h2>
+      <dl>
+        <dt>Score</dt><dd id="score"></dd>
+        <dt>Time</dt><dd id="time"></dd>
+        <dt>Crashes</dt><dd id="crashes"></dd>
+        <dt id="best-label">Best</dt><dd id="best"></dd>
+      </dl>
+      <button type="button" id="again">Ride again</button>
+    </div>
+    <script type="module" src="/src/proto/app.ts"></script>
+  </body>
+</html>

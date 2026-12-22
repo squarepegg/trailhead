@@ -1,0 +1,45 @@
+html, body { margin: 0; height: 100%; overflow: hidden; overscroll-behavior: none; background: #15363b; color: #fffdf4; font: 14px system-ui, sans-serif; }
+/* A held thumb must never scroll, select or open a callout. */
+html, body, body * { touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; -webkit-tap-highlight-color: transparent; }
+[hidden] { display: none !important; }
+#c { position: fixed; top: 0; left: 0; width: 100%; height: 100%; display: block; }
+button, #back { border: 0; border-radius: 8px; background: #152e33cc; color: inherit; font: 700 14px system-ui, sans-serif; cursor: pointer; }
+button:focus-visible, #back:focus-visible { outline: 2px solid #ffab43; }
+
+#back, #retry { position: fixed; top: max(8px, env(safe-area-inset-top)); display: flex; align-items: center; box-sizing: border-box; height: 40px; padding: 0 14px; text-decoration: none; }
+#back { left: max(8px, env(safe-area-inset-left)); }
+#retry { right: max(8px, env(safe-area-inset-right)); }
+#modes { position: fixed; top: max(8px, env(safe-area-inset-top)); left: 50%; translate: -50% 0; display: flex; padding: 3px; border-radius: 10px; background: #152e33cc; }
+#modes button { min-width: 76px; height: 34px; background: transparent; }
+#modes button[aria-pressed=true] { background: #fffdf4; color: #152e33; }
+
+#stats { position: fixed; top: calc(max(8px, env(safe-area-inset-top)) + 48px); left: max(8px, env(safe-area-inset-left)); pointer-events: none; text-shadow: 0 1px 3px #000a; }
+#stats p { margin: 0 0 2px; }
+#stats b { font-size: 18px; font-variant-numeric: tabular-nums; }
+#speed { font-size: 26px !important; }
+#rail { display: flex; align-items: center; gap: 6px; font-size: 12px; }
+#rail span { width: 72px; height: 7px; overflow: hidden; border-radius: 4px; background: #152e33cc; }
+#rail i { display: block; height: 100%; background: #ffbd65; transform-origin: left; }
+
+#toast { position: fixed; top: 62px; left: 50%; translate: -50% 0; margin: 0; padding: 6px 14px; border-radius: 8px; background: #ffbd65; color: #152e33; font-weight: 800; white-space: nowrap; pointer-events: none; }
+#hint { position: fixed; bottom: max(6px, env(safe-area-inset-bottom)); left: 50%; translate: -50% 0; width: max-content; max-width: calc(100% - 250px); margin: 0; padding: 4px 10px; border-radius: 6px; background: #152e33b3; font-size: 12px; text-align: center; pointer-events: none; }
+
+/* Under the right thumb. */
+#pads { position: fixed; right: max(12px, env(safe-area-inset-right)); bottom: max(12px, env(safe-area-inset-bottom)); display: flex; flex-direction: column; align-items: flex-end; gap: 12px; }
+#pads button { border-radius: 50%; border: 2px solid #fffdf480; }
+#pop { width: 104px; height: 104px; font-size: 22px; }
+#brake { width: 72px; height: 72px; }
+#pads button.held { background: #fffdf4; color: #152e33; }
+
+#finish { position: fixed; top: 50%; left: 50%; translate: -50% -50%; min-width: 220px; padding: 14px 22px; border-radius: 12px; background: #152e33f2; text-align: center; }
+#finish h2 { margin: 0 0 8px; font-size: 20px; }
+#finish dl { display: grid; grid-template-columns: auto auto; gap: 3px 18px; margin: 0 0 12px; text-align: left; }
+#finish dd { margin: 0; text-align: right; font-weight: 700; font-variant-numeric: tabular-nums; }
+#again { height: 42px; padding: 0 22px; background: #ffab43; color: #152e33; }
+
+@media (orientation: portrait) {
+  #modes { top: calc(max(8px, env(safe-area-inset-top)) + 48px); }
+  #stats { top: calc(max(8px, env(safe-area-inset-top)) + 96px); }
+  #toast { top: 160px; }
+  #hint { left: 8px; translate: none; max-width: calc(100% - 150px); text-align: left; }
+}
