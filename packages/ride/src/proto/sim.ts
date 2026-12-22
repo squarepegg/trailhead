@@ -6,6 +6,12 @@ export interface Input { brake: boolean; load: boolean }
 export interface PathPoint { s: number; d: number }
 
 const G = 9.81, AIR = .55, RIDER = .22;
+/** How fast time runs while a finger is drawing with focus left. */
+export const SLOW = .35;
+/** Real seconds of slow motion in a full meter. */
+export const FOCUS_SECONDS = 3;
+/** Points that fill an empty meter. */
+const FOCUS_POINTS = 500;
 
 export class Sim {
   mode: Mode;
@@ -25,9 +31,13 @@ export class Sim {
   down = 0;
   crashes = 0;
   finished = false;
+  /** 0..1: slow motion left. Spent by drawing, earned by scoring. */
+  focus = 1;
   /** Latest thing worth saying; `seq` changes each time. */
   message = ''; seq = 0;
   #checkpoint = 0;
+  /** A retry gets the focus its checkpoint was reached with. */
+  #checkpointFocus = 1;
   #airTime = 0;
 
   constructor(mode: Mode = 'place') { this.mode = mode; }
@@ -45,6 +55,19 @@ export class Sim {
     }
     if (!stroke.length) return;
     this.path = [...this.path.filter(p => p.s < stroke[0]!.s - 2), ...stroke];
+  }
+
+  /** Spends focus on `real` seconds of drawing and returns the game seconds they last. */
+  slow(real: number): number {
+    if (this.down > 0 || this.finished) return real;
+    const covered = Math.min(real, this.focus * FOCUS_SECONDS);
+    this.focus = Math.max(0, this.focus - covered / FOCUS_SECONDS);
+    return covered * SLOW + (real - covered);
+  }
+
+  #earn(points: number): void {
+    this.risk += points;
+    this.focus = Math.min(1, this.focus + points / FOCUS_POINTS);
   }
 
   #follow(): void {
@@ -82,6 +105,7 @@ export class Sim {
         this.path = [];
         this.loading = false;
         this.v = 7;
+        this.focus = this.#checkpointFocus;
       }
       return;
     }
@@ -100,7 +124,7 @@ export class Sim {
         this.#airTime = AIR;
         if (this.rail > .6) {
           this.v += 1.2;
-          this.risk += 50;
+          this.#earn(50);
           this.#say('PUMPED OUT');
         }
       }
@@ -115,7 +139,7 @@ export class Sim {
       const ideal = this.v * this.v * k / G, slope = bankSlope(this.s, this.d), off = slope - ideal;
       this.rail = Math.max(0, 1 - Math.abs(off) / .45);
       accel += 1.1 * this.rail;
-      this.risk += 60 * this.rail * dt;
+      this.#earn(60 * this.rail * dt);
       // Too low for the speed and the tyres scrub; too high and you climb for nothing.
       accel -= off < -.45 ? 4 * (-off - .45) : off > .45 ? 2.5 * (off - .45) : 0;
     }
@@ -128,12 +152,13 @@ export class Sim {
     }
     if (from < STEP_UP.s && this.s >= STEP_UP.s && this.d > STEP_UP.d0 && this.d < STEP_UP.d1) {
       if (this.air < .15) return this.#crash('CLIPPED THE STEP');
-      this.risk += 250;
+      this.#earn(250);
       this.#say('CLEAN STEP +250');
     }
     const next = CHECKPOINTS.find(c => c > from && c <= this.s);
     if (next !== undefined) {
       this.#checkpoint = next;
+      this.#checkpointFocus = this.focus;
       if (this.risk >= 1) this.#say(`BANKED ${Math.round(this.risk)}`);
       this.banked += Math.round(this.risk);
       this.risk = 0;

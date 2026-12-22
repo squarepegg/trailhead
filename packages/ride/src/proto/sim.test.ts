@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { Sim, type Mode, type PathPoint } from './sim.ts';
+import { FOCUS_SECONDS, SLOW, Sim, type Mode, type PathPoint } from './sim.ts';
 import { BERM, LENGTH, LINES, STEP_UP } from './world.ts';
 
 const DT = 1 / 120;
@@ -58,6 +58,33 @@ it('rewards holding the middle of the berm over its foot or lip, without ejectin
   expect(middle.speed).toBeGreaterThan(lip.speed);
   expect(middle.points).toBeGreaterThan(foot.points * 2);
   expect(lip.crashes).toBe(0);
+});
+
+it('slows time only while focus lasts, however long the finger stays down', () => {
+  const sim = new Sim('draw');
+  let game = 0;
+  // Ten real seconds of holding, in frames.
+  for (let i = 0; i < 600; i++) game += sim.slow(1 / 60);
+  expect(game).toBeCloseTo(FOCUS_SECONDS * SLOW + 10 - FOCUS_SECONDS);
+  expect(sim.focus).toBeCloseTo(0);
+  expect(sim.slow(1 / 60)).toBeCloseTo(1 / 60);
+});
+
+it('refills focus from the bold line, and a retry gets what the checkpoint had', () => {
+  const sim = new Sim();
+  sim.slow(FOCUS_SECONDS);
+  ride(sim, [[100, 1.45], [132, 1.1]], 92.5);
+  const atCheckpoint = sim.focus;
+  expect(atCheckpoint).toBeGreaterThan(0);
+  ride(sim, [[100, 1.45], [132, 1.1]], STEP_UP.s + 1, STEP_UP.s - 1);
+  expect(sim.focus).toBeGreaterThan(atCheckpoint + .4);
+
+  sim.slow(FOCUS_SECONDS);
+  sim.drag(-sim.target);
+  while (!sim.crashes && !sim.finished) sim.step(DT, { brake: false, load: false });
+  expect(sim.crashes).toBe(1);
+  while (sim.down > 0) sim.step(DT, { brake: false, load: false });
+  expect(sim.focus).toBe(atCheckpoint);
 });
 
 it.each<Mode>(['draw'])('follows a drawn line down both routes (%s)', mode => {

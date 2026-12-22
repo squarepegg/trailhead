@@ -16,12 +16,10 @@ const STEP = 1 / 120;
 const DRAG = .025;
 /** Metres a second a held arrow key moves the target. */
 const KEY_DRAG = 4;
-/** How fast time runs while a finger is drawing. */
-const SLOW = .35;
 const MODE_KEY = 'ride-lines-mode';
 const HINT: Record<Mode, string> = {
   place: 'Drag to put the bike where you want it. It stays there. Hold Pop, release to hop.',
-  draw: 'Swipe a line on the ground ahead and the bike follows it. Time slows while you draw.',
+  draw: 'Swipe a line ahead. Drawing slows time until focus runs out. Scoring refills it.',
 };
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -29,6 +27,7 @@ const canvas = $<HTMLCanvasElement>('c');
 const pads = $('pads'), popButton = $('pop'), brakeButton = $('brake');
 const speed = $('speed'), risk = $('risk'), banked = $('banked');
 const rail = $('rail'), railFill = rail.querySelector('i')!;
+const focusMeter = $('focus'), focusFill = focusMeter.querySelector('i')!;
 const toast = $('toast'), finish = $('finish');
 const modeButtons = document.querySelectorAll<HTMLButtonElement>('#modes button');
 
@@ -159,12 +158,26 @@ function text(el: HTMLElement, value: number): void {
   if (el.textContent !== s) el.textContent = s;
 }
 
+/** Writes only when the rounded percentage changes, like `text`. */
+function showFocus(): void {
+  const hidden = mode !== 'draw';
+  if (focusMeter.hidden !== hidden) focusMeter.hidden = hidden;
+  if (hidden) return;
+  // Not part of the percentage check: the last sliver of charge already rounds to 0.
+  focusMeter.classList.toggle('empty', sim.focus <= 0);
+  const percent = String(Math.round(sim.focus * 100));
+  if (focusMeter.getAttribute('aria-valuenow') === percent) return;
+  focusMeter.setAttribute('aria-valuenow', percent);
+  focusFill.style.transform = `scaleX(${sim.focus})`;
+}
+
 function hud(): void {
   text(speed, sim.v * 3.6);
   text(risk, sim.risk);
   text(banked, sim.banked);
   rail.hidden = sim.rail <= 0;
   if (!rail.hidden) railFill.style.transform = `scaleX(${sim.rail})`;
+  showFocus();
   popButton.classList.toggle('held', popping.size > 0);
   brakeButton.classList.toggle('held', braking.size > 0);
   if (sim.seq !== said) {
@@ -183,7 +196,7 @@ let last = performance.now();
 function frame(now: number): void {
   const real = Math.max(0, Math.min(.1, (now - last) / 1000));
   last = now;
-  const dt = mode === 'draw' && finger ? real * SLOW : real;
+  const dt = mode === 'draw' && finger ? sim.slow(real) : real;
   if (mode === 'place') {
     const way = Number(arrows.has('ArrowRight')) - Number(arrows.has('ArrowLeft'));
     if (way) sim.drag(way * KEY_DRAG * real);

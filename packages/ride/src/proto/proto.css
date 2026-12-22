@@ -21,7 +21,12 @@ button:focus-visible, #back:focus-visible { outline: 2px solid #ffab43; }
 #rail span { width: 72px; height: 7px; overflow: hidden; border-radius: 4px; background: #152e33cc; }
 #rail i { display: block; height: 100%; background: #ffbd65; transform-origin: left; }
 
-#toast { position: fixed; top: 62px; left: 50%; translate: -50% 0; margin: 0; padding: 6px 14px; border-radius: 8px; background: #ffbd65; color: #152e33; font-weight: 800; white-space: nowrap; pointer-events: none; }
+#focus { position: fixed; top: calc(max(8px, env(safe-area-inset-top)) + 46px); left: 50%; translate: -50% 0; display: flex; align-items: center; gap: 6px; font-size: 12px; line-height: 14px; pointer-events: none; text-shadow: 0 1px 3px #000a; }
+#focus span { width: 140px; height: 7px; overflow: hidden; border-radius: 4px; background: #152e33cc; }
+#focus i { display: block; height: 100%; background: #8fe3ff; transform-origin: left; }
+#focus.empty { color: #fffdf480; }
+
+#toast { position: fixed; top: calc(max(8px, env(safe-area-inset-top)) + 62px); left: 50%; translate: -50% 0; margin: 0; padding: 6px 14px; border-radius: 8px; background: #ffbd65; color: #152e33; font-weight: 800; white-space: nowrap; pointer-events: none; }
 #hint { position: fixed; bottom: max(6px, env(safe-area-inset-bottom)); left: 50%; translate: -50% 0; width: max-content; max-width: calc(100% - 250px); margin: 0; padding: 4px 10px; border-radius: 6px; background: #152e33b3; font-size: 12px; text-align: center; pointer-events: none; }
 
 /* Under the right thumb. */
@@ -39,7 +44,8 @@ button:focus-visible, #back:focus-visible { outline: 2px solid #ffab43; }
 
 @media (orientation: portrait) {
   #modes { top: calc(max(8px, env(safe-area-inset-top)) + 48px); }
-  #stats { top: calc(max(8px, env(safe-area-inset-top)) + 96px); }
-  #toast { top: 160px; }
+  #stats { top: calc(max(8px, env(safe-area-inset-top)) + 112px); }
+  #focus { top: calc(max(8px, env(safe-area-inset-top)) + 94px); }
+  #toast { top: calc(max(8px, env(safe-area-inset-top)) + 192px); }
   #hint { left: 8px; translate: none; max-width: calc(100% - 150px); text-align: left; }
 }
