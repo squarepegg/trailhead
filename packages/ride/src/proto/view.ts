@@ -12,6 +12,10 @@ const FIRST = -20, LAST = LENGTH + 40, SPINE = .5;
 const ACROSS = 14, COLUMNS = ACROSS + 7;
 const PITCH = -Math.atan(GRADE);
 const PATH_SAMPLES = 1024;
+/** Planned pops are always more than 3 m apart, which bounds how many fit on the course. */
+const POP_LIMIT = Math.ceil(LAST / 3) + 1;
+/** Segments in a pop marker's bar and ring, and the vertex pairs they take together. */
+const POP_BAR = 4, POP_RING = 16, POP_PAIRS = POP_BAR + POP_RING + 2;
 
 const SKY = '#f3d9ae';
 const clamp = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, v));
@@ -365,6 +369,11 @@ export class View {
   #trailFrom = 0;
   #path: readonly PathPoint[] | null = null;
 
+  /** One mesh holds every planned pop's marker. */
+  #popMarks: THREE.Mesh;
+  #popPositions = new THREE.BufferAttribute(new Float32Array(POP_LIMIT * POP_PAIRS * 6), 3);
+  #pops: readonly PathPoint[] | null = null;
+
   /** x, y, z, heading every SPINE metres, so frames don't allocate a pose per lookup. */
   #spine = new Float64Array((Math.ceil((LAST + 20 - FIRST) / SPINE) + 1) * 4);
   #pose: Pose = { x: 0, y: 0, z: 0, heading: 0 };
@@ -426,7 +435,26 @@ export class View {
     this.#trail = new THREE.Mesh(geometry, bright);
     this.#trail.frustumCulled = false;
     this.#trail.visible = false;
-    scene.add(this.#root, this.#shadow, this.#marker, this.#trail);
+
+    const popGeometry = new THREE.BufferGeometry();
+    this.#popPositions.setUsage(THREE.DynamicDrawUsage);
+    popGeometry.setAttribute('position', this.#popPositions);
+    const popIndex = new Uint16Array(POP_LIMIT * (POP_BAR + POP_RING) * 6);
+    for (let i = 0, n = 0; i < POP_LIMIT * POP_PAIRS; i++) {
+      // The last pair of a bar or a ring has nothing to join on to.
+      const pair = i % POP_PAIRS;
+      if (pair === POP_BAR || pair === POP_PAIRS - 1) continue;
+      const a = i * 2;
+      popIndex.set([a, a + 1, a + 2, a + 1, a + 3, a + 2], n);
+      n += 6;
+    }
+    popGeometry.setIndex(new THREE.BufferAttribute(popIndex, 1));
+    this.#popMarks = new THREE.Mesh(popGeometry, new THREE.MeshBasicMaterial({
+      color: '#8fe3ff', polygonOffset: true, polygonOffsetFactor: -6, polygonOffsetUnits: -6,
+    }));
+    this.#popMarks.frustumCulled = false;
+    this.#popMarks.visible = false;
+    scene.add(this.#root, this.#shadow, this.#marker, this.#trail, this.#popMarks);
   }
 
   resize(width: number, height: number, dpr: number): void {
@@ -504,6 +532,38 @@ export class View {
     if (this.#trail.visible) this.#trail.geometry.setDrawRange(this.#trailFrom * 6, segments * 6);
   }
 
+  #popVertex(vertex: number, s: number, d: number): void {
+    const c = this.#centre(s), p = this.#popPositions.array, v = vertex * 3;
+    p[v] = c.x + Math.cos(c.heading) * d;
+    p[v + 1] = c.y + height(s, d) + .09;
+    p[v + 2] = c.z + Math.sin(c.heading) * d;
+  }
+
+  /** Rebuild the planned-pop markers when the sim swaps the list: a bar across the trail through a small ring. */
+  #planned(sim: Sim): void {
+    const pops = sim.pops;
+    if (pops !== this.#pops) {
+      this.#pops = pops;
+      let n = 0;
+      for (let i = 0; i < pops.length; i++) {
+        const { s, d } = pops[i]!;
+        for (let k = 0; k <= POP_BAR; k++) {
+          const across = d + 1.2 * (k / POP_BAR - .5);
+          this.#popVertex(n++, s + .11, across);
+          this.#popVertex(n++, s - .11, across);
+        }
+        for (let k = 0; k <= POP_RING; k++) {
+          const turn = k / POP_RING * Math.PI * 2, along = Math.cos(turn), across = Math.sin(turn);
+          this.#popVertex(n++, s + along * .46, d + across * .46);
+          this.#popVertex(n++, s + along * .32, d + across * .32);
+        }
+      }
+      this.#popPositions.needsUpdate = true;
+      this.#popMarks.geometry.setDrawRange(0, pops.length * (POP_BAR + POP_RING) * 6);
+    }
+    this.#popMarks.visible = sim.mode === 'draw' && pops.length > 0;
+  }
+
   render(sim: Sim, dt: number): void {
     const { s, d } = sim, down = sim.down > 0;
     // A restart or a respawn moves the rider backwards: cut, don't glide.
@@ -511,7 +571,7 @@ export class View {
       this.#camD = d * .7;
       this.#lastD = d;
       this.#slide = this.#crouch = 0;
-      this.#path = null;
+      this.#path = this.#pops = null;
     }
     this.#lastS = s;
     const ease = (rate: number) => 1 - Math.exp(-dt * rate);
@@ -551,6 +611,7 @@ export class View {
       this.#marker.rotation.set(PITCH, -m.heading, Math.atan(bankSlope(ahead, across)), 'YXZ');
     }
     this.#drawn(sim);
+    this.#planned(sim);
 
     const camera = this.#camera, back = s - 6, ahead = s + 8, aim = this.#camD * .6;
     this.#put(camera.position, back, this.#camD, height(back, this.#camD) + 4.4 + sim.air * .3);

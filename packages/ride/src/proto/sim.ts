@@ -12,6 +12,10 @@ export const SLOW = .35;
 export const FOCUS_SECONDS = 3;
 /** Points that fill an empty meter. */
 const FOCUS_POINTS = 500;
+/** Focus one planned pop costs. */
+export const TAP_COST = .1;
+/** Metres before a planned pop that the rider starts to load up. */
+const LOAD_AHEAD = 7;
 
 export class Sim {
   mode: Mode;
@@ -20,6 +24,8 @@ export class Sim {
   target = 0;
   /** Drawn line, ascending in s. Only used in `draw`. */
   path: PathPoint[] = [];
+  /** Planned pops still ahead, ascending in s. Only used in `draw`. Replaced, never mutated. */
+  pops: readonly PathPoint[] = [];
   /** Height above the ground from a pop. */
   air = 0;
   loading = false;
@@ -39,6 +45,8 @@ export class Sim {
   /** A retry gets the focus its checkpoint was reached with. */
   #checkpointFocus = 1;
   #airTime = 0;
+  /** The current flight was planned by a tap, which must be better placed to clear the step. */
+  #planned = false;
 
   constructor(mode: Mode = 'place') { this.mode = mode; }
 
@@ -55,6 +63,13 @@ export class Sim {
     }
     if (!stroke.length) return;
     this.path = [...this.path.filter(p => p.s < stroke[0]!.s - 2), ...stroke];
+  }
+
+  /** `draw`: a tap plans a pop there, replacing any planned within 3 m. */
+  tapPop(p: PathPoint): void {
+    if (this.down > 0 || this.finished || p.s <= this.s + .5) return;
+    this.focus = Math.max(0, this.focus - TAP_COST);
+    this.pops = [...this.pops.filter(q => Math.abs(q.s - p.s) > 3), { s: p.s, d: p.d }].sort((a, b) => a.s - b.s);
   }
 
   /** Spends focus on `real` seconds of drawing and returns the game seconds they last. */
@@ -103,6 +118,7 @@ export class Sim {
         this.s = this.#checkpoint;
         this.d = this.target = 0;
         this.path = [];
+        this.pops = [];
         this.loading = false;
         this.v = 7;
         this.focus = this.#checkpointFocus;
@@ -120,8 +136,11 @@ export class Sim {
       const want = (this.target - this.d) * (1 - Math.exp(-dt * 11));
       const cap = Math.min(5.5, .9 * this.v) * dt;
       this.d += Math.max(-cap, Math.min(cap, want));
-      if (this.loading && !input.load) {
+      const next = this.pops[0];
+      const due = !!next && next.s <= this.s;
+      if (due || (this.loading && !input.load && !(next && next.s - this.s < LOAD_AHEAD))) {
         this.#airTime = AIR;
+        this.#planned = due;
         if (this.rail > .6) {
           this.v += 1.2;
           this.#earn(50);
@@ -129,7 +148,9 @@ export class Sim {
         }
       }
     }
-    this.loading = input.load;
+    // A pop passed in the air is missed.
+    if (this.pops.length && this.pops[0]!.s <= this.s) this.pops = this.pops.slice(1);
+    this.loading = input.load || (!!this.pops[0] && this.pops[0].s - this.s < LOAD_AHEAD);
 
     let accel = G * GRADE - .012 * this.v * this.v - (input.brake && !this.air ? 5.5 : 0);
     const k = curvature(this.s);
@@ -151,7 +172,7 @@ export class Sim {
       if (Math.hypot(b.s - this.s, b.d - this.d) < b.r + RIDER) return this.#crash('HIT A ROCK');
     }
     if (from < STEP_UP.s && this.s >= STEP_UP.s && this.d > STEP_UP.d0 && this.d < STEP_UP.d1) {
-      if (this.air < .15) return this.#crash('CLIPPED THE STEP');
+      if (this.air < (this.#planned ? .55 : .15)) return this.#crash('CLIPPED THE STEP');
       this.#earn(250);
       this.#say('CLEAN STEP +250');
     }

@@ -39,5 +39,10 @@ test('the lines prototype places the bike with a drag and follows a drawn swipe'
   await expect(meter).toHaveAttribute('aria-valuenow', '0');
   await page.mouse.up();
   expect(await page.evaluate(() => window.__proto.sim.path.length)).toBeGreaterThan(0);
+  await expect(page.getByRole('button', { name: 'Pop', exact: true })).toBeHidden();
+  await page.mouse.click(370, 180);
+  expect(await page.evaluate(() => window.__proto.sim.pops.length)).toBe(1);
+  await runTicks(page, 2, 2);
+  await page.screenshot({ path: test.info().outputPath('tap.png') });
   expect(errors).toEqual([]);
 });

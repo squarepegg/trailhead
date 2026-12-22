@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { FOCUS_SECONDS, SLOW, Sim, type Mode, type PathPoint } from './sim.ts';
+import { FOCUS_SECONDS, SLOW, TAP_COST, Sim, type Mode, type PathPoint } from './sim.ts';
 import { BERM, LENGTH, LINES, STEP_UP } from './world.ts';
 
 const DT = 1 / 120;
@@ -85,6 +85,40 @@ it('refills focus from the bold line, and a retry gets what the checkpoint had',
   expect(sim.crashes).toBe(1);
   while (sim.down > 0) sim.step(DT, { brake: false, load: false });
   expect(sim.focus).toBe(atCheckpoint);
+});
+
+/** Ride the bold line in `draw`, having tapped a pop `before` metres short of the step. */
+function tapped(before: number) {
+  const sim = new Sim('draw');
+  sim.draw(LINES.find(l => l.name === 'bold')!.points.map(([s, d]) => ({ s, d })));
+  sim.tapPop({ s: STEP_UP.s - before, d: 1.5 });
+  while (!sim.finished && !sim.crashes && sim.time < 90) sim.step(DT, { brake: false, load: false });
+  return sim;
+}
+
+it.each([1.8, 2.5, 3.5])('clears the step with a tap %f m before it', before => {
+  expect(tapped(before).finished).toBe(true);
+});
+
+it.each([.3, 7])('clips the step with a tap %f m before it', before => {
+  expect(tapped(before).message).toContain('CLIPPED THE STEP');
+});
+
+it('loads up before a tapped spot, pops there once, and charges focus', () => {
+  const sim = new Sim('draw');
+  sim.tapPop({ s: 20, d: 0 });
+  expect(sim.focus).toBeCloseTo(1 - TAP_COST);
+  let loadedAt = 0, airAt = 0;
+  while (sim.s < 40) {
+    sim.step(DT, { brake: false, load: false });
+    if (sim.loading) loadedAt ||= sim.s;
+    if (sim.air > 0) airAt ||= sim.s;
+  }
+  expect(loadedAt).toBeGreaterThan(12);
+  expect(loadedAt).toBeLessThan(15);
+  expect(airAt).toBeGreaterThanOrEqual(20);
+  expect(airAt).toBeLessThan(20.5);
+  expect(sim.pops).toEqual([]);
 });
 
 it.each<Mode>(['draw'])('follows a drawn line down both routes (%s)', mode => {

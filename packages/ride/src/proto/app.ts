@@ -19,7 +19,7 @@ const KEY_DRAG = 4;
 const MODE_KEY = 'ride-lines-mode';
 const HINT: Record<Mode, string> = {
   place: 'Drag to put the bike where you want it. It stays there. Hold Pop, release to hop.',
-  draw: 'Swipe a line ahead. Drawing slows time until focus runs out. Scoring refills it.',
+  draw: 'Swipe a line ahead. Tap a spot just before a step to pop there. Scoring refills focus.',
 };
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -37,7 +37,9 @@ let sim = new Sim(mode);
 window.__proto = { get sim() { return sim; }, view };
 
 /** The one finger on the trail: where it last was (`place`) and the line it has swiped (`draw`). */
-let finger: { id: number; x: number; points: PathPoint[] } | null = null;
+let finger: { id: number; x: number; y: number; moved: boolean; points: PathPoint[] } | null = null;
+/** Pixels a thumb may wobble and still be a tap. */
+const TAP_SLOP = 12;
 /** Who is holding each button: pointer ids, or the keyboard. */
 const popping = new Set<number | 'key'>(), braking = new Set<number | 'key'>();
 const arrows = new Set<string>();
@@ -56,6 +58,8 @@ function restart(): void {
   toast.hidden = finish.hidden = true;
   $('hint').textContent = HINT[mode];
   for (const b of modeButtons) b.setAttribute('aria-pressed', String(b.dataset.mode === mode));
+  // In `draw`, a tap on the trail replaces the button.
+  popButton.hidden = mode === 'draw';
 }
 
 for (const b of modeButtons) {
@@ -74,7 +78,7 @@ canvas.addEventListener('pointerdown', e => {
   // A thumb that misses a button must not move the bike.
   if (mode === 'place' && e.clientX >= pads.getBoundingClientRect().left) return;
   canvas.setPointerCapture(e.pointerId);
-  finger = { id: e.pointerId, x: e.clientX, points: [] };
+  finger = { id: e.pointerId, x: e.clientX, y: e.clientY, moved: false, points: [] };
   const p = mode === 'draw' ? view.pick(e.clientX, e.clientY) : null;
   if (p) finger.points.push(p);
 });
@@ -85,9 +89,15 @@ canvas.addEventListener('pointermove', e => {
     finger.x = e.clientX;
     return;
   }
+  finger.moved ||= Math.hypot(e.clientX - finger.x, e.clientY - finger.y) > TAP_SLOP;
   const p = view.pick(e.clientX, e.clientY);
   if (p) finger.points.push(p);
-  sim.draw(finger.points);
+  if (finger.moved) sim.draw(finger.points);
+});
+canvas.addEventListener('pointerup', e => {
+  if (e.pointerId !== finger?.id || mode !== 'draw' || finger.moved) return;
+  const p = view.pick(e.clientX, e.clientY);
+  if (p) sim.tapPop(p);
 });
 
 const RELEASES = ['pointerup', 'pointercancel', 'lostpointercapture'] as const;
