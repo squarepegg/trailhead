@@ -217,6 +217,8 @@ export class Rush {
 
   /** Metres and radians relative to the trail. Positive is rider's right. */
   offset = 0;
+  /** Standalone Draw ride only: target in physical lateral metres, not a bar input. */
+  drawOffset?: number;
   heading = 0;
   carve = 0;
   whip = 0;
@@ -605,7 +607,17 @@ export class Rush {
     const travel = v * STEP / (1 - this.offset * turn);
     b.x += travel - v * STEP;
     this.heading -= turn * travel;
-    this.offset += this.heading * v * STEP;
+    if (this.drawOffset === undefined) this.offset += this.heading * v * STEP;
+    else if (b.grounded) {
+      const change = (this.drawOffset - this.offset) * (1 - Math.exp(-STEP * 11));
+      const max = Math.min(5.5, .9 * v) * STEP;
+      const lateral = Math.max(-max, Math.min(max, change));
+      this.offset += lateral;
+      this.heading = Math.atan2(lateral, Math.max(.01, v * STEP));
+    } else {
+      // Follow the launch line through the air; Draw does not steer the rider there.
+      this.heading = 0;
+    }
     // The outer shelf is a commitment: once the two lines split, riding
     // back over the dividing spine before they merge costs the front wheel.
     const cutAcross = this.#routes.active === CHUTE_LINE && b.x >= CHUTE_LINE.lip && b.x < CHUTE_LINE.x1 - 2 &&

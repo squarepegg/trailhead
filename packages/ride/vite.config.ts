@@ -13,12 +13,11 @@ function build(): string {
   }
 }
 
-// Relative asset paths, so the build works under https://<user>.github.io/<repo>/. Two pages: the game, and `lines.html`, a
-// prototype comparing two steering controls.
+// Relative asset paths let the park, Lines lab and High Stakes run under a Pages subpath.
 export default defineConfig({
   base: process.env.VITE_JOINED === '1' ? '/ride/' : './',
   define: { __BUILD__: JSON.stringify(build()) },
   server: { port: 5200, strictPort: true, host: process.env.VITE_JOINED === '1' ? '127.0.0.1' : undefined },
-  build: { target: 'es2022', rollupOptions: { input: { main: 'index.html', lines: 'lines.html' } } },
+  build: { target: 'es2022', rollupOptions: { input: { main: 'index.html', lines: 'lines.html', stakes: 'high-stakes.html' } } },
   test: { setupFiles: ['src/test-setup.ts'] },
 });
