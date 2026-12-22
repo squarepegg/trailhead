@@ -1,7 +1,12 @@
 /** Placement riding: the player says where the bike should be and the bike goes there. No balance, no drift. */
-import { BERM, BOULDERS, CHECKPOINTS, GRADE, HALF, LENGTH, STEP_UP, bankSlope, curvature, rightEdge } from './world.ts';
+import { BERM, BOULDERS, CHECKPOINTS, GRADE, HALF, JUMP, LENGTH, STEP_UP, bankSlope, curvature, rightEdge } from './world.ts';
 
 export type Mode = 'place' | 'draw';
+export type Trick = 'whip-left' | 'whip-right' | 'tabletop';
+const TRICK_LABEL: Record<Trick, string> = { 'whip-left': 'WHIP', 'whip-right': 'WHIP', tabletop: 'TABLETOP' };
+const TRICK_POINTS = 150;
+const TRICK_WINDOW = .3;
+const JUMP_AIR = 2;
 export interface Input { brake: boolean; load: boolean }
 export interface PathPoint { s: number; d: number }
 
@@ -53,6 +58,24 @@ export class Sim {
   /** A retry gets the focus its checkpoint was reached with. */
   #checkpointFocus = 1;
   #airTime = 0;
+  #jump = false;
+  #trick: { kind: Trick; startedWith: number } | null = null;
+
+  get trickWindow(): boolean {
+    return this.mode === 'draw' && this.#jump && this.down <= 0 && !this.finished;
+  }
+
+  get trick(): Trick | null { return this.#trick?.kind ?? null; }
+
+  get trickPose(): number {
+    return this.#trick ? Math.sin(Math.PI * this.#airTime / this.#trick.startedWith) : 0;
+  }
+
+  flick(kind: Trick): void {
+    if (!this.trickWindow || this.#trick || this.#airTime < TRICK_WINDOW) return;
+    this.#trick = { kind, startedWith: this.#airTime };
+    this.#say(TRICK_LABEL[kind]);
+  }
   /** The current flight was planned by a tap, which must be better placed to clear the step. */
   #planned = false;
 
@@ -128,6 +151,8 @@ export class Sim {
     this.crashes++;
     this.down = 1.1;
     this.boost = 0;
+    this.#jump = false;
+    this.#trick = null;
     this.#say(this.risk >= 1 ? `${why} · lost ${Math.round(this.risk)}` : why);
     this.risk = 0;
   }
@@ -153,8 +178,16 @@ export class Sim {
     if (this.mode === 'draw') this.#follow();
     if (this.#airTime > 0) {
       this.#airTime = Math.max(0, this.#airTime - dt);
-      const u = 1 - this.#airTime / AIR;
-      this.air = 3.2 * u * (1 - u);
+      const u = 1 - this.#airTime / (this.#jump ? JUMP_AIR : AIR);
+      this.air = (this.#jump ? 10 : 3.2) * u * (1 - u);
+      if (this.#jump && !this.#airTime) {
+        this.#jump = false;
+        if (this.#trick) {
+          this.#earn(TRICK_POINTS);
+          this.#say(`${TRICK_LABEL[this.#trick.kind]} +${TRICK_POINTS}`);
+          this.#trick = null;
+        }
+      }
     } else {
       // Settle onto the target quickly, but never slide sideways faster than the wheels roll.
       const want = (this.target - this.d) * (1 - Math.exp(-dt * 11));
@@ -190,6 +223,10 @@ export class Sim {
     this.v = Math.max(2, Math.min(14 + this.boost, this.v + accel * dt));
     this.s += this.v * dt;
     this.d = Math.max(-HALF + .1, Math.min(rightEdge(this.s) - .1, this.d));
+    if (from < JUMP.lip && this.s >= JUMP.lip && !this.#airTime) {
+      this.#jump = true;
+      this.#airTime = JUMP_AIR;
+    }
 
     for (const b of BOULDERS) {
       if (Math.hypot(b.s - this.s, b.d - this.d) < b.r + RIDER) return this.#crash('HIT A ROCK');

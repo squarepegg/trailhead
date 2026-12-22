@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest';
-import { FOCUS_SECONDS, PUMP, SLOW, TAP_COST, Sim, type Mode, type PathPoint } from './sim.ts';
-import { BERM, LENGTH, LINES, STEP_UP } from './world.ts';
+import { FOCUS_SECONDS, PUMP, SLOW, TAP_COST, Sim, type Mode, type PathPoint, type Trick } from './sim.ts';
+import { BERM, JUMP, LENGTH, LINES, STEP_UP } from './world.ts';
 
 const DT = 1 / 120;
 
@@ -106,6 +106,54 @@ it('pumps when the Pop button is let go in the berm', () => {
   }
   expect(air).toBe(0);
   expect(sim.message).toContain('PUMP +');
+});
+
+function atJump(mode: Mode = 'draw') {
+  const sim = new Sim(mode);
+  sim.s = JUMP.approach;
+  sim.focus = 0;
+  return sim;
+}
+
+it.each<Trick>(['whip-left', 'whip-right', 'tabletop'])('lands one %s for points without spending focus', kind => {
+  const sim = atJump();
+  sim.flick(kind);
+  expect(sim.trick).toBeNull();
+  ride(sim, [], JUMP.lip);
+  for (let i = 0; i < 156; i++) sim.step(DT, { brake: false, load: false });
+  sim.flick(kind);
+  sim.flick(kind === 'tabletop' ? 'whip-left' : 'tabletop');
+  expect(sim.trick).toBe(kind);
+  expect(sim.risk).toBe(0);
+  expect(sim.focus).toBe(0);
+  for (let i = 0; i < 36; i++) sim.step(DT, { brake: false, load: false });
+  expect(sim.trickPose).toBeGreaterThan(.5);
+  ride(sim, []);
+  expect(sim.finished).toBe(true);
+  expect(sim.trick).toBeNull();
+  expect(sim.banked).toBe(150);
+});
+
+it('does not trick on an ordinary hop, a late flick or in Place', () => {
+  const late = atJump();
+  ride(late, [], JUMP.lip);
+  for (let i = 0; i < 216; i++) late.step(DT, { brake: false, load: false });
+  expect(late.air).toBeGreaterThan(0);
+  late.flick('tabletop');
+  expect(ride(late, []).banked).toBe(0);
+
+  const hop = new Sim('draw');
+  hop.tapPop({ s: 15, d: 0 });
+  ride(hop, [], 16);
+  expect(hop.air).toBeGreaterThan(0);
+  hop.flick('tabletop');
+  expect(hop.trick).toBeNull();
+
+  const place = atJump('place');
+  ride(place, [], JUMP.lip + 2);
+  expect(place.air).toBeGreaterThan(0);
+  place.flick('tabletop');
+  expect(ride(place, []).banked).toBe(0);
 });
 
 it('slows time only while focus lasts, however long the finger stays down', () => {

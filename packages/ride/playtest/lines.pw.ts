@@ -1,4 +1,6 @@
+import { setTimeout as delay } from 'node:timers/promises';
 import { expect, test } from '@playwright/test';
+import { JUMP } from '../src/proto/world.ts';
 import { installClock, runTicks, sync } from './clock.ts';
 
 test.skip(({ browserName }) => browserName === 'firefox', 'Phone controls are checked in Chromium and WebKit');
@@ -46,3 +48,51 @@ test('the lines prototype places the bike with a drag and follows a drawn swipe'
   await page.screenshot({ path: test.info().outputPath('tap.png') });
   expect(errors).toEqual([]);
 });
+
+for (const [name, dx, dy] of [['WHIP', 56, 3], ['TABLETOP', -4, 55]] as const) {
+  test(`a phone flick lands a ${name} without redrawing or spending focus`, async ({ page, context, browserName }, info) => {
+    await installClock(page);
+    await page.goto('/lines.html');
+    await page.getByRole('button', { name: 'Draw', exact: true }).tap();
+    await page.evaluate(s => { window.__proto.sim.s = s; }, JUMP.approach - 2);
+    await sync(page);
+    await runTicks(page, 15);
+    await expect(page.locator('#hint')).toContainText('Jump ahead');
+    await page.screenshot({ path: info.outputPath('approach.png') });
+    for (let i = 0; i < 15 && !await page.evaluate(() => window.__proto.sim.trickWindow); i++) await runTicks(page, 8);
+    await expect(page.locator('#hint')).toContainText('Swipe sideways');
+
+    const point = { x: 330, y: 170 };
+    const cdp = browserName === 'chromium' ? await context.newCDPSession(page) : null;
+    const swipe = async (x: number, y: number, cancel = false, ticks = 4) => {
+      if (cdp) {
+        await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [point] });
+        await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: point.x + x, y: point.y + y }] });
+        await Promise.all([runTicks(page, ticks), ticks > 4 ? delay(350) : undefined]);
+        await cdp.send('Input.dispatchTouchEvent', { type: cancel ? 'touchCancel' : 'touchEnd', touchPoints: [] });
+      } else {
+        await page.mouse.move(point.x, point.y);
+        await page.mouse.down();
+        await page.mouse.move(point.x + x, point.y + y);
+        await Promise.all([runTicks(page, ticks), ticks > 4 ? delay(350) : undefined]);
+        await page.mouse.up();
+      }
+    };
+    if (cdp) await swipe(dx, dy, true);
+    await swipe(44, 44); // ambiguous diagonal
+    expect(await page.evaluate(() => window.__proto.sim.trick)).toBeNull();
+    // Give the player time to notice takeoff, then let them trace a deliberate swipe.
+    await runTicks(page, 100);
+    await swipe(dx / 2, dy / 2, false, 52);
+    await runTicks(page, 24, 2);
+    await expect(page.locator('#toast')).toHaveText(name);
+    await expect(page.getByRole('meter', { name: 'Focus' })).toHaveAttribute('aria-valuenow', '100');
+    expect(await page.evaluate(() => {
+      const { path, pops, risk, trickPose } = window.__proto.sim;
+      return { path, pops, risk, posing: trickPose > .4 };
+    })).toEqual({ path: [], pops: [], risk: 0, posing: true });
+    await page.screenshot({ path: info.outputPath('trick.png') });
+    await runTicks(page, 70);
+    await expect(page.locator('#toast')).toHaveText(`${name} +150`);
+  });
+}

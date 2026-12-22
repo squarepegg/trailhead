@@ -1,12 +1,13 @@
 /** The prototype's whole course. `s` is metres along the trail, `d` metres right of its centre.
  * The sim and the view both read this, so what you see is what you hit. */
-export const LENGTH = 170;
+export const LENGTH = 190;
 export const HALF = 2.5;
 /** Downhill rise over run. */
 export const GRADE = .14;
 /** A left-hander with a wall on the outside (right). */
 export const BERM = { s0: 40, s1: 80, radius: 18, top: 3.2, rise: 2 } as const;
 export const ROCKS = { s0: 106, s1: 146 } as const;
+export const JUMP = { approach: 147, lip: 152, landing: 168, rise: 1.5 } as const;
 export const CHECKPOINTS = [92, LENGTH] as const;
 
 export interface Boulder { s: number; d: number; r: number }
@@ -39,7 +40,10 @@ export const rightEdge = (s: number): number => HALF + (BERM.top - HALF) * bermB
 /** Surface height above the graded centreline (boulders are separate solids). */
 export function height(s: number, d: number): number {
   const u = Math.max(0, Math.min(1, d / BERM.top));
-  return BERM.rise * u * u * bermBlend(s);
+  const rampHeight = s <= JUMP.lip
+    ? JUMP.rise * ramp((s - JUMP.approach) / (JUMP.lip - JUMP.approach))
+    : JUMP.rise * ramp((JUMP.landing - s) / (JUMP.landing - JUMP.lip));
+  return BERM.rise * u * u * bermBlend(s) + rampHeight;
 }
 /** Sideways steepness of the wall under `d`. */
 export const bankSlope = (s: number, d: number): number =>

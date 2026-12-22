@@ -1,9 +1,8 @@
 /** Chase view of the steering prototype. Everything on the ground is built from world.ts, so what you see is what you hit. */
 import * as THREE from 'three';
-import { PUMP } from './sim.ts';
-import type { PathPoint, Sim } from './sim.ts';
+import { PUMP, type PathPoint, type Sim } from './sim.ts';
 import {
-  BERM, BOULDERS, CHECKPOINTS, GRADE, HALF, LENGTH, LINES, ROCKS, STEP_UP,
+  BERM, BOULDERS, CHECKPOINTS, GRADE, HALF, JUMP, LENGTH, LINES, ROCKS, STEP_UP,
   bankSlope, centre, curvature, height, rightEdge, type Pose,
 } from './world.ts';
 
@@ -167,6 +166,9 @@ function chalk(): THREE.Mesh[] {
   const aim = BERM.top * Math.SQRT1_2;
   band(stripe, BERM.s0 + 2, BERM.s1 - 2, () => aim, s => .24 * Math.min(1, (s - BERM.s0) / 8, (BERM.s1 - s) / 8), .035);
   meshes.push(paint(stripe, '#ffdf9e', .85));
+  const lip: number[] = [];
+  band(lip, JUMP.lip - .5, JUMP.lip, () => 0, () => HALF - .12, .05);
+  meshes.push(paint(lip, '#8fe3ff', .9));
   return meshes;
 }
 
@@ -597,7 +599,9 @@ export class View {
       this.#tumble.rotation.set(-t * 8, 0, t * 3.5);
       this.#tumble.position.y = .7 + Math.abs(Math.sin(t * 6)) * Math.max(0, 1 - t) * .9;
     } else {
-      this.#tumble.rotation.set(0, 0, 0);
+      const pose = sim.trickPose;
+      const whip = sim.trick === 'whip-left' ? -pose : sim.trick === 'whip-right' ? pose : 0;
+      this.#tumble.rotation.set(0, whip * .95, sim.trick === 'tabletop' ? pose * 1.15 : whip * .25);
       this.#tumble.position.y = .7;
     }
     const { wheels, legs, torso } = this.#bike, crouch = this.#crouch;
