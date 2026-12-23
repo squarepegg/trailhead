@@ -81,7 +81,15 @@ export class Stakes {
     if (this.wipingOut || this.finished) return;
     const stroke: Mark[] = [];
     for (const p of points) if (p.x > this.run.bike.x + .5 && p.x > (stroke.at(-1)?.x ?? -Infinity) + .2) stroke.push(p);
-    if (stroke.length) this.path = [...this.path.filter(p => p.x < stroke[0]!.x - 1), ...stroke];
+    if (stroke.length) {
+      const firstAhead = this.path.findIndex(p => p.x >= this.run.bike.x);
+      // Keep the last passed point as the interpolation anchor.
+      const from = Math.max(0, (firstAhead < 0 ? this.path.length : firstAhead) - 1);
+      const to = stroke[0]!.x - 1;
+      const path: Mark[] = [];
+      for (let i = from; i < this.path.length && this.path[i]!.x < to; i++) path.push(this.path[i]!);
+      this.path = path.concat(stroke);
+    }
   }
 
   tap(mark: Mark): void {
