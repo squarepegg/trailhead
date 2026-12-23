@@ -17,6 +17,7 @@ Measure dashboard comprehension separately from retry and return behavior. Don't
   rides, singletrack and short laps, and a playtest for the board and village.
 - **Perf soak.** On CI it checks only page errors, that frames were drawn, and heap growth, because a runner draws the 3D view in
   software. Frame, long-task and pace limits are checked only locally (`local` budget). A GPU runner would let CI check them too.
+- **Daily ride.** One generated course a day, one scored run, a shareable card. Spec and open questions in `docs/DAILY-RIDE.md`.
 - **Ladder questions.** Dirt Merchant's slow gap, Schleyer's `player` against `expert`, Crabapple's `expert` against `steady`.
 
 ## Dashboard
