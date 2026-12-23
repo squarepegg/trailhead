@@ -9,6 +9,7 @@ import { NO_TRICKS, TRICK } from './tricks.ts';
 
 export interface Mark { x: number; d: number }
 const FOCUS_SECONDS = 3;
+export const FOCUS_PACE = .2;
 const TRANSFER_BONUS = 300;
 const LANDING_ASSIST = { ...DEFAULT_RIDE, landing: true };
 const clamp = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, v));
@@ -17,6 +18,8 @@ const clamp = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, v
 export class Stakes {
   readonly course;
   readonly transfer;
+  readonly chute;
+  readonly berm;
   readonly choice;
   readonly gates;
   run: Run;
@@ -35,15 +38,27 @@ export class Stakes {
   #trick: { side: -1 | 0 | 1; time: number } | null = null;
   #usedTrick = false;
   #transferEntry = false;
+  #railTime = 0;
+  #onChute = false;
+  #bankedChallenges = 0;
+  #pendingChallenges = 0;
 
   constructor(course = buildTrail(A_LINE_RUSH)) {
     this.course = course;
-    this.transfer = linesFor(A_LINE_RUSH, course.plan).find(l => l.name === 'Upper transfer')!;
+    const lines = linesFor(A_LINE_RUSH, course.plan);
+    this.transfer = lines.find(l => l.name === 'Upper transfer')!;
+    this.chute = lines.find(l => l.kind === 'chute')!;
+    this.berm = course.features.find(f => f.kind === 'berm')!;
     this.choice = this.transfer.x0 - 5;
     this.gates = [...course.stretches[0]!.sections.map(s => s.x0)
       .filter(x => x > 20 && Math.abs(x - this.choice) > 12), this.choice].sort((a, b) => a - b);
     this.run = Run.solo(course);
     this.#checkpoint = { x: this.run.bike.x, speed: this.run.startSpeed, focus: 1, next: 0 };
+  }
+
+  get challenges(): number {
+    const flags = this.#bankedChallenges | this.#pendingChallenges;
+    return Number(!!(flags & 1)) + Number(!!(flags & 2)) + Number(!!(flags & 4));
   }
 
   get wipingOut(): boolean { return !!this.run.rush!.wipeout; }
@@ -59,7 +74,7 @@ export class Stakes {
     if (this.wipingOut || this.finished) return real;
     const used = Math.min(real, this.focus * FOCUS_SECONDS);
     this.focus = Math.max(0, this.focus - used / FOCUS_SECONDS);
-    return used * .35 + real - used;
+    return real - used * (1 - FOCUS_PACE);
   }
 
   draw(points: readonly Mark[]): void {
@@ -91,9 +106,19 @@ export class Stakes {
     this.focus = Math.min(1, this.focus + points / 500);
   }
 
+  #challenge(bit: number, label: string, points: number): boolean {
+    if ((this.#bankedChallenges | this.#pendingChallenges) & bit) return false;
+    this.#pendingChallenges |= bit;
+    this.#earn(points);
+    this.#say(`${label} +${points}`);
+    return true;
+  }
+
   #bank(): void {
     const points = Math.round(this.score);
     this.banked += points;
+    this.#bankedChallenges |= this.#pendingChallenges;
+    this.#pendingChallenges = 0;
     this.score = 0;
     this.#say(points ? `BANKED +${points}` : 'CHECKPOINT');
   }
@@ -152,6 +177,8 @@ export class Stakes {
       this.path = [];
       this.pop = this.#trick = null;
       this.score = 0;
+      this.#pendingChallenges = this.#railTime = 0;
+      this.#onChute = false;
       this.#say(`${CRASH_TEXT[run.lastCrash!]}${lost ? ` · lost ${lost}` : ''}`);
       return;
     }
@@ -160,10 +187,19 @@ export class Stakes {
     if (b.grounded && Math.abs(turn) > .02 && turn * rush.offset < -.014) {
       this.#earn(40 * STEP * Math.min(1, Math.abs(rush.offset)) * (1 - rush.slip));
     }
+    if (b.x >= this.berm.x0 && b.x <= this.berm.x1) {
+      this.#railTime = b.grounded && turn * rush.offset < -.012 && Math.abs(rush.offset) >= .55 && rush.slip < .45
+        ? this.#railTime + STEP : 0;
+      if (this.#railTime >= .55) this.#challenge(1, 'BERM RAIL', 125);
+    }
+    if (b.x >= this.chute.lip && x < this.chute.x1) {
+      const onShelf = Math.abs(rush.offset - this.chute.d) <= this.chute.half;
+      this.#onChute = onShelf && (x < this.chute.lip || this.#onChute);
+      if (b.x >= this.chute.x1 && this.#onChute) this.#challenge(2, 'HIGH CHUTE', 200);
+    }
     if (this.#transferEntry && rush.completedLine === this.transfer.name) {
       this.#transferEntry = false;
-      this.#earn(TRANSFER_BONUS);
-      this.#say(`UPPER TRANSFER +${TRANSFER_BONUS}`);
+      this.#challenge(4, 'UPPER TRANSFER', TRANSFER_BONUS);
     }
     while (this.#next < this.gates.length && b.x >= this.gates[this.#next]!) {
       const at = this.gates[this.#next++]!;

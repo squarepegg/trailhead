@@ -6,7 +6,7 @@ import { mountGameMode } from './game-mode.ts';
 import { raceClock } from './mountain.ts';
 import type { View } from './render.ts';
 import { Scene3D } from './render3d.ts';
-import { Stakes, type Mark } from './stakes.ts';
+import { FOCUS_PACE, Stakes, type Mark } from './stakes.ts';
 
 declare global {
   interface Window { __stakes: { readonly ride: Stakes; readonly scene: Scene3D } }
@@ -22,7 +22,7 @@ scene.load(ride.course);
 window.__stakes = { get ride() { return ride; }, scene };
 const view: View = { ctx, W: innerWidth, H: innerHeight, run: ride.run, best: 0, status: '', toasts: [],
   phase: 'ready', shakeX: 0, shakeY: 0, time: 0, fx: new Fx(ride.run.bike, ride.run.rush) };
-const brake = $('brake'), focus = $('focus'), fill = focus.querySelector('i')!;
+const brake = $('brake'), focus = $('focus'), fill = focus.querySelector('i')!, focusLabel = $('focus-label');
 const hint = $('hint'), toast = $('toast'), panel = $('finish'), again = $('again');
 const stroke = new Set<number>();
 let finger: { id: number; x: number; y: number; air: boolean; moved: boolean; points: Mark[] } | null = null;
@@ -137,6 +137,7 @@ function finish(): void {
   $('intro').hidden = true;
   $('results').hidden = false;
   $('score').textContent = String(ride.banked);
+  $('medal').textContent = `${ride.challenges}/3 · ${ride.challenges >= 2 ? 'Medal earned' : 'No medal'}`;
   $('time').textContent = raceClock(ride.time);
   $('crashes').textContent = String(ride.crashes);
   const result = { score: ride.banked, time: ride.time };
@@ -197,13 +198,14 @@ function drawPath(): void {
   }
 }
 function text(el: HTMLElement, value: string) { if (el.textContent !== value) el.textContent = value; }
-const speedLabel = $('speed'), riskLabel = $('risk'), bankLabel = $('banked');
+const speedLabel = $('speed'), riskLabel = $('risk'), bankLabel = $('banked'), challengeLabel = $('challenges');
 let last = performance.now();
 function frame(now: number): void {
   const real = Math.min(.1, Math.max(0, (now - last) / 1000));
   last = now;
+  const drawing = active && !!finger && !finger.air && !ride.wipingOut;
+  const dt = drawing ? ride.slow(real) : real;
   if (active) {
-    const dt = finger && !finger.air ? ride.slow(real) : real;
     const braking = stroke.size > 0;
     for (acc += dt; acc >= STEP; acc -= STEP) {
       ride.step(braking);
@@ -219,24 +221,34 @@ function frame(now: number): void {
     }
   }
   view.run = ride.run;
-  view.time += real;
+  view.time += dt;
   view.phase = active ? 'run' : ride.finished ? 'over' : 'ready';
   scene.render(view);
   drawPath();
   text(speedLabel, String(Math.round(ride.run.bike.speed * 3.6)));
   text(riskLabel, String(Math.round(ride.score)));
   text(bankLabel, String(ride.banked));
+  text(challengeLabel, `${ride.challenges}/3`);
   const percent = String(Math.round(ride.focus * 100));
   if (focus.getAttribute('aria-valuenow') !== percent) {
     focus.setAttribute('aria-valuenow', percent);
     fill.style.transform = `scaleX(${ride.focus})`;
   }
+  const focused = active && !!finger && dt < real;
+  const empty = active && drawing && ride.focus <= 0 && !focused;
+  document.body.classList.toggle('bullet-time', focused);
+  focus.classList.toggle('depleted', empty);
+  text(focusLabel, focused ? `Focus · ${FOCUS_PACE}×` : empty ? 'Focus empty' : 'Focus');
   brake.classList.toggle('held', stroke.size > 0);
   age -= real;
   toast.hidden = age <= 0;
   const x = ride.run.bike.x;
-  text(hint, ride.airborne ? 'Swipe sideways: Whip · Down: Tabletop' :
-    x >= ride.choice - 21 && x < ride.transfer.lip ? 'Left: bank · Right: carry speed into the upper transfer (+300)' :
+  text(hint, focused ? 'Draw your line · lift to return to full speed' :
+    empty ? 'Focus empty · still drawing at full speed' :
+    ride.airborne ? 'Swipe sideways: Whip · Down: Tabletop' :
+    x >= ride.choice - 3 && x < ride.transfer.lip ? 'Left: bank · Right: carry speed into the upper transfer (+300)' :
+    x >= ride.chute.x0 - 13 && x < ride.chute.lip ? 'High Chute · draw right onto the shelf, then stay high' :
+    x >= ride.berm.x0 - 17 && x < ride.berm.x1 ? 'Berm Rail · draw an arc up the outside wall and hold it' :
     'Draw your line · Tap to pump or pop · Gold arches bank points');
   requestAnimationFrame(frame);
 }

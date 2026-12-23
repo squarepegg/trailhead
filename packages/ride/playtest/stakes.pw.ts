@@ -41,3 +41,41 @@ test('the Trail Board opens native A-Line with Draw, focus and the full chase ri
   await expect(page.getByRole('meter', { name: 'Focus' })).toHaveAttribute('aria-valuenow', '100');
   expect(errors).toEqual([]);
 });
+
+test('bullet time slows the ride, releases instantly and runs out while held', async ({ page }, info) => {
+  await installClock(page);
+  await page.goto('/high-stakes.html');
+  await page.waitForFunction(() => !!window.__stakes, undefined, { polling: 50 });
+  await page.getByRole('button', { name: 'Drop in' }).tap();
+  await sync(page);
+  const time = () => page.evaluate(() => window.__stakes.ride.time);
+  const meter = page.getByRole('meter', { name: 'Focus' });
+  await runTicks(page, 60);
+  const before = await time();
+  await page.mouse.move(370, 250);
+  await page.mouse.down();
+  await runTicks(page, 60);
+  const slow = await time();
+  expect(slow - before).toBeCloseTo(.1, 2);
+  await expect(meter).toHaveText('Focus · 0.2×');
+  await page.screenshot({ path: info.outputPath('bullet-time.png') });
+
+  await page.mouse.move(370, 225);
+  await page.mouse.up();
+  await runTicks(page, 60);
+  expect(await time() - slow).toBeCloseTo(.5, 2);
+  await expect(meter).toHaveText('Focus');
+
+  await page.getByRole('button', { name: 'Restart run' }).tap();
+  await sync(page);
+  await runTicks(page, 12);
+  await page.mouse.move(370, 250);
+  await page.mouse.down();
+  await runTicks(page, 380);
+  await expect(meter).toHaveAttribute('aria-valuenow', '0');
+  await expect(meter).toHaveText('Focus empty');
+  const empty = await time();
+  await runTicks(page, 60);
+  expect(await time() - empty).toBeCloseTo(.5, 2);
+  await page.mouse.up();
+});
