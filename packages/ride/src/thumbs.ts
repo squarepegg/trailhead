@@ -9,8 +9,17 @@ const SPRINT: Move = ['ShiftLeft', 'Sprint', 'Sprint'], BRAKE: Move = ['KeyS', '
 const WHIP: Move = ['KeyZ', 'Whip', 'Whip'], BARSPIN: Move = ['KeyX', 'Barspin', 'Barspin'];
 const TABLE: Move = ['KeyT', 'Table', 'Tabletop'];
 
+const touch = matchMedia('(any-pointer: coarse)');
+/** The same advice in the words on the buttons. A phone has no Space, X or T. */
+export function touchWords(text: string): string {
+  if (!touch.matches) return text;
+  return text.replace('X barspin · hold T tabletop', 'Barspin or Table')
+    .replace(/\bSpace\b/g, 'Crouch')
+    .replace('A TO CATCH', 'STEER LEFT TO CATCH')
+    .replace('D TO CATCH', 'STEER RIGHT TO CATCH');
+}
+
 export function mountThumbs(keys: Keys, restart: () => void, leave: () => void, switchView: () => void) {
-  const touch = matchMedia('(any-pointer: coarse)');
   const root = document.createElement('div');
   root.id = 'thumbs';
   root.hidden = true;

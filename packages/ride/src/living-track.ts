@@ -1,6 +1,7 @@
 import { DAY_MS, hash32 } from '@viz/core';
 import { drawPiece } from './blueprint.ts';
 import { rollers } from './chunks.ts';
+import { descentShape, descentTrack } from './descent.ts';
 import { Digest } from './digest.ts';
 import { log2 } from './fmath.ts';
 import { TABLES, trailState, type LivingTrail } from './living-data.ts';
@@ -18,6 +19,11 @@ function identity(t: LivingTrail): string {
 /** A time belongs to this geometry and release event, not to a survey date,
  * CI badge or leaderboard refresh. Legacy widths really did depend on health. */
 export function trailVersion(t: LivingTrail): string {
+  if (t.descent) {
+    const d = new Digest().str('descent').str(identity(t)).num(t.id).str(descentShape(t)).bool(t.race);
+    if (t.race) d.num(t.release!.id).str(t.release!.tag);
+    return `l2-${SUPPORTED_PHYSICS}-${d.hex()}`;
+  }
   const d = new Digest().str(identity(t)).num(t.id).num(t.commits).num(t.merges).bool(t.race);
   if (t.race) d.num(t.release!.id).str(t.release!.tag);
   if (!t.health && !t.prs) {
@@ -33,6 +39,8 @@ export function trailVersion(t: LivingTrail): string {
 /** A permanent skyline and a risky packed bypass, then six fixed jump sites.
  * The commit ridge grows at the bottom, never through an existing feature. */
 export function livingTrack(t: LivingTrail) {
+  // Sport's light corner help, whatever the board says: a time is only comparable on the same handling.
+  if (t.descent) return buildTrail(descentTrack(t, identity(t)), undefined, 'sport');
   const seed = hash32(identity(t));
   const ridge = `${RIDGES[seed % RIDGES.length]} ${PASSES[(seed >>> 8) % PASSES.length]}`;
   const side = seed & 16 ? 1 : -1;

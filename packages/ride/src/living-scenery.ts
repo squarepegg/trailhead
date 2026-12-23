@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import type { Course } from './course.ts';
+import { descentScenery } from './descent-scenery.ts';
 import { trailState } from './living-data.ts';
 import { cedar, gold, props, red, steel, timber, white } from './park-life.ts';
 import type { Run } from './run.ts';
@@ -59,6 +60,7 @@ export function livingScenery(group: THREE.Group, course: Course, at: (x: number
     }
   } else if (state === 'Overgrown') {
     for (const side of sides) for (let x = 21; x < course.ground.length - 14; x += 2.3) {
+      if (course.ground.pits.some(p => x > p.x0 - 1 && x < p.x1 + 1)) continue;
       const d = side * (edge + .42 + .28 * Math.sin(x));
       const foot = point(x, d, -.09);
       for (let blade = -1; blade <= 1; blade++) {
@@ -96,6 +98,7 @@ export function livingScenery(group: THREE.Group, course: Course, at: (x: number
       box(at(x, i * .46).setY(post.y + .27 + .46 * j), .21, .46, .46, (i + j) % 2 ? white : steel, h);
     }
   }
+  if (t.descent) descentScenery(group, course, at, { rail, box });
   draw(group);
   // The two trailhead beacons pulse together on worksites, alternate on race day.
   const beacons = new THREE.Group();

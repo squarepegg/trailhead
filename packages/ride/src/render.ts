@@ -9,6 +9,7 @@ import { localName } from './locals.ts';
 import { isContest } from './activity.ts';
 import { raceClock } from './mountain.ts';
 import { isHairpin } from './plan.ts';
+import { touchWords } from './thumbs.ts';
 import type { RacePressure } from './race-pressure.ts';
 
 export interface View {
@@ -364,6 +365,7 @@ function drawRush(v: View): void {
       text = Math.abs(rush.drift) > 0.12 ? (rush.drift > 0 ? 'REAR SLIDING RIGHT' : 'REAR SLIDING LEFT') : 'LOSING GRIP';
     }
     if (text) {
+      text = touchWords(text);
       ctx.font = 'italic 900 16px system-ui';
       const width = Math.min(W - 32, ctx.measureText(text).width + 24);
       const warning = sliding || rush.wipeout > 0 || text === 'BUCKED';

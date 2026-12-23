@@ -32,11 +32,17 @@ export function rideCue(run: Run, ghost: Run | undefined): string | undefined {
   if (r.slip > .35) return 'Ease off the brakes · recover grip';
   if (r.activeLine) return 'Hold your line · small steering taps';
   if (run.finishX - x < 12) return 'Straighten up · sprint to the line';
+  if (run.activity?.living?.descent && !natural?.bigAir && speed > 25) {
+    const jump = run.line.features.find(f => f.lip !== undefined && x >= f.x0 - 42 && x < f.lip);
+    if (jump) return x < jump.x0 ? 'Jump ahead · ease off Sprint' : 'Hold Crouch over the lip · stay low';
+  }
   if (natural?.bigAir) {
     const jump = run.line.features.find(f => f.lip !== undefined && x >= f.x0 - 75 && x < f.lip);
     if (jump) {
+      const descent = run.activity?.living?.descent;
+      if (descent && jump.kind === 'gap') return x < jump.x0 + 7 ? 'No brakes · hold Crouch down the face' : 'Let go of Crouch at the lip';
       if (jump.kind === 'gap' && x < jump.x0 - 8) return 'Ravine · aim for 92 km/h before the ramp';
-      if (x < jump.x0 - 8 && speed > 24) return 'Brake to 80 km/h · avoid overshooting';
+      if (!descent && x < jump.x0 - 8 && speed > 24) return 'Brake to 80 km/h · avoid overshooting';
       if (x >= jump.x0 - 22) return x < jump.x0 + 7 ? 'Crouch · load the ramp' : 'Release to pop · hold to scrub';
     }
   }

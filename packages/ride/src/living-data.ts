@@ -1,5 +1,6 @@
 import { Budget, conditionOf, DAY_MS, durable, hash32, mergeHealth, releaseFrom, type FetchLike, type Health, type ProjectView } from '@viz/core';
 import { MAP } from './course.ts';
+import { shippedSurvey } from './descent-pair.ts';
 
 /** Only public counters and labels cross the recording boundary. Never store API
  * responses (commit bodies, emails, URLs) or fetch anything during playback. */
@@ -21,6 +22,8 @@ export interface LivingTrail {
   prs?: { number: number; merged: number }[];
   edition?: 'preview';
   demo?: true;
+  /** Built by `descent.ts`. Older surveys keep the ground they were recorded on. */
+  descent?: true;
 }
 export type Repository = Pick<LivingTrail, 'id' | 'owner' | 'repo' | 'created' | 'pushed'>;
 
@@ -38,7 +41,7 @@ const SHA = /^[a-z\d._-]{0,64}$/i;
 const STATES = { passed: true, failed: true, pending: true, none: true };
 const FIELDS: Record<keyof LivingTrail, true> = {
   id: true, owner: true, repo: true, created: true, pushed: true, surveyed: true, restored: true, commits: true,
-  merges: true, contributors: true, release: true, race: true, health: true, prs: true, edition: true, demo: true,
+  merges: true, contributors: true, release: true, race: true, health: true, prs: true, edition: true, demo: true, descent: true,
 };
 const HEALTH_FIELDS: Record<keyof Health, true> = {
   pushedAt: true, ci: true, release: true, checkedAt: true, releaseCheckedAt: true, openPrs: true,
@@ -99,6 +102,7 @@ export function validSnapshot(x: unknown): x is LivingTrail {
   if ('health' in x && !validHealth(x.health)) return false;
   if ('edition' in x && (x.edition !== 'preview' || !x.health || x.commits || x.merges || riders.length)) return false;
   if ('demo' in x && (x.demo !== true || x.owner !== 'demo' || x.edition !== 'preview')) return false;
+  if ('descent' in x && (x.descent !== true || !x.prs)) return false;
   if ('prs' in x) {
     if (!Array.isArray(x.prs) || x.prs.length !== Math.min(x.merges, TABLES)) return false;
     const seen = new Set<number>();
@@ -293,7 +297,8 @@ async function readSurvey(owner: string, name: string, prior: LivingTrail | unde
     releaseCheckedAt: surveyed,
   }, surveyed);
   const snapshot = { ...repo, surveyed, restored, commits, ...search, contributors,
-    release: latest, health: recordedHealth(observed), race: false };
+    release: latest, health: recordedHealth(observed), race: false,
+    ...(shippedSurvey(repo.owner, repo.repo)?.id === repo.id ? { descent: true as const } : {}) };
   if (!validSnapshot(snapshot)) throw badData();
   return snapshot;
 }

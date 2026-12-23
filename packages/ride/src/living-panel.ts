@@ -4,6 +4,8 @@ import { discover, survey, surveyByName, trailState, validSnapshot, type LivingT
 import { fromView, trailVersion } from './living.ts';
 import { archiveTrail, edition, friendBoard, personalGhost, raceGoal, savedRaces, trailUrl } from './dispatch.ts';
 import { DEMO_NOW } from './course.ts';
+import { shippedSurvey } from './descent-pair.ts';
+import { isQuiet } from './descent.ts';
 import { STEP } from './bike.ts';
 import { raceClock } from './mountain.ts';
 import type { Run } from './run.ts';
@@ -59,12 +61,13 @@ function changes(old: LivingTrail, next: LivingTrail) {
   }
   if (next.release?.id !== old.release?.id) notes.push(next.release ? `${next.release.tag} Cup opened` : 'Cup closed');
   for (const rider of next.contributors) if (!old.contributors.includes(rider)) notes.push(`@${rider} joined the ride`);
+  if (next.descent && trailVersion(next) !== trailVersion(old)) notes.push('New trail edition');
   return notes.length ? notes.join(' · ') : 'Survey current. No trail changes.';
 }
 
 function addSources(root: HTMLElement, t: LivingTrail) {
   const url = trailUrl(t);
-  if (!t.demo && t.prs?.length) {
+  if (!t.demo && t.prs?.length && !(t.descent && isQuiet(t))) {
     const sources = document.createElement('details');
     const title = document.createElement('summary');
     title.textContent = 'What built these jumps?';
@@ -74,7 +77,7 @@ function addSources(root: HTMLElement, t: LivingTrail) {
       a.href = `${url}/pull/${pr.number}`;
       a.rel = 'noopener noreferrer';
       a.target = '_blank';
-      a.textContent = `Merge table · PR #${pr.number} · ${new Date(pr.merged).toLocaleDateString()}`;
+      a.textContent = `${t.descent ? 'Merge jump' : 'Merge table'} · PR #${pr.number} · ${new Date(pr.merged).toLocaleDateString()}`;
       sources.append(document.createElement('br'), a);
     }
     root.append(sources);
@@ -115,7 +118,9 @@ export async function openTrail(params: URLSearchParams, desk: Desk, root: HTMLE
   const url = demo ? `/demo/${repo}` : `https://github.com/${owner}/${repo}`;
   const version = params.get('edition');
   const entries = saved();
-  const prior = entries.find(e => trailUrl(e.trail).toLowerCase() === url.toLowerCase())?.trail;
+  const shipped = demo ? undefined : shippedSurvey(owner, repo);
+  const savedTrail = entries.find(e => trailUrl(e.trail).toLowerCase() === url.toLowerCase())?.trail;
+  const prior = shipped && !savedTrail?.descent ? shipped : savedTrail ?? shipped;
   root.textContent = `Surveying ${repo}…`;
   let t: LivingTrail | undefined;
   let note = '', cup: LivingTrail | undefined;
@@ -153,7 +158,7 @@ export async function openTrail(params: URLSearchParams, desk: Desk, root: HTMLE
         return;
       }
       t = prior;
-      note += ' · Saved survey, not live data.';
+      note += prior === shipped ? ' · Included survey, not live data.' : ' · Saved survey, not live data.';
     }
   }
   const trail = t;
@@ -162,8 +167,9 @@ export async function openTrail(params: URLSearchParams, desk: Desk, root: HTMLE
   const date = trail.demo ? '' : ` · ${new Date(trail.surveyed).toLocaleDateString()}`;
   root.querySelector('small')!.textContent = `${trail.demo ? 'Simulation' : trail.owner} / ${trailState(trail)}${date}`;
   if (matchMedia('(any-pointer: coarse)').matches) {
-    root.querySelector('p[role=status] + p')!.textContent = 'Hold L or R to steer. Brake before the turn. Hold Crouch and release downhill to pump or up the face to jump.';
+    root.querySelector('p[role=status] + p')!.textContent = 'Drag the left stick to steer. Hold Crouch down a slope, let go up the ramp to jump. Brake before the bends, not before the jumps.';
   }
+  if (trail.descent) root.querySelector('p[role=status] + p')!.append(' The bike helps level itself in the air.');
   root.querySelector('h2')!.textContent = trail.repo;
   root.querySelector('p')!.textContent = raceGoal(trail).label;
   root.querySelector('[role=status]')!.textContent = note;
@@ -188,7 +194,7 @@ export function livingPanel(desk: Desk): HTMLElement {
   const root = document.createElement('section');
   root.style.overflowWrap = 'anywhere';
   root.innerHTML = `<div class="welcome"><small>Public GitHub · Trail crew</small><h2>Living mountain</h2></div>
-    <p>Every commit extends the ridge. Ride the last six merged PRs as tables, then race the latest release. After 60 quiet days roots reclaim the line. Survey after a new push to clear it.</p>
+    <p>Ride public GitHub history. On featured descents, the latest merges shape the jump line and a long silence cuts a canyon. Other repos get a ridge that grows with commits, merge tables, and release Cups.</p>
     <form class="grid"><label>GitHub username<input name="owner" maxlength="39" autocapitalize="none" spellcheck="false" autocomplete="off" required></label>
       <button style="align-self:end" class="primary">Find trails</button></form>
     <small>Public repositories only. No sign-in. Surveys and Cup times stay in this browser; ride recordings include the public trail and rider names.</small>`;
@@ -292,7 +298,8 @@ export function livingPanel(desk: Desk): HTMLElement {
       badge.style.color = trailState(t) === 'Overgrown' ? '#934418' : '#146249';
       name.textContent = `${t.owner}/${t.repo}`;
       name.style.marginTop = '.5em';
-      stats.textContent = t.demo ? 'Simulated jumps · not GitHub data' : `${t.commits} commits · ${t.merges} merged PRs · ${Math.min(t.merges, 6)} tables`;
+      const layout = t.descent ? isQuiet(t) ? 'Abandoned backcountry' : 'Groomed jump line' : `${Math.min(t.merges, 6)} tables`;
+      stats.textContent = t.demo ? 'Simulated jumps · not GitHub data' : `${t.commits} commits · ${t.merges} merged PRs · ${layout}`;
       const lineup = document.createElement('small');
       lineup.textContent = t.demo ? 'Solo time trial' : t.contributors.length ? `Contributor bots · @${t.contributors.join(' · @')}` : 'No public contributor riders yet.';
       const store = browserStore(), url = trailUrl(t);

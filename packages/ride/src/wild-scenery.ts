@@ -451,6 +451,7 @@ export function wildScenery(course: Course, world: THREE.Group, at: Surface, dir
   const knife = trail!.id === 'knife-edge';
   const riot = trail!.id === 'riot';
   const tight = knife || riot;
+  const descent = course.activity?.living?.descent;
   if (riot) riotLandmarks(course, world, at);
   const area = district(course);
   const wood = new THREE.MeshStandardMaterial({ vertexColors: true, flatShading: true, side: THREE.DoubleSide });
@@ -541,6 +542,8 @@ export function wildScenery(course: Course, world: THREE.Group, at: Surface, dir
         : x < 390 ? 1 - .72 * THREE.MathUtils.smoothstep(x, 380, 390)
         : x < 740 ? .28 : x < 1020 ? .62 : 1 : 0;
       if (riot && !density) continue;
+      // Nothing grows in a repo's canyon, and nothing hides the landing you are falling towards.
+      if (descent && ground.pits.some(p => x > p.x0 - 14 && x < p.x1 + 46)) continue;
       const alpine = reach && !tight ? alpineCover(course, x) : 0;
       const clearing = tight ? .95 - .91 * density + .08 * Math.sin(x * .13)
         : .2 + .19 * Math.sin(x * .044) + .93 * alpine;

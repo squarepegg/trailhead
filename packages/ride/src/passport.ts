@@ -216,7 +216,7 @@ export class Lap {
     if (!target) return { splits, lineReport };
     const focus = target.index;
     const gap = loss > 0 ? ` +${loss.toFixed(3)} s vs PB` : '';
-    const coaching = `${target.name}${gap} · ${advice(sections[focus]!.kind, this.#trouble[focus]!, !!run.course.trail?.track?.natural)}`;
+    const coaching = `${target.name}${gap} · ${advice(sections[focus]!.kind, this.#trouble[focus]!, !!run.course.trail?.track?.natural && !run.activity?.living?.descent)}`;
     return { splits, coaching, focus, lineReport };
   }
 

@@ -1,6 +1,7 @@
 import { expect, it } from 'vitest';
 import { NO_INPUT } from './bike.ts';
 import { rideCue } from './coach.ts';
+import { shippedSurvey } from './descent-pair.ts';
 import { livingCourse } from './living.ts';
 import { buildTrail, trailById } from './park.ts';
 import { Run } from './run.ts';
@@ -42,6 +43,25 @@ it('prioritises regaining grip over a secret detour, then stops asking after dis
   expect(rideCue(run, undefined) ?? '').not.toMatch(/secret/i);
   run.rush!.wipeout = 1;
   expect(rideCue(run, undefined)).toBeUndefined();
+});
+
+it('warns a fast rider before a merge jump without asking the canyon rider to slow down', () => {
+  const build = (repo: string) => Run.solo(livingCourse({ kind: 'living', trail: 'living', living: shippedSurvey('squarepegg', repo)! }));
+  const park = build('trailhead'), canyon = build('event-flow');
+  const table = park.course.features.find(f => f.lip !== undefined)!;
+  const gap = canyon.course.features.find(f => f.kind === 'gap')!;
+  for (const r of [park, canyon]) {
+    r.bike.rearOn = true;
+    r.bike.vx = 28;
+  }
+  park.bike.x = table.x0 - 10;
+  expect(rideCue(park, undefined)).toMatch(/ease off Sprint/);
+  park.bike.x = table.lip! - 2;
+  expect(rideCue(park, undefined)).toMatch(/Crouch.*stay low/);
+  park.bike.vx = 19;
+  expect(rideCue(park, undefined)).toBeUndefined();
+  canyon.bike.x = gap.x0 - 10;
+  expect(rideCue(canyon, undefined)).toMatch(/No brakes/);
 });
 
 it('only suggests chasing a ghost that is ahead on clear ground', () => {
