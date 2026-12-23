@@ -8,7 +8,7 @@ it('uses the actual A-Line route and keeps a drawn position on its dirt', () => 
   stage.draw([{ x: 6, d: .65 }, { x: 25, d: .65 }]);
   while (stage.run.bike.x < 18 && stage.time < 4) stage.step(false);
   expect(stage.run.rush!.offset).toBeCloseTo(.65, 1);
-  expect(stage.slow(4)).toBeCloseTo(2.05);
+  expect(stage.slow(4)).toBeCloseTo(1.6);
   expect(stage.focus).toBe(0);
   expect(stage.slow(.1)).toBeCloseTo(.1);
 });
@@ -27,6 +27,24 @@ it('can ride the native route to the finish, banking points at actual checkpoint
   expect(stage.finished, `${stage.run.bike.x.toFixed(1)}m; ${stage.message}; ${stage.crashes} crashes`).toBe(true);
   expect(stage.banked).toBeGreaterThan(0);
   expect(stage.score).toBe(0);
+  expect(stage.challenges).toBe(1);
+});
+
+it('a center-line coast can finish but cannot qualify for a medal', () => {
+  const stage = new Stakes();
+  for (let n = 0; n < 120 * 90 && !stage.finished; n++) stage.step(false);
+  expect(stage.finished).toBe(true);
+  expect(stage.challenges).toBe(0);
+});
+
+it('can qualify by drawing onto the high shelf then into the upper transfer', () => {
+  const stage = new Stakes();
+  while (stage.run.bike.x < 85 && stage.time < 10) stage.step(false);
+  stage.draw([{ x: 95, d: 1.28 }, { x: 126, d: 1.28 }, { x: 132, d: .78 }, { x: 164, d: .78 }, { x: 176, d: 0 }]);
+  while (stage.run.bike.x < 170 && stage.time < 20 && !stage.crashes) stage.step(false);
+  expect(stage.crashes).toBe(0);
+  expect(stage.challenges).toBe(2);
+  expect(stage.banked).toBeGreaterThanOrEqual(500);
 });
 
 it('loses the current section on a gap crash and resumes at the last arch', () => {
@@ -58,6 +76,7 @@ it('pays the optional upper transfer only when the arch is bypassed and the nati
   expect(stage.run.rush!.completedLine).toBe('Upper transfer');
   expect(stage.message).toBe('UPPER TRANSFER +300');
   expect(stage.score).toBeGreaterThanOrEqual(300);
+  expect(stage.challenges).toBe(1);
 });
 
 it('hands a drawn Tabletop to the actual bike trick rig and lands it', () => {

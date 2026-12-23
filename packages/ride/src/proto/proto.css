@@ -72,6 +72,12 @@ button:focus-visible, #back:focus-visible { outline: 2px solid #ffab43; }
 .native-stakes :is(#stats, #focus, #hint, #back, #retry, #pads, #toast) { z-index: 1; }
 .native-stakes #finish { width: min(280px, calc(100% - 78px)); z-index: 2; }
 .native-stakes #intro { margin: 0 0 12px; }
+.native-stakes.bullet-time::after {
+  content: ''; position: fixed; inset: 0; z-index: 0; pointer-events: none;
+  box-shadow: inset 0 0 0 2px #8fe3ffb3, inset 0 0 54px #224f7880;
+}
+.native-stakes.bullet-time #focus { color: #8fe3ff; border-color: #8fe3ff; }
+.native-stakes #focus.depleted { color: var(--gold); border-color: var(--gold); }
 
 @media (orientation: portrait) {
   #modes { top: calc(max(8px, env(safe-area-inset-top)) + 48px); }
@@ -82,4 +88,5 @@ button:focus-visible, #back:focus-visible { outline: 2px solid #ffab43; }
   .stakes #stats { top: calc(max(8px, env(safe-area-inset-top)) + 51px); }
   .stakes #focus { top: calc(max(8px, env(safe-area-inset-top)) + 51px); left: auto; right: max(8px, env(safe-area-inset-right)); translate: none; }
   .stakes #toast { top: calc(max(8px, env(safe-area-inset-top)) + 160px); }
+  .native-stakes #focus { flex-direction: column; gap: 3px; }
 }
