@@ -128,8 +128,6 @@
 .lodge .dispatch strong { font: italic 1000 22px/1.15 var(--title); letter-spacing: -.04em; }
 .lodge .dispatch b { color: #a8eed9; }
 .lodge .dispatch:hover { background: #225158; }
-.lodge .stakes-ride { display: flex; box-sizing: border-box; align-items: center; gap: 12px; border-radius: 12px; text-decoration: none; }
-.lodge .stakes-ride > svg { flex: none; width: 20px; height: 20px; }
 .lodge .bio { font-size: 14px; }
 .lodge .bio i { display: inline-block; width: .8em; height: .8em; margin-right: 7px; border-radius: 50%; }
 .lodge [title="Trail crown"] { display: flex; color: #ba660a; }

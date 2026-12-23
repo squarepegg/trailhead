@@ -4,13 +4,15 @@ import { installClock, runTicks, sync } from './clock.ts';
 test.use({ hasTouch: true, viewport: { width: 740, height: 360 } });
 test.skip(({ browserName }) => browserName === 'firefox', 'Phone browser coverage');
 
-test('the Trail Board opens native A-Line with Draw, focus and the full chase rider', async ({ page, context, browserName }, info) => {
+test('the standalone Draw experiment stays off the Trail Board and rides native A-Line', async ({ page, context, browserName }, info) => {
   const errors: string[] = [];
   page.on('pageerror', e => errors.push(e.message));
   page.on('console', m => { if (m.type() === 'error') errors.push(m.text()); });
   await installClock(page);
   await page.goto('/');
-  await page.getByRole('link', { name: /High Stakes/ }).tap();
+  await expect(page.getByRole('heading', { name: 'Trail board', exact: true })).toBeVisible();
+  await expect(page.getByRole('link', { name: /High Stakes/ })).toHaveCount(0);
+  await page.goto('/high-stakes.html');
   await expect(page).toHaveTitle('High Stakes · A-Line Rush');
   await expect(page.getByRole('heading', { name: 'A-Line Rush' })).toBeVisible();
   await expect.poll(() => page.evaluate(() => window.__stakes?.scene.course?.trail?.id)).toBe('a-line-rush');
@@ -78,4 +80,74 @@ test('bullet time slows the ride, releases instantly and runs out while held', a
   await runTicks(page, 60);
   expect(await time() - empty).toBeCloseTo(.5, 2);
   await page.mouse.up();
+});
+
+test('a burst of drawing input still advances the ride and captures the end of the line', async ({ page }) => {
+  await installClock(page);
+  await page.goto('/high-stakes.html');
+  await page.waitForFunction(() => !!window.__stakes, undefined, { polling: 50 });
+  await page.getByRole('button', { name: 'Drop in' }).tap();
+  await sync(page);
+  await runTicks(page, 24, 2);
+  await page.mouse.move(382, 300);
+  await page.mouse.down();
+  for (let i = 1; i <= 5; i++) {
+    await page.mouse.move(382 + 3 * i, 300 - 16 * i, { steps: 20 });
+    await runTicks(page, 6, 2);
+  }
+  const drawing = await page.evaluate(() => {
+    const { time, path } = window.__stakes.ride;
+    return { time, end: path.at(-1)?.x ?? 0 };
+  });
+  expect(drawing.time).toBeGreaterThan(.23);
+  expect(drawing.end).toBeGreaterThan(0);
+  const target = await page.evaluate(() => {
+    const { ride, scene } = window.__stakes;
+    const p = scene.trailPoint(scene.camera.position.clone(), ride.path.at(-1)!.x + 3, 0).project(scene.camera);
+    return { x: (p.x + 1) * innerWidth / 2, y: (1 - p.y) * innerHeight / 2 };
+  });
+  await page.mouse.move(target.x, target.y, { steps: 20 });
+  await page.mouse.up(); // No intervening animation frame for the last group of moves.
+  expect(await page.evaluate(() => window.__stakes.ride.path.at(-1)!.x)).toBeGreaterThan(drawing.end);
+  await runTicks(page, 60, 2);
+  expect(await page.evaluate(() => window.__stakes.ride.time)).toBeGreaterThan(drawing.time + .49);
+});
+
+test('losing and restoring the WebGL surface never silently runs the ride', async ({ page, browserName }, info) => {
+  test.skip(browserName !== 'chromium', 'Force WebGL loss and restoration in Chromium');
+  await installClock(page);
+  await page.goto('/high-stakes.html');
+  await page.waitForFunction(() => !!window.__stakes, undefined, { polling: 50 });
+  await page.getByRole('button', { name: 'Drop in' }).tap();
+  await sync(page);
+  await runTicks(page, 24, 2);
+  await page.mouse.move(382, 285);
+  await page.mouse.down();
+  await runTicks(page, 30, 2);
+  const lose = await page.evaluateHandle(() => window.__stakes.scene.canvas.getContext('webgl2')!.getExtension('WEBGL_lose_context')!);
+  await lose.evaluate(ext => ext.loseContext());
+  const interruption = page.getByRole('dialog', { name: 'Ride interrupted' });
+  await expect(interruption).toContainText('lost the 3D view');
+  await page.mouse.up();
+  const hold = () => page.evaluate(() => {
+    const { time, focus, banked } = window.__stakes.ride;
+    return { time, focus, banked };
+  });
+  const before = await hold();
+  await runTicks(page, 240);
+  expect(await hold()).toEqual(before);
+  await page.screenshot({ path: info.outputPath('graphics-interrupted.png') });
+
+  await lose.evaluate(ext => ext.restoreContext());
+  const resumeRide = page.getByRole('button', { name: 'Resume ride' });
+  await expect(resumeRide).toBeVisible();
+  await runTicks(page, 240);
+  expect(await hold()).toEqual(before);
+  await resumeRide.tap();
+  await runTicks(page, 60, 2);
+  await expect(interruption).toBeHidden();
+  const after = await hold();
+  expect(after.time - before.time).toBeCloseTo(.5, 2);
+  expect(after.focus).toBe(before.focus);
+  expect(after.banked).toBe(before.banked);
 });

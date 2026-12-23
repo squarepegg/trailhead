@@ -24,7 +24,7 @@
   <div id="pads"><button type="button" id="brake">Brake</button></div>
   <div id="finish" role="dialog" aria-labelledby="finish-title">
     <h2 id="finish-title">A-Line Rush</h2>
-    <p id="intro">Draw on the real trail. Tap the dirt to pump or pop. Swipe in the air for tricks. Gold arches bank your points.</p>
+    <p id="intro">Experimental Draw ride. Trace your line on A-Line, tap to pump or pop, and swipe in the air for tricks. Gold arches bank your points.</p>
     <dl id="results" hidden>
       <dt>Banked</dt><dd id="score"></dd>
       <dt>Challenges</dt><dd id="medal"></dd>
@@ -35,6 +35,12 @@
     </dl>
     <button type="button" id="again">Drop in</button>
   </div>
+  <dialog id="interrupted" aria-labelledby="graphics-title">
+    <h2 id="graphics-title">Ride interrupted</h2>
+    <p id="graphics-status" role="status"></p>
+    <button type="button" id="graphics-resume" hidden>Resume ride</button>
+    <button type="button" id="graphics-reload">Reload ride</button>
+  </dialog>
   <script type="module" src="/src/stakes-app.ts"></script>
 </body>
 </html>
