@@ -101,7 +101,8 @@ function trailBoard(s: LodgeState, selected: TrailCard, rows: TrailCard[]) {
   return `<div class="board-title"><h2>Trail board</h2>
       <button data-page="goals" aria-label="Medals and goals" title="Medals and goals">${icon('goals')} Goals ${s.trails.filter(t => t.medal).length}/${s.trails.length}</button></div>
     <button class="dispatch learn" data-meadow><span><small>First ride · green trail</small><strong>Quick drop · Meadow Run</strong>Steer gently. Hold Shift or Sprint to pedal harder. Crouch, then release downhill to pump.</span>${icon('drop')}</button>
-    <button class="dispatch" data-lab><span><small>Test trail · new handling</small><strong>Rock Lab</strong>Rail two banks, then pick your way down the rock.</span>${icon('drop')}</button>
+    <button class="dispatch" data-repo="event-flow"><span><small>GitHub descent · backcountry</small><strong>event-flow</strong>Broken timber and a canyon carved by years without a push.</span>${icon('drop')}</button>
+    <button class="dispatch" data-repo="trailhead"><span><small>GitHub descent · jump line</small><strong>trailhead</strong>Ride the six latest merges, then send the finish.</span>${icon('drop')}</button>
     ${needsHomeScreen ? '<p class="note"><b>Play full screen</b> · Tap Share, then Add to Home Screen. Open Trailhead from there and turn your phone sideways.</p>' : ''}
     <button class="bulletin" data-desk="hub">${icon('lift')} Mountain village <small>Explore · Race · Play online</small>${icon('drop')}</button>
     <button class="bulletin" data-page="today">${icon('flag')} Today at the park <small>${Number(s.dailyDone) + Number(s.eventDone)}/2</small>${icon('drop')}</button>
@@ -227,7 +228,7 @@ export class Lodge {
         return this.#actions.review(Number(button.dataset.review));
       }
       if (button.dataset.meadow !== undefined) return this.#quickDrop('meadow-run');
-      if (button.dataset.lab !== undefined) return this.#quickDrop('rock-lab');
+      if (button.dataset.repo) return this.#actions.repo(button.dataset.repo);
       if (button.dataset.resume !== undefined) {
         const board = this.#actions.board();
         this.#actions.select(this.#state.selected, board.options);

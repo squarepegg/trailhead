@@ -136,11 +136,15 @@ export class Run {
 
   cleanMerges?: Set<number>;
 
-  /** Attribute a settled landing to its own table, not to a roller elsewhere on the course. */
+  /** Attribute a settled landing to its own jump, not to a roller elsewhere on the course. */
   #creditMerge(x: number) {
-    const table = this.course.features.find(f => f.kind === 'table' && f.zone && x >= f.zone.x0 && x <= f.zone.x1);
-    if (!table) return;
-    const section = this.course.stretches[0]!.sections.find(s => s.kind === 'send' && x >= s.x0 && x <= s.x1);
+    const descent = this.activity?.living?.descent;
+    const jump = this.course.features.find(f => descent
+      ? f.lip !== undefined && x >= (f.zone?.x0 ?? f.lip) && x <= (f.zone?.x1 ?? f.x1)
+      : f.kind === 'table' && f.zone && x >= f.zone.x0 && x <= f.zone.x1);
+    if (!jump) return;
+    const station = descent ? jump.lip! : x;
+    const section = this.course.stretches[0]!.sections.find(s => s.kind === 'send' && station >= s.x0 && station <= s.x1);
     if (section?.pullRequest) (this.cleanMerges ??= new Set()).add(section.pullRequest);
   }
 

@@ -6,3 +6,4 @@ packages/ride/playwright-report/
 packages/ride/test-results/
 packages/ride/sweep/out/
 packages/ride/perf/out/
+packages/ride/feel/out/

@@ -4,7 +4,7 @@ import { journeyName, rememberJourney } from './journey.ts';
 import { openTrail } from './living-panel.ts';
 import { acceptRace, invite, join, markFinish, personalGhost, type LineMatch } from './dispatch.ts';
 import { mountGameMode } from './game-mode.ts';
-import { mountThumbs } from './thumbs.ts';
+import { mountThumbs, touchWords } from './thumbs.ts';
 import { Sound } from './audio.ts';
 import { STEP, TUNING, type Controls } from './bike.ts';
 import { assist, preferences } from './assist.ts';
@@ -196,7 +196,7 @@ function launch(a: Activity, speed = 12, section?: number) {
   const casual = a.kind === 'custom' || a.kind === 'freeride';
   const stock = a.kind === 'weekly' || a.kind === 'season' || a.kind === 'league' || a.kind === 'school' || a.kind === 'room' || a.kind === 'living';
   options = { ...DEFAULT_RIDE, practice: section !== undefined, ghost: false, condition: a.condition ?? (stock ? 'bluebird' : normalOptions.condition),
-    line: casual && normalOptions.line, brake: casual && normalOptions.brake, landing: casual && normalOptions.landing,
+    line: casual && normalOptions.line, brake: casual && normalOptions.brake, landing: casual ? normalOptions.landing : !!t?.descent,
     setup: stock ? undefined : readSetup() };
   if (a.kind === 'room' && params.has('tune')) {
     beforeHeat = changed();
@@ -314,7 +314,7 @@ function finishActivity(r: Run, rec: Recording, a: Activity) {
     if (r.practice) activityResult = `Practice · ${raceClock(r.bike.time)} · Unranked`;
     else {
       const feedback = lap?.report(r, null).coaching;
-      if (feedback) activityResult += `\n${feedback}`;
+      if (feedback) activityResult += `\n${touchWords(feedback)}`;
       if (!r.dead && r.over) {
         const opponent = lineMatch ?? personalGhost(storage(), a.living!);
         if (opponent) {
@@ -458,6 +458,12 @@ function dropIn(spaceHeld = false): void {
 
 const lodge = new Lodge({
   desk: openDesk,
+  repo(name) {
+    lodge.hide();
+    keys.clear();
+    sound.update(null, 0, false);
+    void openTrail(new URLSearchParams({ user: 'squarepegg', repo: name }), desk, desk.station(), storage());
+  },
   share,
   select(id, settings) {
     result = tape = undefined;
@@ -1225,11 +1231,11 @@ function frame(now: number): void {
       friend ? `Friend ghost · ${raceClock(friend.ticks * STEP)}` : entry?.goal;
     if (!playback && phase === 'run' && (!view.objective || run.activity?.kind === 'living')) {
       const cue = rideCue(run, ghost?.run);
-      if (cue) view.objective = cue;
+      if (cue) view.objective = touchWords(cue);
     }
     view.replay = !!playback;
     view.racePressure = racePressure;
-    view.assisted = !playback && (options.line || options.brake || options.landing);
+    view.assisted = !playback && !run?.activity?.living?.descent && (options.line || options.brake || options.landing);
     if (scene3d.course !== run.course) scene3d.load(run.course);
     scene3d.render(view);
     if (finishCard) {

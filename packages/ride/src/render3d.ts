@@ -1053,6 +1053,8 @@ export class Scene3D {
   #course: Course | null = null;
   #run: View['run'] | null = null;
   readonly #quality = new URLSearchParams(location.search).get('q');
+  readonly #touch = matchMedia('(any-pointer: coarse)');
+  #low = false;
   #ch = 0;
   #cy = 0;
   #ly = 0;
@@ -1103,7 +1105,7 @@ export class Scene3D {
     this.#scene.fog = new THREE.Fog(0xdbe6ea, 70, 360);
     this.#scene.add(this.#sky);
     this.#sun.castShadow = true;
-    this.#sun.shadow.mapSize.setScalar(this.#quality === 'low' ? 1024 : 2048);
+    this.#sun.shadow.mapSize.setScalar(2048);
     const sc = this.#sun.shadow.camera;
     Object.assign(sc, { left: -38, right: 38, top: 38, bottom: -38, near: 1, far: 160 });
     this.#sun.shadow.bias = -0.0004;
@@ -1322,6 +1324,17 @@ export class Scene3D {
     this.#air?.hide(this.ink ? INK.paper : 0xdbe6ea);
     if (rush) this.#air ??= new MountainAir(this.#scene, this.#sun, this.#sky, this.#ridges);
     this.#course = course;
+    // The featured jump line has extra race scenery and a rider. Use the
+    // proven phone budget there without reducing detail on the backcountry.
+    this.#low = this.#quality === 'low' || (this.#quality === null && this.#touch.matches &&
+      !!course.activity?.living?.descent && !course.trail?.wild);
+    const shadow = this.#sun.shadow;
+    const mapSize = this.#low ? 1024 : 2048;
+    if (shadow.mapSize.x !== mapSize) {
+      shadow.mapSize.setScalar(mapSize);
+      shadow.map?.dispose();
+      shadow.map = null;
+    }
     this.#ground = new Group3D(course, rush ? this.#air : undefined);
     this.#world = this.#ground.group;
     this.#scene.add(this.#world);
@@ -1382,9 +1395,8 @@ export class Scene3D {
     const dt = Math.min(0.1, Math.max(0, v.time - this.#time));
     this.#time = v.time;
     // Only budget the moving 3D image. The HUD and photo mode retain their own resolution.
-    const low = this.#quality === 'low';
-    const pixels = low ? 1_100_000 : this.#quality === 'high' ? Infinity : 2_560_000;
-    const ratio = Math.min(devicePixelRatio || 1, low ? 1 : 2, Math.sqrt(pixels / (v.W * v.H)));
+    const pixels = this.#low ? 1_100_000 : this.#quality === 'high' ? Infinity : 2_560_000;
+    const ratio = Math.min(devicePixelRatio || 1, this.#low ? 1 : 2, Math.sqrt(pixels / (v.W * v.H)));
     const size = this.#renderer.getSize(this.#res);
     if (v.W !== size.x || v.H !== size.y || ratio !== this.#renderer.getPixelRatio()) {
       this.#renderer.setDrawingBufferSize(v.W, v.H, ratio);
@@ -1549,7 +1561,10 @@ export class Scene3D {
       // Crane up and back to show the asphalt during the road gap. After
       // a miss, look into the cut instead of through its takeoff wall.
       const road = course.trail?.id === A_LINE_RUSH.id ? g.pits[0] : undefined;
-      const reveal = road ? 1 - smoothstep(Math.abs(b.x - road.x0 - 1), 0, 13) : 0;
+      // A repo's canyon is the moment of its trail: rise at the edge and look down into it for the whole flight.
+      const canyon = run.activity?.living?.descent ? g.pits[0] : undefined;
+      const reveal = road ? 1 - smoothstep(Math.abs(b.x - road.x0 - 1), 0, 13)
+        : canyon ? smoothstep(b.x, canyon.x0 - 9, canyon.x0 + 5) * (1 - smoothstep(b.x, canyon.x1 + 4, canyon.x1 + 34)) : 0;
       const pit = fallen && g.pits.find(p => b.x > p.x0 && b.x < p.x1);
       // Give up the low lens before a corner, rough patch or vertical transition.
       // Keep the normal clearance clamp and road-gap reveal in charge throughout.
@@ -1567,7 +1582,7 @@ export class Scene3D {
       for (const f of natural?.relief ?? []) {
         if (f.kind === 'rock') scout = Math.max(scout, smoothstep(b.x, f.x0 - 14, f.x0) * (1 - smoothstep(b.x, f.x1, f.x1 + 8)));
       }
-      const back = (natural ? THREE.MathUtils.lerp(3.85 + 0.7 * pull + this.#send, 2.55, bend) + .7 * scout
+      const back = (natural ? THREE.MathUtils.lerp(3.85 + 0.7 * pull + this.#send, 2.55, bend) + .7 * scout + 2.6 * reveal
         : pit ? Math.min(5, 0.85 * (b.x - pit.x0)) : THREE.MathUtils.lerp(chase, 4.85, reveal)) + clear * v.fx.motion.lag;
       const rx = b.x - back;
       const rear = plan.at(rx);
@@ -1591,7 +1606,7 @@ export class Scene3D {
       const height = Math.max(rearY + 2.52, rider.y - b.ext + 2.25 - slope * back) - 0.78 * pace - .34 * tuck + 5.6 * reveal
         + 0.72 * this.#send + .83 * this.#wide - 0.26 * this.#tech + (natural ? .88 + 1.14 * bend + .9 * scout : wild ? .52 : 0);
       // Let the rider drop away briefly, then follow down the chute.
-      const follow = (height < this.#cy ? 9 : 13) + pace * 4;
+      const follow = (height < this.#cy ? 9 : 13) + pace * 4 + (canyon ? 14 * reveal : 0);
       this.#cy += (height - this.#cy) * (this.#snapRoll ? 1 : 1 - Math.exp(-follow * dt));
       // The sprung chase rig nods on compression, with a shorter, sharper
       // impulse at contact. Apply after smoothing so a hard hit reads at speed.
@@ -1920,9 +1935,11 @@ class Group3D {
       air!.banks(course, this.at.bind(this), this.rushTrees, material, this.group);
       const print = tyreInk(material);
       const spray = tyreSpray(this.group, course, metres);
+      const living = livingScenery(this.group, course, (x, d) => V(...metres(x, d)));
       this.clock = (run, time) => {
         update(run);
         print(run);
+        living?.(run, time);
         spray(run, time);
       };
       return;
@@ -2042,6 +2059,9 @@ class Group3D {
     if (this.#course.trail?.downhill) {
       // The service road runs across the entire cut, not just under the tread.
       const trail = this.#course.trail;
+      const canyon = this.#course.activity?.living?.descent && this.#course.ground.pits.some(p => x > p.x0 && x < p.x1);
+      // The canyon cuts the whole hillside, with a ragged wall instead of a slot under the tread.
+      if (canyon) return y0 + 1.6 * Math.sin(d * .9 + x * .6) + .8 * Math.sin(d * 2.3);
       const pit = trail.id === A_LINE_RUSH.id ? this.#course.ground.pits[0] : undefined;
       const road = pit && x >= pit.x0 && x <= pit.x1;
       if (road && ad <= 12) return y0;

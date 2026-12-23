@@ -13,6 +13,7 @@
     "playtest": "playwright test",
     "playtest:joined": "MOUNTAIN_BUILD=1 playwright test returns.pw.ts -g 'keyboard lap' --project=chromium",
     "playtest:pr": "playwright test engine.pw.ts park.pw.ts mountain.pw.ts returns.pw.ts -g \"replays|page's own Math|overshot|Duffman|named repo|missing edition|keyboard lap to saved best|quick drop\"",
+    "playtest:feel": "node feel/play.ts",
     "sweep": "node sweep/run.ts && node sweep/report.ts",
     "sweep:update": "node sweep/run.ts && node sweep/report.ts --update",
     "perf": "vite build && playwright test -c perf/playwright.config.ts"

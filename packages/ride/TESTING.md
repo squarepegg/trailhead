@@ -49,6 +49,10 @@ pnpm --filter @viz/ride dev        # http://localhost:5200
   open straight into a run, and keys 1 to 9 on the start and end cards switch trail. The browser playtests and the sweep ride these.
 - `/?demo` and `?user=<name>` build aggregate tours. Add `&repo=<name>` to open a single surveyed trail, not a tour.
   `?demo&repo=brain` is a closed but rideable trail. `?demo&repo=laceup` also has a release Cup.
+- The board features **event-flow** (a broken bridge and a canyon cut by silence) and **trailhead** (six rotating merge jumps).
+  These two use real surveys with included fallbacks if GitHub is unavailable. After 60 days without a push the line goes wild.
+  The canyon grows up to 28 m; every 28 days the middle section rotates. A fresh push reopens the jump line. Old editions still ride
+  as surveyed. On a phone, steer with the stick, hold Crouch and release up a ramp to pop. No Draw gestures.
 - `?tune` adds the tuning sliders. F swaps helmet and chase cameras. M mutes, R restarts.
 
 There is one view: the 2.5D ink scene (`render3d.ts`, `ink.ts`). It needs WebGL and says so if it can't start.
@@ -65,6 +69,27 @@ Observe first ride, voluntary retries, what cost them time and whether they retu
 Pass separately: four identify the condition in ten seconds, four start unaided, three voluntarily try a third run,
 three can explain a time loss, three return unprompted. Record device/input and any help given. Compare an early brake
 against a late pivot, check legibility on a phone and ask about sound, rumble and pacing on hardware.
+
+### Model playtest: feel and replayability
+
+```sh
+pnpm --filter @viz/ride exec playwright install chromium
+codex login
+pnpm --filter @viz/ride playtest:feel --shots
+```
+
+Defaults to one rider persona on both featured descents, with A-Line Rush and the pre-descent `event-flow` as references. Supply
+trail IDs to try other lines, `--players 3` for all three personas, `--extra 0` to limit the run to first laps, or `--model` to
+choose a Codex model. With retries enabled, the model can opt to stop rather than ride again. A Codex login and connection are
+required; this sends only the playtest instructions, ride notes and local game frames to the model. GitHub is blocked during play,
+and the repo courses are frozen editions. Chromium sends real multi-touch events on an emulated landscape phone. The model
+chooses the line, pace, jump intent and trick; the thumb driver supplies fine steering and timing between decisions.
+
+Look in `packages/ride/feel/out/` for the report and per-ride JSON; `--shots` saves the frames used for decisions. The report
+separates recorded time, airtime and crashes from the model's fun, wow and retry ratings, comments and optional return laps.
+If a persona doesn't rate A-Line above the old quiet line for both fun and wanting another go, treat its notes as exploratory,
+not a ranking. The references catch some bad evaluations; they do not validate the model as a human substitute. Use the notes
+to decide where to watch an actual player, especially for frame pacing, touch comfort, sound and genuine replayability.
 
 ### Course spots on the demo course
 

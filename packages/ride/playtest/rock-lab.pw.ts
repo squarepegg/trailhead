@@ -9,8 +9,8 @@ test('Rock Lab drops straight in with a Pop button', async ({ page }) => {
   page.on('pageerror', e => errors.push(e.message));
   page.on('console', m => { if (m.type() === 'error') errors.push(m.text()); });
   await installClock(page);
-  await page.goto('/');
-  await page.locator('[data-lab]').tap();
+  await page.goto('/?trail=rock-lab');
+  await page.locator('[data-action="start"]').tap();
   await sync(page);
   await runTicks(page, 24);
   await expect(page.getByRole('button', { name: 'Pop', exact: true })).toBeVisible();

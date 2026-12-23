@@ -3,6 +3,7 @@ import type { Activity } from './activity.ts';
 import { drawPiece } from './blueprint.ts';
 import { rollers } from './chunks.ts';
 import { sectionAt, type Course } from './course.ts';
+import { descentHint } from './descent.ts';
 import { log2 } from './fmath.ts';
 import { trailState, validSnapshot, type LivingTrail } from './living-data.ts';
 import { livingTrack } from './living-track.ts';
@@ -82,7 +83,7 @@ function legacyTrack(t: LivingTrail): Course {
 export function livingCourse(a: Activity): Course {
   if (!validLiving(a)) throw new Error('Invalid GitHub trail survey');
   const t = a.living!;
-  const course = t.health || t.prs ? livingTrack(t) : legacyTrack(t);
+  const course = t.descent || t.health || t.prs ? livingTrack(t) : legacyTrack(t);
   const stretch = course.stretches[0]!;
   const url = t.demo ? '' : `https://github.com/${t.owner}/${t.repo}`;
   Object.assign(stretch.view, { path: url || `/demo/${t.repo}`, url, name: t.repo, firstSeen: t.created, lastTouched: t.pushed, events: t.commits });
@@ -104,6 +105,7 @@ export function livingHint(r: Run): string {
   const t = r.activity!.living!;
   const section = sectionAt(r.course.stretches[0]!, r.bike.x);
   const event = t.race ? `${t.release!.tag} Cup · ${r.rivals.length ? `P${r.rank}/${r.rivals.length + 1}` : 'Time trial'}` : t.repo;
+  if (t.descent) return descentHint(r);
   const cut = r.course.trail?.secret;
   if (cut && r.bike.x < cut.x1) {
     return `${trailState(t)} · ${cut.side < 0 ? 'Left' : 'Right'} cut · Hold the edge past the loose dirt`;
