@@ -4,6 +4,7 @@ import { DEMO_NOW } from '../src/course.ts';
 import { fromView, livingCourse } from '../src/living.ts';
 import { Keys } from '../src/input.ts';
 import { keysFor } from '../src/keyplan.ts';
+import type { Scene3D } from '../src/render3d.ts';
 import { Run } from '../src/run.ts';
 import { rushBot } from '../src/rush.ts';
 import { installClock, runTicks, sync } from './clock.ts';
@@ -55,7 +56,24 @@ test('keyboard lap to saved best, review, retry and a portable friend race', asy
   await expect(page.locator('.welcome small')).toContainText('Closed');
   await page.getByRole('button', {name:'Ride trail', exact:true}).press('Enter');
   const v = new Demo(DEMO_NOW).snapshot(DEMO_NOW).find(v => v.name === 'brain')!;
-  await descent(page, new Run(livingCourse({kind:'living',trail:'living',living:fromView(v,DEMO_NOW)})));
+  // This lap exercises keyboard input and saved results, not frame pacing.
+  // Keep sampling the real scene and draw the finish, without making the CI
+  // software GPU render hundreds of nearly identical intermediate frames.
+  const restore = await page.evaluateHandle(() => {
+    const scene = window.__ride.scene3d as Scene3D;
+    const render = scene.render;
+    let frame = 0;
+    scene.render = view => {
+      if (view.phase !== 'run' || frame++ % 24 === 0) render.call(scene, view);
+    };
+    return () => { scene.render = render; };
+  });
+  try {
+    await descent(page, new Run(livingCourse({kind:'living',trail:'living',living:fromView(v,DEMO_NOW)})));
+  } finally {
+    await restore.evaluate(reset => reset());
+    await restore.dispose();
+  }
   await expect(page.locator('.receipt p')).toContainText('Personal best');
   if (built) {
     const map = await page.context().newPage();
