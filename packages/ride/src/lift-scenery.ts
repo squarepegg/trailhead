@@ -1,14 +1,167 @@
-import { LIFT_ORANGE, LIFT_PLAZA, LIFT_SUMMIT } from '@viz/core';
+import { LIFT_LANDMARKS, LIFT_ORANGE, LIFT_PLAZA, LIFT_SUMMIT, LIFT_TRAIL_NAMES } from '@viz/core';
 import * as THREE from 'three';
 import type { Course } from './course.ts';
-import { props, steel, white } from './park-life.ts';
+import { cedar, props, steel, timber, white } from './park-life.ts';
 import { A_LINE_RUSH } from './rush.ts';
 
 type Surface = (x: number, d: number) => [number, number, number];
 type Board = (w: number, h: number, paint: (ctx: CanvasRenderingContext2D, w: number, h: number) => void) => THREE.Mesh;
 
-const orange = Number.parseInt(LIFT_ORANGE.slice(1), 16);
+const hex = (color: string) => Number.parseInt(color.slice(1), 16);
+const orange = hex(LIFT_ORANGE);
 const point = (x: number, y: number, z = 0) => new THREE.Vector3(x, y, z);
+const merge = LIFT_LANDMARKS.trailhead, table = LIFT_LANDMARKS['a-line-rush'];
+const trailhead = LIFT_TRAIL_NAMES.trailhead, aLine = LIFT_TRAIL_NAMES['a-line-rush'];
+const signInk = '#15363b';
+
+type Vertex = [number, number, number];
+
+/** One flat-shaded batch for the silhouettes that aren't stock timbers. */
+function facets(parent: THREE.Group) {
+  const positions: number[] = [], colors: number[] = [];
+  const tint = new THREE.Color();
+  function put(p: Vertex) {
+    positions.push(...p);
+    colors.push(tint.r, tint.g, tint.b);
+  }
+  function face(color: number, a: Vertex, b: Vertex, c: Vertex, d?: Vertex) {
+    tint.setHex(color);
+    put(a); put(b); put(c);
+    if (d) { put(a); put(c); put(d); }
+  }
+  function draw() {
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+    geo.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
+    geo.computeVertexNormals();
+    const mesh = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({
+      vertexColors: true, roughness: .94, side: THREE.DoubleSide,
+    }));
+    mesh.castShadow = mesh.receiveShadow = mesh.userData.inkNoHull = true;
+    parent.add(mesh);
+  }
+  return { face, draw };
+}
+
+function mountBoard(group: THREE.Group, mesh: THREE.Mesh, x: number, y: number, z = 0, yaw = 0) {
+  mesh.position.set(x, y, z);
+  mesh.rotation.y = -Math.PI / 2 + yaw;
+  mesh.castShadow = false;
+  group.add(mesh);
+}
+
+/** Common Summit footprint and fascia, without putting anything across the tread. */
+function summitHut(group: THREE.Group, board: Board) {
+  const { box, draw } = props();
+  for (const x of [-1.03, 1.03]) for (const z of [-.87, .87]) {
+    box(point(x, -1.02, z), .29, 2.69, .29, timber);
+  }
+  box(point(0, .32), 2.74, .19, 2.25, steel);
+  box(point(0, 1.28), 2.49, 1.76, 2.11, cedar);
+  box(point(-1.27, 1.27), .12, 1.55, 2.18, timber);
+  // A lit side window remains identifiable as the lettering turns edge-on.
+  box(point(.46, 1.38, -1.064), .92, .65, .044, timber);
+  box(point(.46, 1.38, -1.092), .76, .47, .028, 0xffc579);
+  box(point(.46, 1.38, -1.11), .055, .47, .03, timber);
+  box(point(.41, 2.75, .73), .31, .87, .31, steel);
+  box(point(.41, 3.19, .73), .4, .09, .4, steel);
+  draw(group).userData.inkNoHull = true;
+
+  const { face, draw: roof } = facets(group);
+  const front: Vertex = [-1.5, 3.03, 0], back: Vertex = [1.5, 3.03, 0];
+  face(timber, [-1.26, 2.12, -1.05], [-1.26, 2.12, 1.05], [-1.26, 2.98, 0]);
+  face(timber, [1.26, 2.12, -1.05], [1.26, 2.12, 1.05], [1.26, 2.98, 0]);
+  for (const side of [-1, 1]) {
+    const z = side * 1.27;
+    face(orange, front, back, [1.5, 2.14, z], [-1.5, 2.14, z]);
+    face(steel, [-1.5, 2.14, z], [1.5, 2.14, z], [1.5, 2.05, z], [-1.5, 2.05, z]);
+  }
+  roof();
+
+  const fascia = board(2.21, 1.46, (ctx, w, h) => {
+    ctx.fillStyle = signInk;
+    ctx.fillRect(0, 0, w, h);
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillStyle = LIFT_ORANGE;
+    ctx.font = `900 ${h * .25}px system-ui`;
+    ctx.fillText(LIFT_SUMMIT.toUpperCase(), w * .5, h * .19, w * .91);
+    ctx.font = `800 ${h * .24}px system-ui`;
+    ctx.fillStyle = merge.color;
+    ctx.fillText(`←  ${trailhead}`, w * .5, h * .48, w * .9);
+    ctx.fillStyle = table.color;
+    ctx.fillText(`${aLine}  →`, w * .5, h * .8, w * .9);
+  });
+  mountBoard(group, fascia, -1.334, 1.3);
+}
+
+function landmarkBoard(group: THREE.Group, board: Board, landmark: { name: string; color: string }, route: string,
+  remote: boolean, x: number, y: number, z: number, yaw: number) {
+  const panel = board(3.2, .82, (ctx, w, h) => {
+    ctx.fillStyle = signInk;
+    ctx.fillRect(0, 0, w, h);
+    ctx.fillStyle = landmark.color;
+    ctx.fillRect(0, 0, w, h * .09);
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.font = `800 ${h * .27}px system-ui`;
+    ctx.fillText(remote ? `${route.toUpperCase()} · ACROSS THE VALLEY` : route.toUpperCase(), w / 2, h * .32, w * .94);
+    ctx.font = `900 ${h * .51}px system-ui`;
+    ctx.fillText(landmark.name.toUpperCase(), w / 2, h * .72, w * .9);
+  });
+  mountBoard(group, panel, x, y, z, yaw);
+}
+
+/** Three swallowtails on a single shoulder, not gates flanking a possible fork. */
+function mergeFlags(group: THREE.Group, board: Board, remote: boolean) {
+  const { box, draw } = props();
+  const cloth = facets(group);
+  const color = hex(merge.color);
+  const footing = remote ? -3.2 : -1.7;
+  for (const [x, z, y] of [[.31, -1.34, 3.12], [.59, -.34, 3.51], [.84, .66, 3.22]] as const) {
+    box(point(x, (y + footing) / 2, z), .10, y - footing, .10, steel);
+    box(point(x, y - .04, z), .13, .12, .13, white);
+    cloth.face(color, [x, y - .06, z], [x + .04, y - .12, z + .85],
+      [x + .11, y - .42, z + .57], [x, y - .69, z]);
+    cloth.face(color, [x, y - .69, z], [x + .11, y - .42, z + .57], [x + .04, y - .68, z + .85]);
+  }
+  for (const z of [-1.1, 1.1]) box(point(-.14, (1.73 + footing) / 2, z), .13, 1.73 - footing, .13, timber);
+  box(point(-.15, 1.44), .16, .9, 3.29, steel);
+  draw(group).userData.inkNoHull = true;
+  cloth.draw();
+  landmarkBoard(group, board, merge, trailhead, remote, -.24, 1.44, 0, 0);
+}
+
+/** Ice coping picks out the same rise, flat deck and downslope in both views. */
+function bigTable(group: THREE.Group, board: Board, remote: boolean) {
+  const { face, draw } = facets(group);
+  const edge: readonly [number, number][] = [[-4.15, .08], [-1.8, 2.35], [1.6, 2.35], [4.15, .08]];
+  const half = remote ? 1.07 : .61;
+  const ice = hex(table.color);
+  for (let i = 1; i < edge.length; i++) {
+    const [a, y] = edge[i - 1]!, [b, end] = edge[i]!;
+    face(0x977053, [a, y, -half + .17], [a, y, half - .17], [b, end, half - .17], [b, end, -half + .17]);
+    for (const side of [-1, 1]) {
+      const z = side * half;
+      face(timber, [a, -3.4, z], [b, -3.4, z], [b, end - .27, z], [a, y - .27, z]);
+      face(ice, [a, y - .27, z], [b, end - .27, z], [b, end, z], [a, y, z]);
+      face(ice, [a, y, z], [b, end, z], [b, end, z - side * .17], [a, y, z - side * .17]);
+    }
+  }
+  for (const x of [-4.15, 4.15]) face(timber, [x, -3.4, -half], [x, -3.4, half], [x, .08, half], [x, .08, -half]);
+  draw();
+  if (remote) {
+    landmarkBoard(group, board, table, aLine, true, -.72, 1.61, half + .012, Math.PI / 2);
+  } else {
+    const { box, draw: supports } = props();
+    const yaw = .84, x = -4.18, z = .25;
+    for (const side of [-1, 1]) {
+      box(point(x + side * .95 * Math.sin(yaw), .19, z + side * .95 * Math.cos(yaw)), .15, 2.94, .15, timber);
+    }
+    supports(group).userData.inkNoHull = true;
+    landmarkBoard(group, board, table, aLine, false, x - .047, 1.44, z + .052, yaw);
+  }
+}
 
 export function hasLiftPlaza(course: Course): boolean {
   const survey = course.activity?.kind === 'living' ? course.activity.living : undefined;
@@ -30,7 +183,7 @@ export function liftScenery(course: Course, at: Surface, board: Board, world: TH
   }
   function sign(group: THREE.Group, w: number, h: number, x: number, y: number, z = 0) {
     const mesh = board(w, h, (ctx, width, height) => {
-      ctx.fillStyle = '#15363b';
+      ctx.fillStyle = signInk;
       ctx.fillRect(0, 0, width, height);
       ctx.fillStyle = LIFT_ORANGE;
       ctx.fillRect(0, 0, width, height * .11);
@@ -40,10 +193,7 @@ export function liftScenery(course: Course, at: Surface, board: Board, world: TH
       ctx.font = `900 ${height * .65}px system-ui`;
       ctx.fillText(group.name.toUpperCase(), width / 2, height * .56, width * .91);
     });
-    mesh.position.set(x, y, z);
-    mesh.rotation.y = -Math.PI / 2;
-    mesh.castShadow = false;
-    group.add(mesh);
+    mountBoard(group, mesh, x, y, z);
   }
 
   // Right of the run-out and before the timing gate, so it reads from the saddle.
@@ -76,11 +226,27 @@ export function liftScenery(course: Course, at: Surface, board: Board, world: TH
   box(point(.65, 2.36, .33), .05, .085, 1.63, white);
   draw(plaza).userData.inkNoHull = true;
 
-  // A shoulder blaze, not another arch over the existing start signage.
-  const summit = frame(LIFT_SUMMIT, 14.6, 3.2, .13);
-  const marker = props();
-  marker.box(point(0, .83), .15, 1.86, .18, steel);
-  marker.box(point(0, 1.67), .105, .42, 1.64, steel);
-  sign(summit, 1.6, .38, -.055, 1.67);
-  marker.draw(summit).userData.inkNoHull = true;
+  // Past the timing shelter and away from the right-hand marshal and side deck.
+  const summit = frame(LIFT_SUMMIT, 24, -3.7, .13);
+  summit.position.y += .55;
+  summitHut(summit, board);
+
+  if (course.trail?.id === A_LINE_RUSH.id) {
+    const distant = frame(merge.name, 48, 6, .09);
+    // Raise the marker above the foreground side deck on the steep drop-in.
+    distant.position.y += 3.3;
+    distant.scale.setScalar(1.45);
+    mergeFlags(distant, board, true);
+    const upperTable = course.features.find(f => f.kind === 'table' && f.lip !== undefined);
+    if (upperTable?.lip !== undefined) {
+      const native = frame(table.name, upperTable.lip + 2.1, -4.15, 0);
+      bigTable(native, board, false);
+    }
+  } else {
+    mergeFlags(frame(merge.name, 33, -4.3, -.18), board, false);
+    const distant = frame(table.name, 46, 6.35, 1.08);
+    distant.position.y += 1.1;
+    distant.scale.setScalar(1.2);
+    bigTable(distant, board, true);
+  }
 }

@@ -11,13 +11,13 @@ Your GitHub repos as a bike park. **Your Mountain** (`/`) opens the trail report
 ## Try one trail
 
 1. From **Your Mountain**, choose **See what changed**. Open the `trailhead` report to see activity, checks, open PRs and releases. Calendar shows release dates. Unknown is not a passing check.
-2. Tap **Ride this trail** and **Drop in**. Up to six recent merged PRs shape jumps on the `trailhead` line. If GitHub is slow, a saved or included survey is playable immediately and the edition stays fixed once you drop.
-3. Use the stick and **Crouch** on a phone, or A/D, S and Space on a keyboard. Release on a downslope to pump or on a lip to jump. Practice a problem section or ride again against your best.
-4. At **Lift Plaza**, take the lift to A-Line, ride again, or use **Back to repo report** to see your lap and saved edition. A-Line finishes at the same plaza and the lift takes you back to the `trailhead` gate. Only comparable ranked laps can set a PB.
+2. Tap **Ride this trail** to reach Summit. Drop into `trailhead` or switch to **A-Line** before riding. Up to six recent merged PRs shape jumps on `trailhead`; if GitHub is slow, a saved or included survey is playable immediately. The edition stays fixed once you drop.
+3. Use the stick and **Crouch** on a phone, or A/D, S and Space on a keyboard. Release on a downslope to pump or on a lip to jump. **BIG SEND** means you went long and landed clean; a hard flat hit costs speed. Practice a problem section or ride again against your best.
+4. Look across the valley for A-Line’s **Big Table** or `trailhead`’s **Merge Flags**: they’re marked on the mountain map. Both trails finish at **Lift Plaza**, where you can take the lift back to Summit, retry, or return to the repo report after `trailhead`. Only comparable ranked laps can set a PB.
 
 **Share challenge** sends the survey, your rider name and your button presses in a link. The game checks the finish by replaying the run; neither the identity nor the GitHub data in the link is authenticated. Accept a race to add it to your local board. Shared races, practice and playback don't earn personal records. The report also offers a playable README badge.
 
-Pins, records and rivals live in this browser on this origin. Use `pnpm dev` or the combined production build to try the trip on one origin. The logbook keeps 36 best times across course versions, 96 survey editions and 16 accepted races. A failed survey offers a saved copy when available, never a different repo.
+Pins, records and rivals live in this browser on this origin. Use `pnpm dev` or the combined production build to try the trip on one origin. The logbook keeps 36 best times across course versions, 96 survey editions and 16 accepted races. The landing update starts a new set of downhill times and ghosts; archived repo surveys are still rideable. A failed survey offers a saved copy when available, never a different repo.
 
 ## Mountain overlook
 

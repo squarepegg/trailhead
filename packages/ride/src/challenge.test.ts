@@ -67,7 +67,7 @@ it('races the actual finished ride from a portable link, including bike wear and
     const old = [id, 'bluebird', 0, null, 1, 'sport'];
     expect(() => readChallenge(`#ghost=${SUPPORTED_PHYSICS}.${btoa(JSON.stringify(old))}.${body}`)).toThrow(/incompatible/);
   }
-  for (const version of [4, 5, 7]) {
+  for (const version of [4, 5, 7, 8]) {
     expect(() => readChallenge(page.hash.replace(/^#ghost=\d+/, `#ghost=${version}`))).toThrow(/physics/);
   }
   for (const bad of [header, [...header, 'extreme'], [...header, null]]) {
@@ -84,7 +84,9 @@ it.each(DIFFICULTIES)('rebuilds the recorded long ride in %s, including the even
   const tape = check(JSON.parse(JSON.stringify(rec.recording(run))));
   expect(tape.course.difficulty).toBe(difficulty);
   expect(() => check({ ...tape, course: { ...tape.course, difficulty: 'extreme' } })).toThrow(/difficulty/);
-  expect(() => check({ ...tape, course: { ...tape.course, physics: undefined } })).toThrow(/physics/);
+  for (const physics of [undefined, 8]) {
+    expect(() => check({ ...tape, course: { ...tape.course, physics } })).toThrow(/physics/);
+  }
   const playback = new Playback(tape);
   try {
     expect(playback.course.trail!.wild!.difficulty ?? 'simulation').toBe(difficulty);

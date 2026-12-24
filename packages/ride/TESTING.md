@@ -79,7 +79,8 @@ Observe first ride, voluntary retries, what cost them time and whether they retu
 Pass separately: four identify the condition in ten seconds, four start unaided, three voluntarily try a third run,
 three can explain a time loss, three return unprompted. Record device/input and any help given. Compare an early brake
 against a late pivot, check legibility on a phone and ask about sound, rumble and pacing on hardware. After a `trailhead`
-finish, ask where they arrived and how to get to A-Line without pointing at the map. Record whether they find the lift and drop unaided.
+finish, ask where they arrived and how to get to A-Line without pointing at the map. Record whether they find the lift and drop
+unaided. After both rides, ask what they recognized from the other trail. Don't name Big Table or Merge Flags before they answer.
 
 ### Model playtest: feel and replayability
 
@@ -253,3 +254,5 @@ A landing crash says where the rider came down: short of the knuckle is **CASED 
 OVERSHOT THE LANDING** (`landingCrash` in `run.ts`). Each landing is built for its lip's speed (`LINE` in `aline.ts`): `short` m/s
 slower still clears the knuckle, and the landing runs on for a rider up to `long` or `pump` m/s faster, so pumping a lip you came into
 at the right speed lands on the slope. On the double blacks and the pro line you have to brake (Down or S) to that speed first.
+On downhill rides, a controlled touchdown past the marked landing earns **BIG SEND**. A heavy flat hit shows
+**LANDED FLAT · SPEED LOST**. Compare both on a phone: can you read the result and carry into the next lip without looking away?

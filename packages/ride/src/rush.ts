@@ -1,4 +1,4 @@
-import { NO_INPUT, STEP, type Bike, type Controls } from './bike.ts';
+import { NO_INPUT, STEP, type Bike, type Controls, type Touchdown } from './bike.ts';
 import type { Bot } from './bots.ts';
 import type { Digest } from './digest.ts';
 import type { Feature, Knot, PathBuilder } from './ground.ts';
@@ -14,7 +14,7 @@ import { cos, sin } from './fmath.ts';
 import { WildRide, wildControls } from './wild.ts';
 
 export const RUSH = {
-  load: 0.1, pump: 1.05, maxDrive: 21, landing: 1.4, trick: 0.75, scrub: 0.68,
+  load: 0.1, pump: 1.05, maxDrive: 21, landing: 1.4, trick: 0.75,
   travel: 0.20, airGravity: 22, airAssist: 0.21, airSpin: 5.8, cleanAngle: 0.36,
   grip: 9, shoulder: 0.75, wipeout: 1.15,
 };
@@ -84,6 +84,10 @@ const CLEAR = 12;
 const POP_GRACE = 0.12;
 const ABSORB = { ROLL: 0, SCRUB: 0.33, PUMP: 0.23, POP: 0, 'PRE-JUMP': 0.43 };
 const CARRY = 0.42;
+const LANDING = {
+  hardImpact: 10, fullImpactLossAt: 12.5, reboundImpact: 8, crossLimit: .4, barsPitch: -.78, barsImpact: 3,
+  roughLoss: .04, caseLoss: .28, lateTrickLoss: .15, impactLoss: .34, pitchLoss: .18, crossLoss: .19,
+};
 
 /** A tight trough, rising wall, short top and steep backside. */
 export function hit(p: PathBuilder, face: number, split: boolean, rise = 7, gap = 0): void {
@@ -303,12 +307,12 @@ export class Rush {
   get planted(): boolean { return this.drive >= 0; }
   wipeout = 0;
   washedOut = false;
-  #crossed = false;
   chain = 0;
   // A checkpoint retry cannot bank the same high line twice.
   readonly #cleared = new Set<number>();
   get skips(): number { return this.#cleared.size + (this.wild?.crossings ?? 0); }
   lastSkip = false;
+  lastBigSend = false;
   /** Most useful correction for the last unclean landing, for the race HUD. */
   lastMiss: string | null = null;
   #armed: number | null = null;
@@ -316,6 +320,11 @@ export class Rush {
   #bias = 0;
   #flight: Feature | null = null;
   #line: keyof typeof ABSORB = 'ROLL';
+  #contact: (Touchdown & {
+    face: Feature | null;
+    line: keyof typeof ABSORB;
+    window: 'short' | 'normal' | 'long';
+  }) | null = null;
   #upHeld: 'compress' | 'trick' | null = null;
   #hopping = false;
 
@@ -324,17 +333,22 @@ export class Rush {
     return this.#armed !== null || this.#flight ? this.#line : null;
   }
 
-  #landingEnd(f: Feature): number {
-    return this.trail.track?.natural?.bigAir && f.zone ? f.zone.x1 : f.lip! + DEEP;
+  #window(f: Feature | null, x: number): 'short' | 'normal' | 'long' {
+    if (!f) return 'normal';
+    if (f.kind === 'stepdown' ? x - f.lip! <= CLEAR : x < (f.zone?.x0 ?? f.lip! + 8)) return 'short';
+    return x > (f.zone?.x1 ?? f.lip! + DEEP) ? 'long' : 'normal';
   }
 
-  // Touch down on the backside, past the deck or the last roller.
-  readonly cleanAt = (x: number): boolean => {
-    const f = this.#flight;
-    if (this.#crossed) return false;
-    if (!f) return true;
-    const distance = x - f.lip!;
-    return x <= this.#landingEnd(f) && (f.kind === 'stepdown' ? distance > CLEAR : x >= (f.zone?.x0 ?? f.lip! + 8));
+  // The renderer can only predict the intended window. Scoring freezes the
+  // launch and the real contact here, before a bounce or the next lip.
+  readonly cleanAt = (x: number, touch?: Touchdown): boolean => {
+    const window = this.#window(this.#flight, x);
+    if (!touch) return window === 'normal';
+    const cross = Math.abs(touch.cross) > Math.abs(this.whip) ? touch.cross : this.whip;
+    this.#contact = { ...touch, cross, face: this.#flight, line: this.#line, window };
+    // The authored transition already accounts for the designed load.
+    // A long touchdown has no such catch; judge it by the load on contact.
+    return window !== 'short' && (window !== 'long' || touch.impact < LANDING.hardImpact) && Math.abs(cross) <= LANDING.crossLimit;
   };
   #stroke: 'loaded' | 'scrubbed' | null = null;
 
@@ -362,9 +376,12 @@ export class Rush {
     this.wild?.digest(d);
     if (this.#brakeSlide) d.str('brake turn');
     this.#routes.digest(d.str(this.event ?? ''));
-    d.num(this.chain).num(this.skips).bool(this.lastSkip).num(this.#armed ?? -1).num(this.#flight?.lip ?? -1).str(this.#stroke ?? '').str(this.#line);
+    d.num(this.chain).num(this.skips).bool(this.lastSkip).bool(this.lastBigSend).str(this.lastMiss);
+    d.num(this.#armed ?? -1).num(this.#flight?.lip ?? -1).str(this.#stroke ?? '').str(this.#line);
     d.str(this.#upHeld ?? '').bool(this.#hopping);
-    d.num(this.offset).num(this.heading).num(this.carve).num(this.whip).bool(this.#crossed);
+    d.num(this.offset).num(this.heading).num(this.carve).num(this.whip).bool(!!this.#contact);
+    const l = this.#contact;
+    if (l) d.num(l.face?.lip ?? -1).str(l.line).str(l.window).num(l.impact).num(l.pitch).num(l.cross).bool(l.lateTrick);
     d.num(this.slip).num(this.braking).num(this.rough).num(this.wipeout).bool(this.washedOut);
     d.num(this.drift).num(this.compression).num(this.#preload).num(this.#bias);
     d.num(this.weight).num(this.bank).num(this.#wallLoad).num(this.#press).num(this.drive).str(this.tread).num(this.chatter).bool(this.coasting);
@@ -380,9 +397,10 @@ export class Rush {
     this.#armed = this.#flight = null;
     this.#preload = this.#bias = 0;
     this.wipeout = RUSH.wipeout;
-    this.#crossed = false;
+    this.#contact = null;
     this.#stroke = null;
-    this.#hopping = this.lastSkip = false;
+    this.#hopping = this.lastSkip = this.lastBigSend = false;
+    this.lastMiss = null;
     this.#upHeld = null;
     this.#line = 'ROLL';
     this.chain = 0;
@@ -828,7 +846,7 @@ export class Rush {
     const airborne = !b.grounded;
     const airTime = b.airTime;
     this.#routes.beforeStep(b, this.offset);
-    b.step(c, this);
+    b.step(c, this, scale, start);
     if (scale !== 1) {
       // Convert travelled metres back to shared route stations. Keep the
       // suspension's clearance continuous as the station spacing changes.
@@ -849,35 +867,40 @@ export class Rush {
       b.surface === 'wood' || features.some(f => b.x + 0.5 >= f.x0 && b.x <= f.x1 &&
         (f.kind === 'swell' || f.kind === 'garden' || f.kind === 'logs' || f.kind === 'whoops' || f.kind === 'ledge')));
     this.handling.afterStep(b, c, touched ? airTime : 0, obstacle);
-    if (!b.crashed) this.#routes.step(b, start, this.offset, this.drive, this.wild?.surface === 'wood');
+    if (!b.crashed) {
+      b.confirmLanding();
+      this.#routes.step(b, start, this.offset, this.drive, this.wild?.surface === 'wood');
+    }
     // It can take more than a tick to unload the tyres after the impulse.
     if (this.#hopping && b.grounded && (airborne || b.vy <= b.vx * b.ground.slope(b.x))) this.#hopping = false;
     // Fast compression, slow extension. Use real contact travel, not the
     // rider's crouch: a held tuck in flight cannot load the suspension.
     const stroke = unit(b.stroke + 0.33 * this.bank);
     this.compression += (stroke - this.compression) * STEP * (stroke > this.compression ? 48 : 10);
-    if (flying && impact !== b.impactSeq && b.landingPending && (!b.crashed || b.crashCause === 'landing')) {
-      const pitch = b.touchdownPitch;
-      const long = b.x - this.#landingEnd(flight);
-      if (long > 2 || (long > 0 && b.crashed)) {
-        b.crashed = true;
+    const contact = this.#contact;
+    if (flying && touched && contact?.face === flight && b.landingPending) {
+      if (b.crashCause === 'landing' && contact.impact >= b.tuning.bailImpact && contact.window === 'long' &&
+          !b.ground.casedAt(b.x) && !b.touchdown.some(x => b.ground.casedAt(x))) {
         b.crashCause = 'overshot';
-      } else if (pitch < -0.78 && b.impact > 3) {
-        b.crashed = true;
-        b.crashCause = 'bars';
       }
-      const kick = b.impact - 8 + Math.max(0, long) + Math.max(0, Math.abs(pitch) - RUSH.cleanAngle) * 5;
-      if (kick > 0 && !b.crashed) {
-        b.vy += kick * 0.58;
-        b.w -= kick * 0.82;
+      if (!b.crashed) {
+        if (contact.pitch < LANDING.barsPitch && contact.impact > LANDING.barsImpact) {
+          b.crashed = true;
+          b.crashCause = 'bars';
+        } else {
+          const kick = contact.impact - LANDING.reboundImpact + Math.max(0, Math.abs(contact.pitch) - RUSH.cleanAngle) * 5;
+          if (kick > 0) {
+            b.vy += kick * 0.58;
+            b.w -= kick * 0.82;
+          }
+        }
       }
     }
     if (b.crashed) return;
     // The rear tyre bites at contact, not 400 ms later when points are banked.
     if (touched && (flying || b.jumpTricks.crossed)) {
       const cross = Math.abs(b.jumpTricks.crossed) > Math.abs(this.whip) ? b.jumpTricks.crossed : this.whip;
-      if (Math.abs(cross) > 0.4) {
-        if (b.landingPending) this.#crossed = true;
+      if (Math.abs(cross) > LANDING.crossLimit) {
         this.drift = cross * 0.5;
         this.heading -= cross * 0.32;
         this.slip = Math.abs(cross);
@@ -893,8 +916,9 @@ export class Rush {
         this.#onBranch = false;
       }
     }
+    if (b.landings !== landings) this.#landed(b, features);
     const crest = features.find(f => f.lip !== undefined && before < f.lip && b.x >= f.lip);
-    if (crest) {
+    if (crest && !(flying && !touched)) {
       if (this.#armed !== crest.lip) this.#line = loaded ? 'SCRUB' : 'ROLL';
       else if (loaded && this.#line === 'PUMP') this.#line = 'SCRUB';
       this.#armed = null;
@@ -903,7 +927,6 @@ export class Rush {
       // Standing back up after the scrub must not start another hop.
       if (this.#line === 'SCRUB') this.#stroke = 'scrubbed';
       this.#flight = crest;
-      this.#crossed = false;
       // Preserve the velocity earned on the face. Staying low absorbs lift,
       // directing a fraction down-trail; a released suspension extends instead.
       if (this.#line === 'SCRUB' || this.#line === 'PUMP' || this.#line === 'PRE-JUMP') {
@@ -922,35 +945,52 @@ export class Rush {
       }
       this.#bias = this.#preload = 0;
     }
-    if (b.landings === landings) {
-      // A short hop that never qualified for a graded landing can't pay on a later jump.
-      if (this.#flight && b.grounded && b.x > this.#flight.lip! + 2 && !b.landingPending) this.#flight = null;
-      return;
-    }
+    // A short hop that never qualified for a graded landing can't pay on a later jump.
+    if (b.landings === landings && this.#flight && b.grounded && b.x > this.#flight.lip! + 2 && !b.landingPending) this.#flight = null;
+  }
+
+  #landed(b: Bike, features: readonly Feature[]): void {
     const l = b.last!;
-    const deep = this.#flight && l.x > this.#landingEnd(this.#flight);
+    const contact = this.#contact;
+    const line = contact?.line ?? 'ROLL';
+    const face = line === 'ROLL' ? null : contact?.face;
+    const lip = contact?.face?.lip;
+    if (lip !== undefined) l.takeoff = { lip, line };
+    const pitch = contact?.pitch ?? b.touchdownPitch;
+    const cross = Math.abs(contact?.cross ?? 0);
+    const load = contact?.impact ?? 0;
+    const cased = l.cased || contact?.window === 'short';
+    this.lastBigSend = l.clean && contact?.window === 'long';
     this.lastMiss = null;
     if (!l.clean) {
-      if (l.cased) this.lastMiss = 'CASED IT';
-      else if (deep) this.lastMiss = 'LANDED LONG · SCRUB';
-      else if (this.#crossed) this.lastMiss = 'SIDEWAYS · STRAIGHTEN UP';
-      else if (l.misalign >= RUSH.cleanAngle) this.lastMiss = b.touchdownPitch > 0 ? 'NOSE HIGH' : 'NOSE LOW';
+      if (cased) this.lastMiss = 'CASED IT';
+      else if (cross > LANDING.crossLimit) this.lastMiss = 'SIDEWAYS · STRAIGHTEN UP';
+      else if (l.misalign >= RUSH.cleanAngle) this.lastMiss = pitch > 0 ? 'NOSE HIGH' : 'NOSE LOW';
+      else if (contact?.window === 'long' && load >= LANDING.hardImpact) this.lastMiss = 'LANDED FLAT · SPEED LOST';
     }
-    this.#crossed = false;
-    const face = this.#line === 'ROLL' ? null : this.#flight;
-    this.#flight = null;
+    const rolledNext = this.#flight && this.#flight !== contact?.face && this.#line === 'ROLL';
+    if (this.#flight === contact?.face) this.#flight = null;
+    this.#contact = null;
     const skip = l.clean && face?.kind === 'stepdown' && features.find(f => f.kind === 'whoops' && f.x0 > face.lip! && f.x1 < l.x);
     this.lastSkip = !!skip;
     if (skip) this.#cleared.add(skip.x0);
     if (!l.clean) {
       this.chain = 0;
-      const retain = deep ? 0.54 : RUSH.scrub;
+      const impactLoss = LANDING.impactLoss * unit((load - LANDING.hardImpact) / (LANDING.fullImpactLossAt - LANDING.hardImpact));
+      const pitchLoss = LANDING.pitchLoss * unit((Math.abs(pitch) - RUSH.cleanAngle) / (-LANDING.barsPitch - RUSH.cleanAngle));
+      const crossLoss = LANDING.crossLoss * unit((cross - LANDING.crossLimit) / (1 - LANDING.crossLimit));
+      // A case or missed trick puts a floor on the scrub; don't charge twice
+      // for the same hard contact. Crooked pitch and yaw add their own losses.
+      const floor = cased ? LANDING.caseLoss : contact?.lateTrick ? LANDING.lateTrickLoss : 0;
+      const contactLoss = Math.max(impactLoss, floor);
+      const loss = LANDING.roughLoss + contactLoss + pitchLoss + crossLoss;
+      const retain = 1 - loss;
       b.vx *= retain;
       b.vy *= retain;
     } else if (face) {
-      this.chain = Math.min(3, this.chain + 1);
+      if (!rolledNext) this.chain = Math.min(3, this.chain + 1);
       const target = this.trail.track?.natural?.bigAir && face.zone ? (face.zone.x0 + face.zone.x1) / 2 - face.lip!
-        : face.kind === 'stepdown' ? 14 : this.#line === 'SCRUB' ? 10 : 13;
+        : face.kind === 'stepdown' ? 14 : line === 'SCRUB' ? 10 : 13;
       const perfect = Math.abs(l.x - face.lip! - target) <= 1.5 && l.misalign < 0.1;
       const gain = RUSH.landing * (perfect ? 1.6 : 1) + (l.tricks.length || l.flips ? RUSH.trick : 0);
       // Push along the downside. A horizontal impulse alone kicks the

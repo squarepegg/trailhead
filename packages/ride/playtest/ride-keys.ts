@@ -9,10 +9,10 @@ import { sync } from './clock.ts';
 
 // Calculate the inputs on a separate bike. Only real browser key events drive the page.
 export async function rideTo(page: Page, model: Run, station: number, options: RideOptions,
-    marker?: { x: number; observe: () => Promise<void> }) {
+    markers: readonly { x: number; observe: () => Promise<void> }[] = []) {
   const bot = rushBot(15), keys = new Keys();
   keys.steering = true;
-  let tick = 0, sent = 0;
+  let tick = 0, sent = 0, next = 0;
   async function advance() {
     if (sent === tick) return;
     // A hard landing can hold the display clock for a moment, not consume a control's ticks.
@@ -36,13 +36,13 @@ export async function rideTo(page: Page, model: Run, station: number, options: R
       for (const key of press) { keys.down(key); await page.keyboard.down(key); }
       model.step(assist(model, keys.take(), options));
       tick++;
-      if (marker && model.bike.x >= marker.x) {
+      for (let marker = markers[next]; marker && model.bike.x >= marker.x; marker = markers[++next]) {
         await advance();
         await marker.observe();
-        marker = undefined;
       }
     }
     expect(model.bike.x).toBeGreaterThanOrEqual(station);
+    expect(next).toBe(markers.length);
     await advance();
   } finally {
     for (const key of keys.held) await page.keyboard.up(key);

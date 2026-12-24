@@ -53,6 +53,10 @@ test.describe('Your Mountain on a phone', () => {
       if (linked) {
         await expect(drop).toContainText('Summit');
         await expect(drop.locator(map)).toHaveAttribute('data-lift-place', 'summit');
+        await expect(drop.locator(map)).toHaveAccessibleName(/Merge Flags.*Big Table|Big Table.*Merge Flags/i);
+        const other = drop.getByRole('button', { name: `Switch to ${next}`, exact: true });
+        await expect(other).toBeInViewport({ ratio: .99 });
+        expect((await other.boundingBox())!.height).toBeGreaterThanOrEqual(44);
       } else await expect(drop.locator(map)).toHaveCount(0);
       if (name === 'A-Line') {
         await expect(drop).toContainText('Summit · From Lift Plaza');
@@ -65,10 +69,14 @@ test.describe('Your Mountain on a phone', () => {
       const model = new Run(course);
       await start.tap();
       expect(await bike()).toMatchObject({ name: courseName, x: 2, practice: false });
-      await rideTo(page, model, model.finishX, options, linked ? {
-        x: model.finishX - 28,
-        observe: async () => { await page.screenshot({ path: info.outputPath(`${courseName}-station.png`) }); },
-      } : undefined);
+      const capture = (label: string, x: number) => ({
+        x, observe: async () => { await page.screenshot({ path: info.outputPath(`${courseName}-${label}.png`) }); },
+      });
+      await rideTo(page, model, model.finishX, options, linked ? [
+        capture('summit', 14),
+        capture('sightline', name === 'A-Line' ? 29 : 21),
+        capture('station', model.finishX - 28),
+      ] : []);
       await expect(result.getByRole('heading', { name, exact: true })).toBeVisible();
       if (linked) {
         await expect(result).toContainText('Lift Plaza');
@@ -149,15 +157,36 @@ test.describe('Your Mountain on a phone', () => {
     await expect(page.locator('dialog[open][data-room=drop]')).toHaveCount(0);
   });
 
-  test('shows a fast drop from Summit on a small portrait phone', async ({ page }) => {
+  test('chooses either Summit exit on a small portrait phone before dropping', async ({ page }, info) => {
     await page.setViewportSize({ width: 320, height: 568 });
     await page.route('https://api.github.com/**', route => route.abort());
+    await installClock(page);
     await page.goto('/');
     await page.locator('[data-repo="trailhead"]').tap();
     const preview = page.locator('dialog[data-room=drop]');
+    const primary = preview.getByRole('button', { name: 'Drop in', exact: true });
+    const map = preview.locator('[data-lift-map]');
+    const snapshot = () => page.evaluate(() => [window.__ride.run?.course.trail?.id, window.__ride.ticks]);
+    const before = await snapshot();
     await expect(preview.getByText('Summit · GitHub descent', { exact: true })).toBeVisible();
-    await expect(preview.locator('[data-lift-map]')).toBeVisible();
-    await expect(preview.getByRole('button', { name: 'Drop in', exact: true })).toBeInViewport({ ratio: .99 });
+    await expect(map).toBeInViewport({ ratio: .95 });
+    await page.screenshot({ path: info.outputPath('summit-320.png') });
+    for (const [label, trail] of [['A-Line', 'a-line-rush'], ['trailhead', 'trailhead'], ['A-Line', 'a-line-rush']] as const) {
+      const other = preview.getByRole('button', { name: `Switch to ${label}`, exact: true });
+      await expect(primary).toBeInViewport({ ratio: .99 });
+      await expect(other).toBeInViewport({ ratio: .99 });
+      const hit = (await other.boundingBox())!;
+      expect(hit.height).toBeGreaterThanOrEqual(44);
+      await page.touchscreen.tap(hit.x + hit.width / 2, hit.y + hit.height / 2);
+      // A repeated tap must neither drop through nor switch back.
+      await page.touchscreen.tap(hit.x + hit.width / 2, hit.y + hit.height / 2);
+      await expect(preview.getByRole('heading', { name: label, exact: true })).toBeVisible();
+      await expect(map).toHaveAttribute('data-lift-trail', trail);
+      expect(await snapshot()).toEqual(before);
+      await runTicks(page, 44);
+    }
+    await primary.tap();
+    expect(await snapshot()).toEqual(['a-line-rush', 0]);
   });
 
   test('a late A-Line start does not count as a full lift lap', async ({ page }) => {

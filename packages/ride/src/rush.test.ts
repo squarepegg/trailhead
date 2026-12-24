@@ -169,6 +169,7 @@ it('carries roller speed into the road gap, where pushing too hard costs the hig
   expect(coast.rush!.skips).toBe(1);
   expect(driven.bike.last!.x).toBeGreaterThan(coast.bike.last!.x);
   expect(driven.rush!.skips).toBe(0);
+  expect(driven.rush!.lastMiss).toBe('LANDED FLAT · SPEED LOST');
   expect(driven.bike.speed).toBeLessThan(coast.bike.speed);
 });
 
@@ -298,7 +299,7 @@ it('keeps the crouch until the last key comes up, then hops once with the stored
   }
 });
 
-it('trades height for reach on the face and punishes driving a fast pop past the landing', () => {
+it('trades height for reach on the face and still crashes a pop that hits too hard past the landing', () => {
   const jump = (lean: Controls['lean']) => firstJump(r => {
     const x = r.bike.x;
     const c = rider(r);
@@ -310,7 +311,9 @@ it('trades height for reach on the face and punishes driving a fast pop past the
   expect(back.run.bike.last!.clean).toBe(true);
   expect(back.run.bike.last!.x).toBeLessThan(level.run.bike.last!.x);
   expect(level.run.bike.last!.clean).toBe(false);
+  expect(level.run.rush!.lastMiss).toBe('LANDED FLAT · SPEED LOST');
   expect(level.run.crashes).toBe(0);
+  expect(forward.run.bike.impact).toBeGreaterThanOrEqual(forward.run.bike.tuning.bailImpact);
   expect(forward.run.lastCrash).toBe('overshot');
 });
 

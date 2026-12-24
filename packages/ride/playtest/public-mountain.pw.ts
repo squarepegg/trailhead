@@ -68,7 +68,7 @@ test('public home to a live merge jump, then back to the same report with the la
     api.publish();
     await page.goto('/?user=squarepegg');
     await expect(page.getByRole('heading', { name: 'Your Mountain' })).toBeVisible();
-    await expect(page.locator('#public-home [data-lift-map]')).toBeVisible();
+    await expect(page.locator('#public-home [data-lift-map]')).toHaveAccessibleName(/Merge Flags.*Big Table|Big Table.*Merge Flags/i);
     await expect(page.locator('#app canvas')).toHaveCount(0);
     const news = page.getByText('See what changed', { exact: true });
     await reachable(news);
@@ -170,6 +170,16 @@ test('offline report opens the included line and reloads the exact edition on a 
   await page.getByRole('button', { name: 'Leave ride', exact: true }).tap();
   await expect(report.getByRole('heading', { name: 'trailhead', exact: true })).toBeVisible();
   await expect(report.getByRole('region', { name: 'Ride result' })).toHaveCount(0);
+
+  await offer.tap();
+  const alternate = preview.getByRole('button', { name: 'Switch to A-Line', exact: true });
+  await reachable(alternate);
+  await alternate.tap();
+  await expect(preview.getByRole('heading', { name: 'A-Line', exact: true })).toBeVisible();
+  await expect(drop).toBeInViewport();
+  const address = new URL(page.url()).searchParams;
+  for (const key of ['edition', 'repo', 'from']) expect(address.has(key)).toBe(false);
+  await expect(preview.getByRole('button', { name: 'Back to repo report', exact: true })).toHaveCount(0);
 });
 
 test('offline report practice never returns a lap, and the next preview clears the old edition', async ({ page }) => {

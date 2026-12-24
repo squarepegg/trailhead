@@ -435,8 +435,7 @@ function featuredReceipt(id: FeaturedId) {
   const lapAction: FeaturedAction = [r.section !== undefined ? 'Full trail' : 'Ride again', again];
   const actions = r.section !== undefined ? [sectionAction, lapAction] : target ? [lapAction, sectionAction] : [lapAction];
   actions.push(lift
-    ? [`Take the lift to ${featuredTitle(lift)}`, event => openFeatured(lift, { via: 'lift',
-      tap: event.detail ? { x: event.clientX, y: event.clientY, until: performance.now() + CARD_LOCK_MS } : undefined })]
+    ? [`Take the lift to ${featuredTitle(lift)}`, event => openFeatured(lift, { via: 'lift', tap: featuredTap(event) })]
     : [`Next trail: ${featuredTitle(next)}`, () => openFeatured(next)]);
   const more: FeaturedAction[] = [];
   if (tape?.ticks) more.push(['Film replay', () => play(tape!, 'last lap')]);
@@ -613,8 +612,13 @@ function dropIn(spaceHeld = false): void {
   start(true);
 }
 
+type FeaturedTap = { x: number; y: number; until: number };
 type FeaturedArrival = { via: 'report'; frozen?: FeaturedSurvey } |
-  { via: 'lift'; tap?: { x: number; y: number; until: number } };
+  { via: 'lift' | 'summit'; tap?: FeaturedTap };
+
+function featuredTap(event: MouseEvent): FeaturedTap | undefined {
+  if (event.detail) return { x: event.clientX, y: event.clientY, until: performance.now() + CARD_LOCK_MS };
+}
 
 function openFeatured(id: FeaturedId, arrival?: FeaturedArrival): void {
   const report = arrival?.via === 'report' ? arrival : undefined;
@@ -625,14 +629,21 @@ function openFeatured(id: FeaturedId, arrival?: FeaturedArrival): void {
   lodge.hide();
   keys.clear();
   sound.update(null, 0, false);
-  const onLift = liftDestination(id) !== undefined;
-  const place = onLift ? 'summit' as const : undefined;
+  const otherRoute = liftDestination(id);
+  const place = otherRoute ? 'summit' as const : undefined;
   const fromLift = arrival?.via === 'lift';
-  const tap = fromLift ? arrival.tap : undefined;
-  // A repeated tap at the lift button's old position is not confirmation at the summit.
-  const confirmDrop = (event: MouseEvent) => !tap || !event.detail || performance.now() >= tap.until ||
+  const tap = arrival?.via === 'report' ? undefined : arrival?.tap;
+  // A second tap at the old button position must neither drop in nor switch routes.
+  const confirmChoice = (event: MouseEvent) => !tap || !event.detail || performance.now() >= tap.until ||
     Math.hypot(event.clientX - tap.x, event.clientY - tap.y) >= 24;
-  const heading = (kind: string) => fromLift ? `${LIFT_SUMMIT} · From ${LIFT_PLAZA}` : onLift ? `${LIFT_SUMMIT} · ${kind}` : kind;
+  const summitActions = (drop: FeaturedAction[1]): FeaturedAction[] => {
+    const actions: FeaturedAction[] = [['Drop in', event => { if (confirmChoice(event)) drop(event); }]];
+    if (otherRoute) actions.push([`Switch to ${featuredTitle(otherRoute)}`, event => {
+      if (confirmChoice(event)) openFeatured(otherRoute, { via: fromLift ? 'lift' : 'summit', tap: featuredTap(event) });
+    }]);
+    return actions;
+  };
+  const heading = (kind: string) => fromLift ? `${LIFT_SUMMIT} · From ${LIFT_PLAZA}` : place ? `${LIFT_SUMMIT} · ${kind}` : kind;
   const controls = matchMedia('(any-pointer: coarse)').matches
     ? 'Steer with the stick. Hold Crouch, then release up the ramp to jump.'
     : 'Steer with A / D. Hold Space, then release up the ramp to jump.';
@@ -640,8 +651,7 @@ function openFeatured(id: FeaturedId, arrival?: FeaturedArrival): void {
     const card = featuredCard({ id, heading: heading('Bike park benchmark'), place, state: 'Groomed jump line',
       time: passport.bestTime(id, featuredParkOptions()), timeLabel: 'Personal best',
       detail: ['The same line every lap. Learn the tables, then chase your time.', controls],
-    }, [['Drop in', event => {
-      if (!confirmDrop(event)) return;
+    }, summitActions(() => {
       desk.hide();
       home.href = mountain;
       entry = friend = festival = undefined;
@@ -652,7 +662,7 @@ function openFeatured(id: FeaturedId, arrival?: FeaturedArrival): void {
       phase = 'ready';
       pickTrail(A_LINE_RUSH);
       dropIn();
-    }]]);
+    }));
     desk.feature('drop', card.root);
     return;
   }
@@ -668,8 +678,7 @@ function openFeatured(id: FeaturedId, arrival?: FeaturedArrival): void {
     };
   };
   const source = () => selected.source === 'included' ? 'Included survey' : selected.source === 'saved' ? 'Saved survey' : 'Live survey';
-  const card = featuredCard(describe(selected, report?.frozen ? 'Frozen edition · Not live' : `${source()} · Checking GitHub…`), [['Drop in', event => {
-    if (!confirmDrop(event)) return;
+  const card = featuredCard(describe(selected, report?.frozen ? 'Frozen edition · Not live' : `${source()} · Checking GitHub…`), summitActions(() => {
     const survey = selected.trail;
     const { saved } = archiveTrail(store, survey);
     const url = new URL(location.href);
@@ -681,7 +690,7 @@ function openFeatured(id: FeaturedId, arrival?: FeaturedArrival): void {
     history.replaceState(null, '', url);
     reportTrail = report ? survey : undefined;
     desk.ride({ kind: 'living', trail: 'living', living: survey });
-  }]], [['Surveys & past editions', () => { leaveRepoReport(); desk.show('living'); }]], 'Trail details',
+  }), [['Surveys & past editions', () => { leaveRepoReport(); desk.show('living'); }]], 'Trail details',
     report ? { action: [BACK_TO_REPORT, () => backToRepo(selected.trail)] } : undefined);
   const signal = desk.feature('drop', card.root);
   if (report?.frozen) return;
@@ -1419,9 +1428,11 @@ function frame(now: number): void {
         seenLandings = b.landings;
         const l = b.last;
         if (l.clean && !rush) sound.chime(b.combo);
-        const result = run.rush?.lastSkip ? 'HIGH LINE' : run.rush?.chain ? 'DRIVE' : 'CLEAN';
+        const result = rush?.lastSkip ? 'HIGH LINE' : rush?.chain ? 'DRIVE' : 'CLEAN';
         const miss = rush ? rush.lastMiss ?? 'SKETCHY · SPEED LOST' : l.cased ? 'CASED IT' : 'SKETCHY';
-        toasts.push(l.clean ? { text: `${l.tricks.map((t) => TRICK_LABEL[t]).join(' + ')}${l.tricks.length ? ' · ' : ''}${l.flips ? `${l.flips} FLIP${l.flips > 1 ? 'S' : ''} · ` : ''}${result} +${l.points}`, age: 0, color: '#2a7a3b' } : { text: miss, age: 0, color: '#b36b00' });
+        if (miss === 'LANDED FLAT · SPEED LOST') toasts.push({ text: miss, age: 0, color: '#b36b00', landing: 'flat' });
+        else toasts.push(l.clean ? { text: `${l.tricks.map((t) => TRICK_LABEL[t]).join(' + ')}${l.tricks.length ? ' · ' : ''}${l.flips ? `${l.flips} FLIP${l.flips > 1 ? 'S' : ''} · ` : ''}${result} +${l.points}`, age: 0, color: '#2a7a3b' } : { text: miss, age: 0, color: '#b36b00' });
+        if (rush?.lastBigSend) toasts.push({ text: 'BIG SEND', age: 0, color: '#2a7a3b', landing: 'send' });
       }
       if (run.moves.seq !== seenMoves && run.moves.last) {
         seenMoves = run.moves.seq;
@@ -1439,6 +1450,8 @@ function frame(now: number): void {
       }
       if (run.over || playback?.p.done) {
         phase = 'over';
+        // A finish dialog can skip drawOverlay, leaving the prior frame's HUD behind it.
+        if (rush) ctx.clearRect(0, 0, innerWidth, innerHeight);
         overAt = performance.now();
         if (!playback && rush) {
           if (liveRoom) {

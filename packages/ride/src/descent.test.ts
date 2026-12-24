@@ -124,12 +124,26 @@ it('asks for a clean canyon lap, not PR landings, after a jump line goes quiet',
   expect(raceGoal(t).passed(r)).toBe(true);
 });
 
-it('pays the merge goal on every jump that carries a pull request', () => {
-  const t = repo('goal', 0, 8);
-  const { r } = lap(course(t), rushBot(15));
+it('pays the merge goal for clean catches, not merely staying upright', () => {
+  const t = repo('goal', 0, 8), c = course(t);
+  const rider = rushBot(15);
+  const { r } = lap(c, rider);
   expect(r.crashes).toBe(0);
   expect([...r.cleanMerges!].sort((a, b) => a - b)).toEqual(t.prs!.map(p => p.number));
   expect(raceGoal(t).passed(r)).toBe(true);
+
+  const section = c.stretches[0]!.sections.find(s => s.pullRequest === 8)!;
+  const jump = c.features.find(f => f.lip !== undefined && f.lip >= section.x0 && f.lip < section.x1)!;
+  const sketchy = lap(c, run => {
+    const b = run.bike, input = rider(run);
+    // Stay sideways through the catch on this merge, then finish the lap.
+    if (b.x > jump.lip! && b.x < jump.x1 && b.airTime > .2) input.steer = 1;
+    return input;
+  }).r;
+  expect(sketchy.over && !sketchy.dead).toBe(true);
+  expect(sketchy.crashes).toBe(0);
+  expect(sketchy.cleanMerges?.has(8)).toBe(false);
+  expect(raceGoal(t).passed(sketchy)).toBe(false);
 });
 
 function rideChoice(c: Course, lane: 'safe' | 'fast' | 'brake' | 'late') {
