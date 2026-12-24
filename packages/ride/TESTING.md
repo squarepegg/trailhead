@@ -41,6 +41,8 @@ pnpm --filter @viz/ride dev        # http://localhost:5200
 - After the `event-flow` riverside return or either park finish, tap **Roll into the Village** and hold **Ride** down Main Street.
   Tap **Read Today on the Mountain** beside the board. Try the exact advertised line and report, then check that **Back to Lift
   Plaza** restores your previous result. Check portrait and landscape, with GitHub live and blocked.
+- Choose **Ride this line** from the Village board, then look for the matching gold diamond before the advertised landmark.
+  At the finish, retry that feature; the practice uses the same edition and must not overwrite the lap or ghost.
 - **Bike Park** opens the authored trail board. It has **Long rides**, **Mountain singletrack** and **Short laps**. Number keys pick
   a trail in the group shown, Enter takes the lift and Space drops straight in. Conditions, assists and every control are under
   Ride setup. Section practice is unranked and Backspace rewinds three seconds.

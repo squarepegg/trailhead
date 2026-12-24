@@ -1,5 +1,7 @@
 import * as THREE from 'three';
 import { Film } from './film.ts';
+import { choiceSection } from './agenda.ts';
+import { BOARD_DIAMOND, boardLandmark } from './board-landmark.ts';
 import { nightRace, type LightRace } from './lens-night.ts';
 import { brush, tyreSpray } from './lens-trail.ts';
 import { signatureScenery } from './signature-scenery.ts';
@@ -989,6 +991,46 @@ function textPlane(w: number, h: number, draw: (ctx: CanvasRenderingContext2D, c
   return m;
 }
 
+function boardApproach(group: THREE.Group, course: Course, at: (x: number, d: number) => [number, number, number]): void {
+  const landmark = boardLandmark(course.activity);
+  if (!landmark) return;
+  const section = course.stretches[0]!.sections[landmark.section]!;
+  const choice = course.trail?.choice;
+  // Linked merges start their section on the lead-in drop, not at the actual compression.
+  const jump = section.pullRequest === undefined ? undefined
+    : course.features.find(f => f.lip !== undefined && f.x0 >= section.x0 && f.x0 < section.x1);
+  const x = choice && choiceSection(course) === landmark.section ? choice.approach - 2
+    : jump ? jump.x0 + 4 : section.x0 + 8;
+
+  // An overhead board stays in the portrait sightline without putting posts on the riding line.
+  const width = 6.6, height = 1.42;
+  const center = V(...at(x, 0));
+  center.y += 3.5;
+  const sign = textPlane(width, height, (ctx, w, h) => {
+    ctx.fillStyle = '#ffda91';
+    ctx.fillRect(0, 0, w, h);
+    ctx.fillStyle = '#132d31';
+    ctx.fillRect(0, 0, w, 5);
+    ctx.fillRect(0, h - 5, w, 5);
+    ctx.textBaseline = 'middle';
+    ctx.font = `bold ${h * .54}px system-ui`;
+    ctx.fillText(BOARD_DIAMOND, 19, h / 2);
+    ctx.fillText(landmark.name, h * .66 + 22, h / 2, w - h * .66 - 42);
+  });
+  sign.position.copy(center);
+  sign.rotation.y = -course.plan.at(x).h - Math.PI / 2;
+  group.add(sign);
+  const timber = new THREE.MeshStandardMaterial({ color: 0x604534, roughness: 1 });
+  const post = new THREE.BoxGeometry(.19, 1, .19);
+  for (const d of [-width / 2, width / 2]) {
+    const foot = V(...at(x, d));
+    const upright = new THREE.Mesh(post, timber);
+    upright.scale.y = center.y - foot.y + height / 2 + .25;
+    upright.position.copy(foot).setY(foot.y - .25 + upright.scale.y / 2);
+    group.add(upright);
+  }
+}
+
 const FEATURE_COLOR: Partial<Record<string, string>> = { logs: '#4a321c', whoops: '#a98a5c', berm: '#c9a77a', kicker: '#a98a5c', gap: '#a98a5c', double: '#a98a5c', table: '#b8925f', steep: '#8b6a45', bridge: '#b98b52', stepup: '#b8925f', stepdown: '#a98a5c', manual: '#c9a77a' };
 
 export interface Label {
@@ -1935,6 +1977,7 @@ class Group3D {
     }
     const metres = (x: number, d: number) => this.#atMetres(x, d, course.plan.turn(x));
     liftScenery(course, metres, textPlane, this.group);
+    boardApproach(this.group, course, metres);
     if (wild) {
       // Race village, random stones and decorative near trunks occupy the
       // shoulders on the short courses. Here every close trunk is physical.
