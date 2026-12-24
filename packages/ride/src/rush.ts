@@ -86,7 +86,7 @@ const ABSORB = { ROLL: 0, SCRUB: 0.33, PUMP: 0.23, POP: 0, 'PRE-JUMP': 0.43 };
 const CARRY = 0.42;
 const LANDING = {
   hardImpact: 10, fullImpactLossAt: 12.5, reboundImpact: 8, crossLimit: .4, barsPitch: -.78, barsImpact: 3,
-  roughLoss: .04, caseOrTrickLoss: .15, impactLoss: .34, pitchLoss: .18, crossLoss: .19,
+  roughLoss: .04, caseLoss: .28, lateTrickLoss: .15, impactLoss: .34, pitchLoss: .18, crossLoss: .19,
 };
 
 /** A tight trough, rising wall, short top and steep backside. */
@@ -346,7 +346,9 @@ export class Rush {
     if (!touch) return window === 'normal';
     const cross = Math.abs(touch.cross) > Math.abs(this.whip) ? touch.cross : this.whip;
     this.#contact = { ...touch, cross, face: this.#flight, line: this.#line, window };
-    return window !== 'short' && touch.impact < LANDING.hardImpact && Math.abs(cross) <= LANDING.crossLimit;
+    // The authored transition already accounts for the designed load.
+    // A long touchdown has no such catch; judge it by the load on contact.
+    return window !== 'short' && (window !== 'long' || touch.impact < LANDING.hardImpact) && Math.abs(cross) <= LANDING.crossLimit;
   };
   #stroke: 'loaded' | 'scrubbed' | null = null;
 
@@ -964,7 +966,7 @@ export class Rush {
       if (cased) this.lastMiss = 'CASED IT';
       else if (cross > LANDING.crossLimit) this.lastMiss = 'SIDEWAYS · STRAIGHTEN UP';
       else if (l.misalign >= RUSH.cleanAngle) this.lastMiss = pitch > 0 ? 'NOSE HIGH' : 'NOSE LOW';
-      else if (load >= LANDING.hardImpact) this.lastMiss = 'LANDED FLAT · SPEED LOST';
+      else if (contact?.window === 'long' && load >= LANDING.hardImpact) this.lastMiss = 'LANDED FLAT · SPEED LOST';
     }
     const rolledNext = this.#flight && this.#flight !== contact?.face && this.#line === 'ROLL';
     if (this.#flight === contact?.face) this.#flight = null;
@@ -979,7 +981,8 @@ export class Rush {
       const crossLoss = LANDING.crossLoss * unit((cross - LANDING.crossLimit) / (1 - LANDING.crossLimit));
       // A case or missed trick puts a floor on the scrub; don't charge twice
       // for the same hard contact. Crooked pitch and yaw add their own losses.
-      const contactLoss = cased || contact?.lateTrick ? Math.max(impactLoss, LANDING.caseOrTrickLoss) : impactLoss;
+      const floor = cased ? LANDING.caseLoss : contact?.lateTrick ? LANDING.lateTrickLoss : 0;
+      const contactLoss = Math.max(impactLoss, floor);
       const loss = LANDING.roughLoss + contactLoss + pitchLoss + crossLoss;
       const retain = 1 - loss;
       b.vx *= retain;

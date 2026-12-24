@@ -68,11 +68,15 @@ it('banks aligned, controlled overshoots without the distance scrub, but keeps o
   expect(touchdown(32, 6, { authoredEnd: 30 }).r.lastBigSend).toBe(true);
 });
 
-it('charges aligned hard landings by load, not by distance or whether they hit the authored catch', () => {
-  const stations = [25, 31.5, 36, 42];
+it('preserves an in-window catch but charges a hard overshoot by load, not distance', () => {
+  const stations = [31.5, 36, 42];
   let lastRetain = 1;
   for (const load of [10.02, 10.55, 11.1, 11.7]) {
-    const inWindow = touchdown(stations[0]!, load).retain;
+    const catchLanding = touchdown(25, load);
+    expect(catchLanding.b.last?.clean).toBe(true);
+    expect(catchLanding.r.lastBigSend).toBe(false);
+    expect(catchLanding.retain).toBeGreaterThan(.98);
+    const near = touchdown(stations[0]!, load).retain;
     for (const x of stations) {
       const { b, r, retain } = touchdown(x, load);
       expect(b.crashed).toBe(false);
@@ -81,10 +85,10 @@ it('charges aligned hard landings by load, not by distance or whether they hit t
       expect(r.lastBigSend).toBe(false);
       expect(r.lastMiss).toBe('LANDED FLAT · SPEED LOST');
       expect(retain).toBeLessThan(lastRetain);
-      expect(retain).toBeCloseTo(inWindow, 3);
+      expect(retain).toBeCloseTo(near, 3);
       if (load === 10.02) expect(retain).toBeGreaterThan(.9);
     }
-    lastRetain = inWindow;
+    lastRetain = near;
   }
 });
 

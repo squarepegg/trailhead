@@ -158,9 +158,9 @@ it('can double, absorb, manual or drive off the same rolling terrain', () => {
 
 it('carries roller speed into the road gap, where pushing too hard costs the high line', () => {
   const gap = (pump: boolean) => {
-    const run = Run.solo(course, 229, 18);
+    const run = Run.solo(course, 229, 16);
     while (run.bike.x < 302 && !run.crashes && run.bike.time < 10) {
-      run.step(run.bike.x < 248 ? { ...pedal, pump: pump && run.bike.x < 237 } : rider(run));
+      run.step(run.bike.x < 248 ? { ...pedal, pump: pump && run.bike.x < 238.2 } : rider(run));
     }
     expect(run.bike.landings).toBe(1);
     return run;
@@ -402,7 +402,7 @@ it('keeps the race moving during a wipeout, then resets handling once and ends o
 
 it('lets a rider beat the field, clear all three transfers and replay the same race', () => {
   const run = new Run(course);
-  const aggressive = rushBot(18);
+  const aggressive = rushBot(17);
   const rec = new Recorder({ build: 'test', rider: 'test', source: A_LINE_RUSH.name, course: { now: DEMO_NOW, views: [], tune: {}, trail: A_LINE_RUSH.id }, at: 2 });
   const actions = new Set<string>();
   for (let tick = 0; !run.over && tick * STEP < 100; tick++) {
