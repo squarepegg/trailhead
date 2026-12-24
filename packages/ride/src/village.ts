@@ -16,7 +16,7 @@ import { schoolPanel } from './school.ts';
 import { signaturesPanel } from './signature.ts';
 import { stylePanel } from './style-book.ts';
 import { leaveRoom, roomsPanel } from './rooms.ts';
-import { openRange } from './open-range.ts';
+import { openRange, type PlazaVisit } from './open-range.ts';
 import './analysis-panel.css';
 import './room-ui.css';
 import './village.css';
@@ -106,7 +106,7 @@ export class Village implements Desk {
   get visible() { return this.#root.open || !!this.#range; }
   get exploring() { return !!this.#range; }
 
-  explore(start: 'base' | 'summit') {
+  explore(start: 'base' | 'summit', visit?: PlazaVisit) {
     this.hide();
     leaveRoom();
     const host = document.createElement('div');
@@ -114,10 +114,12 @@ export class Village implements Desk {
     document.body.append(host);
     this.#range = { host };
     try {
-      this.#range.dispose = openRange(host, start, this);
+      this.#range.dispose = openRange(host, start, this, visit);
     } catch (error) {
       if (this.#range?.host !== host) return;
-      this.message('Mountain unavailable', String(error), [['Try again', () => this.explore(start)]]);
+      const actions: [string, () => void][] = [['Try again', () => this.explore(start, visit)]];
+      if (visit) actions.push(['Back to Lift Plaza', visit.back]);
+      this.message('Mountain unavailable', String(error), actions);
     }
   }
 

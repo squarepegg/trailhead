@@ -1,3 +1,4 @@
+import { LIFT_ORANGE, LIFT_PLAZA } from '@viz/core';
 import * as THREE from 'three';
 import { BOTTOM, EDGE, TOP, SUMMIT, bridges, cable, chairX, grade, inGlade, jumps, lineAt, lines, marked, onSlab, type Hillside, type RangeRide } from './range-world.ts';
 
@@ -34,7 +35,7 @@ function landscape(scene: THREE.Scene, hill: Hillside, random: () => number) {
   scene.add(meadow);
 }
 
-function sign(scene: THREE.Scene, text: string, stripe: string, x: number, y: number, z: number) {
+function sign(scene: THREE.Scene, text: string, stripe: string, x: number, y: number, z: number, width = 4.8) {
   const canvas = document.createElement('canvas');
   canvas.width = 512; canvas.height = 128;
   const brush = canvas.getContext('2d')!;
@@ -47,12 +48,12 @@ function sign(scene: THREE.Scene, text: string, stripe: string, x: number, y: nu
   map.colorSpace = THREE.SRGBColorSpace;
   const sprite = new THREE.Sprite(new THREE.SpriteMaterial({ map }));
   sprite.position.set(x, y + 2.7, z);
-  sprite.scale.set(4.8, 1.2, 1);
+  sprite.scale.set(width, width / 4, 1);
   scene.add(sprite);
 }
 
 /** Static solids are batched by shape; colours, sizes and inclinations stay per instance. */
-export function makeScenery(scene: THREE.Scene, hill: Hillside) {
+export function makeScenery(scene: THREE.Scene, hill: Hillside, plaza = false) {
   let seed = 1977;
   const random = () => ((seed = Math.imul(seed, 1664525) + 1013904223) >>> 0) / 4294967296;
   scene.background = new THREE.Color(0xb5e4f1);
@@ -138,7 +139,14 @@ export function makeScenery(scene: THREE.Scene, hill: Hillside) {
       box(side * 4.4, grade(z) + .8, z, .72, 1.6, .75, 0xe98c32);
     }
     box(0, cable(z) + .44, z, 9.5, .45, .72, 0x314849);
-    if (z === 0 || z === SUMMIT) {
+    if (z === 0 && plaza) {
+      // Reskin the range's actual lower terminal, rather than placing a second lift on Main Street.
+      box(0, height + .82, z, 10.6, .46, 5.2, LIFT_ORANGE);
+      box(0, height + 1.15, z, 9.95, .2, 4.7, LIFT_ORANGE);
+      box(0, height + .47, z + 2.45, 10.2, .69, .18, 0x1d3640);
+      sign(scene, LIFT_PLAZA, LIFT_ORANGE, 0, height - 2.23, z + 2.62, 4.6);
+      box(0, .035, z + 3.8, 9.4, .032, .12, LIFT_ORANGE);
+    } else if (z === 0 || z === SUMMIT) {
       box(0, cable(z) + 1.05, z, 10.6, .85, 5.2, 0xb04d36);
       sign(scene, z === 0 ? 'Chair 01' : 'Summit', '#ffbc42', 0, cable(z) - 1.4, z + 2.64);
     }
