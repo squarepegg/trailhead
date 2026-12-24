@@ -3,6 +3,7 @@ import type { Course } from './course.ts';
 import { FORKS } from './forks.ts';
 import { hash01, type Surface } from './ink.ts';
 import { alpineCover, district, type District, type MountainBounds } from './landscape.ts';
+import { hasCanyonOutpost } from './lift-scenery.ts';
 import { isHairpin } from './plan.ts';
 import { riotLandmarks } from './riot-landmarks.ts';
 import { cliffSide, treadAt } from './tread.ts';
@@ -452,6 +453,7 @@ export function wildScenery(course: Course, world: THREE.Group, at: Surface, dir
   const riot = trail!.id === 'riot';
   const tight = knife || riot;
   const descent = course.activity?.living?.descent;
+  const outpost = hasCanyonOutpost(course);
   if (riot) riotLandmarks(course, world, at);
   const area = district(course);
   const wood = new THREE.MeshStandardMaterial({ vertexColors: true, flatShading: true, side: THREE.DoubleSide });
@@ -538,6 +540,7 @@ export function wildScenery(course: Course, world: THREE.Group, at: Surface, dir
       const x = start + (i & ~3) + 4 * hash01(seed + 17);
       if (x >= end) continue;
       const side = i % 2 ? 1 : -1;
+      if (outpost && side > 0 && x > ground.length - 38) continue;
       const density = riot ? riotCover(x, side) : knife ? x < 170 ? THREE.MathUtils.smoothstep(x, 155, 170)
         : x < 390 ? 1 - .72 * THREE.MathUtils.smoothstep(x, 380, 390)
         : x < 740 ? .28 : x < 1020 ? .62 : 1 : 0;

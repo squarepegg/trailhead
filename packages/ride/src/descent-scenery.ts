@@ -105,25 +105,29 @@ export function descentScenery(group: THREE.Group, course: Course, at: At, { rai
   }
 
   function river(x0: number, x1: number) {
-    const xyz: number[] = [], rgb: number[] = [], index: number[] = [], tint = new THREE.Color();
-    const cols = 14, rows = 26;
-    for (let row = 0; row <= rows; row++) for (let col = 0; col <= cols; col++) {
-      const i = xyz.length / 3, noise = hash01(i + 91);
-      const p = at(x0 + 1.5 + (x1 - x0 - 3) * col / cols, (row - rows / 2) * 1.2);
-      const edge = col < 2 || col > cols - 2, foam = edge || noise > .84;
-      p.y = course.ground.height((x0 + x1) / 2) + 2.6 + .3 * noise;
-      xyz.push(p.x, p.y, p.z);
-      tint.setHex(foam ? 0xe4fbf6 : 0x12a7b8).multiplyScalar(.75 + .4 * noise).toArray(rgb, i * 3);
-      if (row && col) index.push(i - cols - 2, i, i - cols - 1, i - cols - 2, i - 1, i);
-    }
-    const geometry = new THREE.BufferGeometry();
-    geometry.setAttribute('position', new THREE.Float32BufferAttribute(xyz, 3));
-    geometry.setAttribute('color', new THREE.Float32BufferAttribute(rgb, 3));
-    geometry.setIndex(index);
-    geometry.computeVertexNormals();
-    // Lit from within: the bottom of a canyon is in shadow all day, and this is what makes it look deep.
-    const water = new THREE.Mesh(geometry, new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.DoubleSide }));
-    water.userData.inkNoHull = true;
-    group.add(water);
+    const height = course.ground.height((x0 + x1) / 2) + 2.6;
+    riverRibbon(group, 26, 14, (u, v, noise) =>
+      at(x0 + 1.5 + (x1 - x0 - 3) * u, (v - .5) * 31.2).setY(height + .3 * noise));
   }
+}
+
+/** Faceted water and foam in one static batch, readable even in the canyon's shadow. */
+export function riverRibbon(group: THREE.Group, rows: number, cols: number,
+  at: (u: number, v: number, noise: number) => THREE.Vector3): void {
+  const xyz: number[] = [], rgb: number[] = [], index: number[] = [], tint = new THREE.Color();
+  for (let row = 0; row <= rows; row++) for (let col = 0; col <= cols; col++) {
+    const i = xyz.length / 3, noise = hash01(i + 91);
+    const p = at(col / cols, row / rows, noise);
+    const edge = col < 2 || col > cols - 2, foam = edge || noise > .84;
+    xyz.push(p.x, p.y, p.z);
+    tint.setHex(foam ? 0xe4fbf6 : 0x12a7b8).multiplyScalar(.75 + .4 * noise).toArray(rgb, i * 3);
+    if (row && col) index.push(i - cols - 2, i, i - cols - 1, i - cols - 2, i - 1, i);
+  }
+  const geometry = new THREE.BufferGeometry();
+  geometry.setAttribute('position', new THREE.Float32BufferAttribute(xyz, 3));
+  geometry.setAttribute('color', new THREE.Float32BufferAttribute(rgb, 3));
+  geometry.setIndex(index);
+  const water = new THREE.Mesh(geometry, new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.DoubleSide }));
+  water.userData.inkNoHull = true;
+  group.add(water);
 }

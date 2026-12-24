@@ -10,10 +10,11 @@ export function featuredTitle(id: FeaturedId): string {
   return id === 'event-flow' ? id : LIFT_TRAIL_NAMES[id];
 }
 
-export type FeaturedAction = readonly [label: string, activate: (event: MouseEvent) => void];
+export type FeaturedAction = readonly [label: string, activate: (event: MouseEvent) => void, retry?: boolean];
 
 interface Card {
   id: FeaturedId;
+  title?: string;
   heading: string;
   state: string;
   place?: LiftPlace;
@@ -38,7 +39,7 @@ export function featuredCard(initial: Card, actions: readonly FeaturedAction[], 
   const root = node('section', initial.place === 'summit' ? 'receipt featured-card featured-summit' : 'receipt featured-card');
   const top = node('div', 'featured-ticket');
   const heading = node('small', 'featured-kicker');
-  const title = node('h2', '', featuredTitle(initial.id));
+  const title = node('h2', '', initial.title ?? featuredTitle(initial.id));
   const state = node('span', 'featured-state');
   const clock = node('div', 'featured-clock');
   const clockLabel = node('small', '');
@@ -52,8 +53,9 @@ export function featuredCard(initial: Card, actions: readonly FeaturedAction[], 
   const notice = node('small', 'featured-source');
   notice.setAttribute('role', 'status');
   const row = node('div', 'featured-actions');
-  for (const [i, [label, activate]] of actions.entries()) {
+  for (const [i, [label, activate, retry]] of actions.entries()) {
     const button = node('button', i === 0 ? 'primary' : '', label);
+    if (retry) button.dataset.retry = '';
     button.onclick = activate;
     row.append(button);
   }
@@ -66,7 +68,7 @@ export function featuredCard(initial: Card, actions: readonly FeaturedAction[], 
   const { id, place } = initial;
   if (place) {
     const loop = node('div', 'featured-loop');
-    loop.innerHTML = liftMap(place, id === 'event-flow' ? undefined : id);
+    loop.innerHTML = liftMap(place, id);
     root.append(row, loop);
     if (place === 'summit') root.append(notice);
     root.append(detail);

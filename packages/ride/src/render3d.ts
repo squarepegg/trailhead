@@ -15,6 +15,7 @@ import type { Condition } from './mountain.ts';
 import { localName } from './locals.ts';
 import { raceVillage } from './landmarks.ts';
 import { hasLiftPlaza, liftScenery } from './lift-scenery.ts';
+import { CANYON_BLUFF, CANYON_CREEK, CANYON_OUTPOST_X, CANYON_RETURN } from './canyon-return.ts';
 import { mountCustomScenery } from './blueprint-scenery.ts';
 import { traverseScenery } from './traverse-scenery.ts';
 import { survey, type Site } from './high-country.ts';
@@ -1328,7 +1329,7 @@ export class Scene3D {
     // The featured jump line has extra race scenery and a rider. Use the
     // proven phone budget there without reducing detail on the backcountry.
     this.#low = this.#quality === 'low' || (this.#quality === null && this.#touch.matches &&
-      !!course.activity?.living?.descent && !course.trail?.wild);
+      (!!course.activity?.living?.descent && !course.trail?.wild || course.trail?.id === CANYON_RETURN.id));
     const shadow = this.#sun.shadow;
     const mapSize = this.#low ? 1024 : 2048;
     if (shadow.mapSize.x !== mapSize) {
@@ -1892,6 +1893,13 @@ function scatter<T>(sections: Map<number, T[]>, metres: number, item: T): void {
   else sections.set(key, [item]);
 }
 
+function canyonBluff(x: number, d: number): number {
+  const { smoothstep } = THREE.MathUtils;
+  return smoothstep(x, CANYON_BLUFF.from, CANYON_BLUFF.from + 7) *
+    (1 - smoothstep(x, CANYON_BLUFF.to - 6, CANYON_BLUFF.to)) *
+    smoothstep(d, 4, 8.4) * (1 - smoothstep(d, 16, 27));
+}
+
 /** Everything that stands still: terrain, trail, decks, signs, trees. */
 class Group3D {
   readonly group = new THREE.Group();
@@ -1904,6 +1912,7 @@ class Group3D {
   readonly #reach?: MountainBounds;
   readonly creekX?: number;
   readonly #barren: boolean;
+  readonly #canyonReturn: boolean;
   #night?: LightRace;
 
   lights(light: Condition, time: number, eye: THREE.Vector3): void {
@@ -1913,6 +1922,7 @@ class Group3D {
 
   constructor(course: Course, air?: MountainAir) {
     this.#course = course;
+    this.#canyonReturn = course.trail?.id === CANYON_RETURN.id;
     const wild = course.trail?.wild;
     this.#cambers = wild?.obstacles.filter((o): o is WildSpan => o.kind === 'camber') ?? [];
     const material = new THREE.MeshStandardMaterial({
@@ -1946,14 +1956,18 @@ class Group3D {
       };
       return;
     }
-    this.#crowds = course.trail?.downhill ? spectatorAreas(course) : [];
-    const lines = course.trail?.downhill ? linesFor(course.trail, course.plan, course.event) : [];
-    this.#sites = this.#barren ? [] : survey(course, this.#crowds, lines);
+    const trail = course.trail;
+    const racing = trail?.downhill && !this.#canyonReturn;
+    this.#crowds = racing ? spectatorAreas(course) : [];
+    const lines = racing ? linesFor(trail, course.plan, course.event) : [];
+    this.#sites = this.#barren || this.#canyonReturn ? [] : survey(course, this.#crowds, lines);
     this.creekX = this.#sites.find(s => s.kind === 'creek')?.x;
     const terrain = new THREE.Mesh(this.#terrain(lines), material);
     terrain.receiveShadow = true;
     terrain.userData.inkNoHull = true;
-    this.group.add(terrain, ...this.#decks(), ...this.#signs(), ...this.#flags(), ...this.#logs(), ...this.#rocks());
+    this.group.add(terrain);
+    if (!this.#canyonReturn) this.group.add(...this.#decks(), ...this.#signs(), ...this.#flags(), ...this.#logs());
+    this.group.add(...this.#rocks());
     if (!this.#barren) this.group.add(...this.#trees(air));
     // A repo lap's runs dressed for their repos' trail conditions (docs/TRAIL-CONDITIONS.md). Drawing only.
     if (!course.trail) conditionScenery(this.group, course, (x, d) => V(...this.at(x, d)), textPlane);
@@ -1963,7 +1977,7 @@ class Group3D {
       if (course.activity?.kind === 'freeride') traverseScenery(course, metres, textPlane, this.group);
       if (course.activity?.blueprint) mountCustomScenery(this.group, course, metres);
       this.#furniture(metres);
-      if (!this.#barren) {
+      if (!this.#barren && !this.#canyonReturn) {
         this.group.add(undergrowth(course, at, looseEdge));
         if (this.rushTrees.length && !reducedMotion()) this.group.add(brush(course, this.rushTrees, metres));
       }
@@ -1973,11 +1987,11 @@ class Group3D {
       const spray = tyreSpray(this.group, course, metres, this.creekX);
       const scarps = this.#scarps();
       if (scarps) this.group.add(scarps);
-      const village = raceVillage(course, at, textPlane, this.group, this.#sites);
+      const village = this.#canyonReturn ? undefined : raceVillage(course, at, textPlane, this.group, this.#sites);
       air.banks(course, at, this.rushTrees, terrain.material, this.group);
       const print = tyreInk(terrain.material);
       this.clock = (run, time) => {
-        village(run, time);
+        village?.(run, time);
         print(run);
         signature?.(run, time);
         living?.(run, time);
@@ -1987,6 +2001,10 @@ class Group3D {
   }
 
   #reserved(x: number, d: number): boolean {
+    if (this.#canyonReturn) {
+      if (d > 0 && d < 12) return x >= CANYON_OUTPOST_X - 8;
+      return x >= CANYON_BLUFF.from && d < 0 && d > -4.5;
+    }
     if (x > this.#course.ground.length - 46 && Math.abs(d) < 14) return true;
     for (const site of this.#sites) {
       const dx = Math.abs(site.x - x);
@@ -2108,6 +2126,15 @@ class Group3D {
         // Leave a shelf beside the shoulder for the cascade.
         const shelf = trail.id === 'talus-falls' ? THREE.MathUtils.smoothstep(off, 5.5, 9) : 1;
         hillside -= depth * shelf * (cliff + apron);
+      }
+      if (this.#canyonReturn && d > 0) {
+        const { smoothstep, lerp } = THREE.MathUtils;
+        // Let the creek sit on a shallow shelf next to the tread, then let
+        // the inside shoulder rise into the buttress that hides the lift.
+        const creek = smoothstep(Math.min(x - CANYON_CREEK.from + 5, CANYON_CREEK.to + 4 - x), 0, 5);
+        const bank = smoothstep(d, 4.2, 5.25) * (1 - smoothstep(d, 8.2, 10.4));
+        hillside = lerp(hillside, yb + CANYON_CREEK.height - .22, creek * bank);
+        hillside += canyonBluff(x, d) * (10.2 + .65 * fracture);
       }
       return road && ad < 24 ? THREE.MathUtils.lerp(y0, hillside, (ad - 12) / 12) : hillside;
     }
@@ -2388,7 +2415,8 @@ class Group3D {
           // of the drainage. Keep the packed edge a clean warm silhouette.
           const layers = Math.sin(0.93 * x + y * 3.1) + 0.5 * Math.sin(x * 2.1 - y * 1.4);
           if (ad < 9) {
-            const bare = d < 0 ? Math.min(1, open + 0.56 * Math.max(0, 1 - (ad - 3) / 4)) : open;
+            const bare = d < 0 ? Math.min(1, open + 0.56 * Math.max(0, 1 - (ad - 3) / 4)) :
+              this.#canyonReturn ? canyonBluff(x, e) : open;
             tmpc.lerp(feat.copy(granite).lerp(shale, THREE.MathUtils.smoothstep(layers, -0.74, 0.9)), bare);
           }
           if (d > 4) tmpc.lerp(valley, open * THREE.MathUtils.smoothstep(d, 4, 32) * 0.8);

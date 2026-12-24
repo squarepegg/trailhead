@@ -1,4 +1,5 @@
-import { appBase, Demo, durable, isFeaturedRepo, keepRideReceipt, keptNote, liftDestination, LIFT_PLAZA, LIFT_SUMMIT, loadGithub, buildViews, repoReportQuery, sameRepos, type ProjectView, type RideReceipt, type StorageLike } from '@viz/core';
+import { appBase, CANYON_OUTPOST, Demo, durable, isFeaturedRepo, keepRideReceipt, keptNote, liftDestination, LIFT_PLAZA, LIFT_SUMMIT, loadGithub, buildViews, repoReportQuery, sameRepos, type ProjectView, type RideReceipt, type StorageLike } from '@viz/core';
+import { CANYON_RETURN_START, canyonReturnCourse } from './canyon-return.ts';
 import { rideCue } from './coach.ts';
 import { journeyName, rememberJourney } from './journey.ts';
 import { featuredSurvey, frozenFeaturedSurvey, openTrail, refreshFeaturedSurvey, type FeaturedSurvey } from './living-panel.ts';
@@ -125,6 +126,7 @@ interface Built {
 let pending: Built | null = null;
 let status = '';
 let run: Run | null = null;
+let canyonReturn: { origin: Run; course: Course; ticks: number } | undefined;
 let built: Built | null = null;
 /** Builds the course again from the same repos: with `?tune`, R does this so grade changes take effect. */
 let rebuild: (() => Built) | null = null;
@@ -156,7 +158,7 @@ if (params.has('tune')) {
     { 'rebuild course (R)': restart },
     // A slider moved mid-run changes the sim from the next tick: the recording logs it so a replay does the same.
     (section, key, value) => {
-      if (!playback && phase === 'run') recording?.recorder.tune(tunableName.get(section) ?? '?', key, value);
+      if (!playback && !canyonReturn && phase === 'run') recording?.recorder.tune(tunableName.get(section) ?? '?', key, value);
     },
   );
 }
@@ -413,7 +415,9 @@ function featuredReceipt(id: FeaturedId) {
   const focus = a ? lap?.report(r, null).focus : park?.focus;
   const section = r.section ?? choice ?? focus ?? r.course.stretches[0]!.sections.findIndex(s => s.kind === 'send');
   const target = r.course.stretches[0]!.sections[section];
-  const lift = r.over && !r.dead && !r.practice && tape?.run.at === 2 ? liftDestination(id) : undefined;
+  const fullLap = r.over && !r.dead && !r.practice && tape?.run.at === 2;
+  const lift = fullLap ? liftDestination(id) : undefined;
+  const outpost = fullLap && id === 'event-flow';
   const next = FEATURED[(FEATURED.indexOf(id) + 1) % FEATURED.length]!;
   const retry = () => {
     if (a) retrySection(a, section);
@@ -432,9 +436,10 @@ function featuredReceipt(id: FeaturedId) {
   };
   const sectionLabel = choice === section ? r.course.trail?.choice?.line.name : target?.label;
   const sectionAction: FeaturedAction = [sectionLabel ? choiceRetryLabel(sectionLabel) : 'Retry section', retry];
-  const lapAction: FeaturedAction = [r.section !== undefined ? 'Full trail' : 'Ride again', again];
+  const lapAction: FeaturedAction = [r.section !== undefined ? 'Full trail' : 'Ride again', again, outpost];
   const actions = r.section !== undefined ? [sectionAction, lapAction] : target ? [lapAction, sectionAction] : [lapAction];
-  actions.push(lift
+  if (outpost) actions.unshift(['Ride to Lift Plaza', () => startCanyonReturn(r)]);
+  else actions.push(lift
     ? [`Take the lift to ${featuredTitle(lift)}`, event => openFeatured(lift, { via: 'lift', tap: featuredTap(event) })]
     : [`Next trail: ${featuredTitle(next)}`, () => openFeatured(next)]);
   const more: FeaturedAction[] = [];
@@ -457,16 +462,69 @@ function featuredReceipt(id: FeaturedId) {
     park!.medal ? `${park!.medal[0]!.toUpperCase()}${park!.medal.slice(1)} medal${park!.mastered ? ' · Challenge complete' : ''}` : '',
   ];
   if (r.dead) detail.unshift(r.lastCrash ? CRASH_TEXT[r.lastCrash] : 'Try the approach again.');
+  if (outpost) detail.unshift('Lap complete. The riverside return is untimed.');
   const trail = a?.living;
-  desk.feature('result', featuredCard({ id, heading: lift ? LIFT_PLAZA : 'Finish corral',
-    place: lift ? 'plaza' : undefined,
+  desk.feature('result', featuredCard({ id, heading: outpost ? CANYON_OUTPOST : lift ? LIFT_PLAZA : 'Finish corral',
+    place: outpost ? 'outpost' : lift ? 'plaza' : undefined,
     state: r.dead ? 'Did not finish' : r.practice ? 'Section complete · Unranked' :
       park?.personalBest ? 'Personal best!' : park?.exhibition || repoDetail[0]?.startsWith('Modified physics') ? 'Unranked lap' : 'Trail complete',
     time: r.dead ? undefined : park?.time ?? r.bike.time,
     timeLabel: r.section !== undefined ? 'Section time' : 'Lap time',
     detail,
-  }, actions, more, undefined, trail && (trail === reportTrail || (id === 'trailhead' && lift)) ?
+  }, actions, more, undefined, trail && (trail === reportTrail || outpost || (id === 'trailhead' && lift)) ?
     { action: [BACK_TO_REPORT, () => backToRepo(trail, r)], prominent: true } : undefined).root);
+}
+
+function startCanyonReturn(origin: Run): void {
+  canyonReturn ??= { origin, course: canyonReturnCourse(), ticks: 0 };
+  canyonReturn.ticks = 0;
+  desk.hide();
+  sound.unlock();
+  view.ghost = undefined;
+  keys.clear();
+  keys.forget();
+  clock.reset();
+  run = new Run(canyonReturn.course, TUNING, CANYON_RETURN_START, 12, false, { practice: true });
+  watch(run);
+  phase = 'run';
+}
+
+function restoreCanyonResult(): Run | undefined {
+  if (!canyonReturn) return;
+  const origin = canyonReturn.origin;
+  canyonReturn = undefined;
+  run = origin;
+  phase = 'over';
+  keys.clear();
+  view.ghost = ghost?.run;
+  watch(origin);
+  sound.update(null, 0, false);
+  return origin;
+}
+
+function canyonArrival(): void {
+  keys.clear();
+  sound.update(null, 0, false);
+  const trail = canyonReturn!.origin.activity!.living!;
+  desk.feature('result', featuredCard({
+    id: 'event-flow', title: LIFT_PLAZA, heading: 'Backcountry return',
+    place: 'plaza', state: `Arrived from ${CANYON_OUTPOST}`,
+    detail: ['The chair is running. Your canyon lap is unchanged.'],
+  }, [
+    ['Take the lift to A-Line', event => {
+      restoreCanyonResult();
+      openFeatured('a-line-rush', { via: 'lift', tap: featuredTap(event) });
+    }],
+    ['Canyon results', () => { restoreCanyonResult(); featuredReceipt('event-flow'); }],
+  ], [], undefined, {
+    action: [BACK_TO_REPORT, () => backToRepo(trail, restoreCanyonResult())],
+  }).root);
+}
+
+function exitCanyonReturn(): boolean {
+  if (!restoreCanyonResult()) return false;
+  featuredReceipt('event-flow');
+  return true;
 }
 
 function shareFeaturedPark(id: FeaturedId) {
@@ -775,6 +833,7 @@ function showMountainAddress(): void {
 }
 
 function village(page: 'mountain' | 'trails' = 'mountain'): void {
+  restoreCanyonResult();
   phase = 'ready';
   result = tape = undefined;
   keys.clear();
@@ -851,7 +910,7 @@ function watch(r: Run): void {
 }
 
 function apply(b: Built): void {
-  if (phase === 'run' || playback) {
+  if (phase === 'run' || playback || canyonReturn) {
     pending = b;
     return;
   }
@@ -1015,7 +1074,7 @@ function review(index: number) {
 
 /** Watch a recording: its course, its tunables, its controls. Esc goes back to riding. */
 function play(json: unknown, name: string, returnTo?: string): void {
-  if (inPhoto || (!playback && phase === 'run' && run?.activity?.kind === 'room')) return;
+  if (canyonReturn || inPhoto || (!playback && phase === 'run' && run?.activity?.kind === 'room')) return;
   // Replacing or restarting a film must not change where Esc or the final frame takes us.
   const origin = playback?.origin;
   returnTo ??= playback?.returnTo;
@@ -1136,6 +1195,7 @@ async function readRecording(f: File): Promise<void> {
 
 /** All restart gestures obey the same entry rules, including the tuning panel. */
 function restart(): void {
+  if (canyonReturn) return startCanyonReturn(canyonReturn.origin);
   const a = !playback && phase === 'run' ? run?.activity : undefined;
   if (inPhoto || a?.kind === 'hardcore' || a?.kind === 'room' || a?.kind === 'league') return;
   if (a && festival) {
@@ -1163,6 +1223,7 @@ function restart(): void {
 
 /** Start a run; `force` (the R key) also abandons one in progress. In a playback, R plays it again from the start. */
 function start(force = false): void {
+  if (canyonReturn) return;
   if (playback) {
     if (force) play(playback.p.rec, playback.name, playback.returnTo);
     return;
@@ -1194,7 +1255,13 @@ addEventListener('keydown', (e) => {
   if (inPhoto) return;
   if (desk.visible) {
     if (e.code === 'KeyR' && !e.repeat && phase === 'over' && !playback) {
-      const retry = document.querySelector<HTMLButtonElement>('dialog[open][data-room=result] .featured-actions .primary');
+      if (canyonReturn) {
+        e.preventDefault();
+        restart();
+        return;
+      }
+      const row = document.querySelector('dialog[open][data-room=result] .featured-actions');
+      const retry = row?.querySelector<HTMLButtonElement>('[data-retry]') ?? row?.querySelector<HTMLButtonElement>('.primary');
       if (retry) {
         e.preventDefault();
         retry.click();
@@ -1243,6 +1310,7 @@ addEventListener('keydown', (e) => {
       }
     }
   }
+  if (canyonReturn && ['KeyP', 'KeyO', 'KeyI', 'Backspace'].includes(e.code)) return;
   if (e.code === 'KeyP' && !e.repeat && !playback) return save();
   if (e.code === 'KeyO' && !e.repeat) return openFile();
   if (lodge.visible) return;
@@ -1290,6 +1358,7 @@ addEventListener('keydown', (e) => {
     // Don't let the same key cancel the results dialog we just restored.
     e.preventDefault();
     if (playback) stopPlayback();
+    else if (exitCanyonReturn()) return;
     else if (reportTrail && run?.activity?.living === reportTrail) backToRepo(reportTrail);
     else if (run && featuredRide(run)) village();
     else if (run?.activity) {
@@ -1392,6 +1461,9 @@ function frame(now: number): void {
             requestAnimationFrame(frame);
             return;
           }
+        } else if (canyonReturn) {
+          run.step(assist(run, rideInput(thumbs.apply(keys.take())), options));
+          canyonReturn.ticks++;
         } else {
           const discovered = rush?.secret;
           const line = rush?.completedLine;
@@ -1453,6 +1525,11 @@ function frame(now: number): void {
         // A finish dialog can skip drawOverlay, leaving the prior frame's HUD behind it.
         if (rush) ctx.clearRect(0, 0, innerWidth, innerHeight);
         overAt = performance.now();
+        if (canyonReturn) {
+          canyonArrival();
+          requestAnimationFrame(frame);
+          return;
+        }
         if (!playback && rush) {
           if (liveRoom) {
             roomFinish(run);
@@ -1530,6 +1607,7 @@ function frame(now: number): void {
     }
     view.replay = !!playback;
     view.racePressure = racePressure;
+    view.untimed = !!canyonReturn;
     view.assisted = !playback && !run?.activity?.living?.descent && (options.line || options.brake || options.landing);
     if (scene3d.course !== run.course) scene3d.load(run.course);
     scene3d.render(view);
@@ -1546,7 +1624,7 @@ function frame(now: number): void {
       requestAnimationFrame(frame);
       return;
     }
-    if (!playback && !liveRoom && !stopped && phase === 'run' && rush) photograph(run);
+    if (!playback && !liveRoom && !canyonReturn && !stopped && phase === 'run' && rush) photograph(run);
     drawOverlay(view);
     // The trail chooser fills the start and end cards: no names floating over it.
     if (!spectator && !view.film && (!view.park || phase === 'run')) scene3d.drawLabels(ctx);
@@ -1568,8 +1646,8 @@ Object.assign(window, {
     play: (rec: unknown, name = 'recording') => play(rec, name),
     /** What the game is saying on screen right now (crashes, landings, saves), newest last. */
     get toasts() { return toasts.map((t) => t.text); },
-    /** Ticks recorded in the run in play. */
-    get ticks() { return recording?.recorder.ticks ?? 0; },
+    /** Physics ticks in the run in play; the untimed return is not recorded. */
+    get ticks() { return canyonReturn?.ticks ?? recording?.recorder.ticks ?? 0; },
     /** Ride a recording's course from its start point, on the keyboard: the playtest presses the recording's keys. */
     ride: (json: unknown) => {
       const rec = check(json);
@@ -1597,6 +1675,7 @@ Object.assign(window, {
   },
 });
 const thumbs = mountThumbs(keys, restart, () => {
+  if (exitCanyonReturn()) return;
   if (run?.activity?.kind === 'room') return leaveHeat();
   if (!playback && reportTrail && run?.activity?.living === reportTrail) return backToRepo(reportTrail);
   if (run && featuredRide(run)) return village();
