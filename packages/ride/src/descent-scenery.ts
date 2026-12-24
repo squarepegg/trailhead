@@ -41,6 +41,13 @@ export function descentScenery(group: THREE.Group, course: Course, at: At, { rai
     group.add(sign);
   }
 
+  const choice = course.trail?.choice;
+  if (choice) {
+    const { line, approach, safe } = choice;
+    gantry(approach + 3, `${safe.toUpperCase()} ↑`,
+      `${line.d > 0 ? '↗' : '↖'} ${line.name.toUpperCase()} · FAST`, '#78e3ba');
+  }
+
   for (const [i, pit] of course.ground.pits.entries()) {
     const chute = course.features.find(f => f.kind === 'chute' && f.x1 < pit.x0 && f.x1 > pit.x0 - 70);
     if (!i && chute) gantry(chute.x0 + 6, `${idleDays(t).toLocaleString('en-US')} DAYS`, 'SINCE THE LAST PUSH', '#ff8338');

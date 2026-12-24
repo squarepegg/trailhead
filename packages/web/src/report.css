@@ -79,3 +79,83 @@
   #mountain-report aside { display: block; overflow: auto; overscroll-behavior: contain; }
   #mountain-report .mr-body { overflow: visible; }
 }
+
+#mountain-report.mr-standalone {
+  --mr-ink: var(--site-ink);
+  --mr-paper: var(--site-paper);
+  --mr-line: var(--site-line);
+  position: static;
+  font-size: 15px;
+}
+#mountain-report.mr-standalone aside {
+  display: flex;
+  width: 100%;
+  max-height: none;
+  padding: clamp(10px, 2vw, 22px);
+  gap: 6px;
+  overflow: visible;
+  backdrop-filter: none;
+  color-scheme: light;
+}
+#mountain-report.mr-standalone :is(h1, h2) {
+  margin: 0;
+  font-family: var(--site-title);
+  font-size: clamp(22px, 3.8vw, 38px);
+  font-style: italic;
+  font-weight: 1000;
+  letter-spacing: -.045em;
+  line-height: 1.08;
+  text-transform: uppercase;
+}
+#mountain-report.mr-standalone h1 { font-size: clamp(18px, 2.8vw, 25px); }
+#mountain-report.mr-standalone h3 { color: #415c5c; }
+#mountain-report.mr-standalone small { color: #536565; font-size: 12px; }
+#mountain-report.mr-standalone .mr-body { overflow: visible; padding: 0; }
+#mountain-report.mr-standalone nav { gap: 4px; }
+#mountain-report.mr-standalone :is(button, a, input, select, summary) { min-height: 44px; }
+#mountain-report.mr-standalone :is(input, select) { color: var(--site-ink); background: #fff; }
+#mountain-report.mr-standalone :is(button, a) {
+  color: inherit;
+  background: #f6eedb;
+  font-weight: 700;
+}
+#mountain-report.mr-standalone :is(button, a, summary):hover { background: #ece0c2; }
+#mountain-report.mr-standalone :is(a, summary) { color: #285b61; }
+#mountain-report.mr-standalone :focus-visible { outline-color: #166cc5; }
+#mountain-report.mr-standalone button[aria-pressed='true'] {
+  color: var(--site-paper);
+  background: var(--site-ink);
+  border-color: var(--site-ink);
+}
+#mountain-report.mr-standalone :is(.mr-warning, .mr-building, .mr-pb) { color: #85451a; }
+#mountain-report.mr-standalone :is(.mr-news, .mr-race) { color: #1a6755; }
+#mountain-report.mr-standalone .mr-closed { color: #9c342d; }
+#mountain-report.mr-standalone .mr-bars i { background: #27846e; }
+#mountain-report.mr-standalone .mr-lead { margin-top: 10px; }
+#mountain-report.mr-standalone .mr-identity { font-weight: 700; }
+#mountain-report.mr-standalone .mr-ride {
+  border-color: transparent;
+  background: var(--site-orange);
+  color: var(--site-ink);
+  font-weight: 850;
+}
+#mountain-report.mr-standalone .mr-ride:hover { background: #ffab71; }
+#mountain-report.mr-standalone .mr-receipt {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 1px 12px;
+  margin-block: 8px 10px;
+  padding: 8px 10px;
+  border: 1px solid #b8cfc4;
+  border-left: 4px solid #216b59;
+  border-radius: 5px;
+  background: #e6f3e9;
+  color: var(--site-ink);
+}
+#mountain-report.mr-standalone .mr-receipt strong { font-size: clamp(16px, 3.5vw, 21px); font-variant-numeric: tabular-nums; }
+#mountain-report.mr-standalone .mr-receipt small { flex-basis: 100%; margin: 0; }
+@media (min-width: 670px) {
+  #mountain-report.mr-standalone .mr-destinations { justify-content: flex-start; }
+  #mountain-report.mr-standalone .mr-destinations .mr-ride { flex: 0 1 auto; min-width: 170px; }
+}

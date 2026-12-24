@@ -1,0 +1,118 @@
+.public-site {
+  --site-ink: #152e33;
+  --site-paper: #fffbed;
+  --site-orange: #ff893c;
+  --site-line: #d6d6bf;
+  --site-title: 'Arial Black', 'Helvetica Neue', system-ui, sans-serif;
+  --site-edge: clamp(14px, 4vw, 40px);
+  margin: 0;
+  min-height: 100dvh;
+  background: #152e33;
+  color: var(--site-paper);
+  font: 500 16px/1.45 system-ui, sans-serif;
+}
+.public-site *, .public-site *::before, .public-site *::after { box-sizing: border-box; }
+.public-site [hidden] { display: none; }
+.public-site a:focus-visible, .overlook-home:focus-visible { outline: 3px solid #76d8c5; outline-offset: 3px; }
+.site-mast, .site-home, .site-report {
+  width: min(calc(100% - var(--site-edge) * 2), 1100px);
+  margin-inline: auto;
+}
+.site-mast {
+  min-height: 64px;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  border-bottom: 1px solid #fffbed38;
+}
+.site-wordmark, .site-overlook, .site-action, .overlook-home {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 44px;
+  color: inherit;
+  text-decoration: none;
+  touch-action: manipulation;
+}
+.site-wordmark {
+  font: italic 1000 clamp(22px, 3vw, 30px)/1 var(--site-title);
+  letter-spacing: -.045em;
+  text-transform: uppercase;
+}
+.site-wordmark svg { width: clamp(30px, 5vw, 40px); height: auto; flex: none; }
+.site-overlook { padding: 0 4px; color: #c2e6de; font-size: 14px; font-weight: 700; text-align: right; }
+.site-overlook:hover { color: var(--site-orange); }
+.site-home { display: grid; align-items: center; gap: clamp(24px, 5vw, 66px); padding-block: clamp(24px, 6vw, 74px); }
+.site-hero h1, .site-story h2 {
+  margin: 0;
+  font-family: var(--site-title);
+  font-weight: 1000;
+  font-style: italic;
+  letter-spacing: -.065em;
+  text-transform: uppercase;
+}
+.site-hero h1 { font-size: clamp(42px, 10vw, 100px); line-height: .91; }
+.site-hero h1 span { display: block; }
+.site-kicker {
+  margin: 0 0 9px;
+  color: #ffc375;
+  font-size: 12px;
+  font-weight: 900;
+  letter-spacing: .14em;
+  text-transform: uppercase;
+}
+.site-intro { max-width: 37ch; margin: 12px 0 18px; color: #e1efeb; font-size: clamp(15px, 2.4vw, 20px); }
+.site-actions { display: flex; flex-wrap: wrap; gap: 10px; }
+.site-action {
+  padding: 8px 13px;
+  border: 1px solid currentColor;
+  border-radius: 6px;
+  font-size: 15px;
+  font-weight: 800;
+}
+.site-action:hover { background: #fffbed1a; }
+.site-action-primary { min-width: 76px; border-color: transparent; background: var(--site-orange); color: var(--site-ink); }
+.site-action-primary:hover { background: #ffb579; }
+.site-story {
+  position: relative;
+  padding: clamp(14px, 3vw, 30px);
+  border: 2px solid #101f23;
+  border-top: 5px solid var(--site-orange);
+  border-radius: 9px;
+  box-shadow: 0 5px #0c1e22;
+  background: var(--site-paper);
+  color: var(--site-ink);
+}
+.site-story h2 { font-size: clamp(25px, 4vw, 43px); line-height: 1; }
+.site-story p { margin: 10px 0; }
+.site-story .site-kicker { margin: 0 0 6px; color: #7c421f; }
+.site-story .site-repo { margin: 5px 0; color: #465b5b; font-size: 13px; font-weight: 750; }
+.site-story .site-action { width: fit-content; border-color: var(--site-line); background: #f3ead4; }
+.site-story .site-action:hover { background: #e9dbb8; }
+.site-story .site-action:focus-visible { outline-color: #166cc5; }
+.site-report { padding-block: clamp(10px, 2vw, 18px) 28px; }
+.overlook-home {
+  position: fixed;
+  top: max(12px, env(safe-area-inset-top));
+  left: max(12px, env(safe-area-inset-left));
+  z-index: 15;
+  padding: 6px 12px;
+  border: 1px solid #ffffff26;
+  border-radius: 9px;
+  background: #152e33;
+  color: #fffbed;
+  font: bold 13px system-ui, sans-serif;
+}
+.overlook-home:hover { background: #20434a; }
+.riding .overlook-home { display: none; }
+.overlook-perf .overlook-home { right: 12px; bottom: 75px; top: auto; left: auto; }
+@media (min-width: 670px) {
+  .site-home { grid-template-columns: minmax(0, 1.55fr) minmax(0, 1fr); }
+  .site-hero h1 { font-size: clamp(55px, 9vw, 100px); }
+}
+@media (max-height: 440px) {
+  .site-mast { min-height: 48px; }
+  .site-home { padding-block: 22px; }
+}

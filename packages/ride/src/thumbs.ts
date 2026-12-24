@@ -19,7 +19,11 @@ export function touchWords(text: string): string {
     .replace('D TO CATCH', 'STEER RIGHT TO CATCH');
 }
 
-export function mountThumbs(keys: Keys, restart: () => void, leave: () => void, switchView: () => void) {
+export function choiceRetryLabel(name: string): string {
+  return `Retry section: ${name}`;
+}
+
+export function mountThumbs(keys: Keys, restart: () => void, leave: () => void, switchView: () => void, retrySection: () => void) {
   const root = document.createElement('div');
   root.id = 'thumbs';
   root.hidden = true;
@@ -28,12 +32,16 @@ export function mountThumbs(keys: Keys, restart: () => void, leave: () => void, 
       <span aria-hidden="true">▶</span><span aria-hidden="true">▼</span><i></i>
     </div>
     <nav aria-label="Ride menu"><button data-retry>Retry</button><button data-exit aria-label="Leave ride">Exit</button>
-      <button data-view aria-label="First-person view" aria-pressed="false">POV</button></nav>
+      <button data-view aria-label="First-person view" aria-pressed="false">POV</button>
+      <button data-section-retry hidden></button></nav>
     <div class="thumb-actions" role="group" aria-label="Ride and tricks">
       <button data-upper></button><button data-side></button><button data-hold="Space">Crouch</button>
     </div>`;
   const upper = root.querySelector<HTMLButtonElement>('[data-upper]')!, side = root.querySelector<HTMLButtonElement>('[data-side]')!;
   const view = root.querySelector<HTMLButtonElement>('[data-view]')!, load = root.querySelector<HTMLButtonElement>('[data-hold="Space"]')!;
+  const retryLap = root.querySelector<HTMLButtonElement>('[data-retry]')!;
+  const section = root.querySelector<HTMLButtonElement>('[data-section-retry]')!;
+  let shownSection: string | undefined;
   const pad = root.querySelector<HTMLElement>('.thumb-pad')!;
   const knob = pad.querySelector('i')!;
   const clearButtons = bindHoldButtons(root, (code, held) => held ? keys.down(code) : keys.up(code));
@@ -83,11 +91,15 @@ export function mountThumbs(keys: Keys, restart: () => void, leave: () => void, 
   window.addEventListener('resize', clearStick);
   document.addEventListener('visibilitychange', () => { if (document.hidden) clearStick(); });
 
-  root.querySelector<HTMLButtonElement>('[data-retry]')!.onclick = () => {
-    clearStick();
-    clearButtons();
-    restart();
-  };
+  function retry(action: () => void) {
+    return () => {
+      clearStick();
+      clearButtons();
+      action();
+    };
+  }
+  retryLap.onclick = retry(restart);
+  section.onclick = retry(retrySection);
   root.querySelector<HTMLButtonElement>('[data-exit]')!.onclick = leave;
   view.onclick = switchView;
 
@@ -103,7 +115,7 @@ export function mountThumbs(keys: Keys, restart: () => void, leave: () => void, 
   return {
     /** `air`: high enough to trick, so Sprint and Brake give their places to the tricks.
      * `pop`: the bike rides low by itself, so the big button only loads a jump. */
-    show(active: boolean, air: boolean, firstPerson: boolean, pop: boolean) {
+    show(active: boolean, air: boolean, firstPerson: boolean, pop: boolean, sectionName: string | undefined, sectionOnly: boolean) {
       const hide = !active || !touch.matches;
       if (!hide) {
         // A whip needs a side to go to; with the stick centred the same button spins the bars.
@@ -113,6 +125,12 @@ export function mountThumbs(keys: Keys, restart: () => void, leave: () => void, 
         if (view.ariaPressed !== pressed) view.ariaPressed = pressed;
         const label = pop ? 'Pop' : 'Crouch';
         if (load.textContent !== label) load.textContent = label;
+        if (retryLap.hidden !== sectionOnly) retryLap.hidden = sectionOnly;
+        if (shownSection !== sectionName) {
+          shownSection = sectionName;
+          section.hidden = sectionName === undefined;
+          if (sectionName !== undefined) section.textContent = choiceRetryLabel(sectionName);
+        }
       }
       if (root.hidden === hide) return;
       root.hidden = hide;

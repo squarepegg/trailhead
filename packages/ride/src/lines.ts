@@ -16,6 +16,12 @@ export interface TrailLine {
   d: number;
   half: number;
   rise: number;
+  /** The lift comes from surveyed timber, not a second ramp on top of the deck. */
+  wood?: true;
+  /** Speed kept by a clean landing, in m/s. */
+  carry?: number;
+  /** Last station at which a rider may start the line. */
+  commit?: number;
 }
 
 export const CHUTE_LINE: TrailLine = { kind: 'chute', name: 'High chute', x0: 96, lip: 103, x1: 126, d: 1.28, half: .56, rise: 0 };
@@ -44,6 +50,7 @@ export function linesFor(trail: Trail, plan: Plan, event?: CrewEvent): readonly 
   const width = trail.track?.width ?? 1.1;
   if (event === 'jump') lines.push({ kind: 'kicker', name: 'Crew kicker', x0: 17, lip: 23, x1: 38, d: .55 * width, half: .42 * width, rise: .86 });
   if (event === 'storm') lines.push({ kind: 'storm', name: 'Windthrow', x0: 21, lip: 29, x1: 34, d: -.4 * width, half: .6 * width, rise: 0 });
+  if (trail.choice) lines.push(trail.choice.line);
   switch (trail.id) {
     case 'alpine-ridgeline': {
       // The granite lip feeds the unsigned lane. Leave the last 22 m for the catch.
@@ -187,7 +194,7 @@ export class LineRide {
     }
   }
 
-  step(b: Bike, start: number, offset: number, drive: number): void {
+  step(b: Bike, start: number, offset: number, drive: number, wood = false): void {
     for (let i = 0; i < this.#poles.length; i++) {
       const gate = this.#poles[i]!;
       if (gate.x > b.x) break;
@@ -198,7 +205,7 @@ export class LineRide {
     }
     for (const line of this.#lines) {
       if (b.x < line.x0) break;
-      if (this.active || start >= line.lip || !onLine(line, offset)) continue;
+      if (this.active || start >= line.lip || (line.commit !== undefined && start >= line.commit) || !onLine(line, offset)) continue;
       if (line.kind === 'log' || line.kind === 'storm') {
         if (b.x < line.lip) continue;
         const clearance = b.y - b.ground.height(b.x) - b.tuning.wheelRadius - b.tuning.wheelDrop - b.ext;
@@ -210,7 +217,7 @@ export class LineRide {
           b.w -= 1.6;
           return;
         }
-      } else if (line.rise && (start > line.x0 || !b.grounded)) continue;
+      } else if (line.wood ? !wood || !b.grounded || start > line.x0 + 2 : line.rise && (start > line.x0 || !b.grounded)) continue;
       this.active = line;
     }
     const line = this.active;
@@ -231,7 +238,7 @@ export class LineRide {
       return;
     }
     if (start < line.lip) {
-      if (!onLine(line, offset) || (line.rise && b.airTime > .04)) {
+      if (!onLine(line, offset) || line.wood && !wood || (line.rise && b.airTime > .04)) {
         b.y += this.#lift;
         b.angle += this.#pitch;
         if (line.rise && b.grounded) carry(b, -1.2);
@@ -269,7 +276,7 @@ export class LineRide {
     const rhythm = rhythmLanding(reach);
     const clean = b.last?.x === this.#touch && b.last.clean;
     const made = clean && this.#touch <= line.x1 && (line.kind !== 'triple' || rhythm !== null);
-    if (made) carry(b, line.kind === 'transfer' || line.kind === 'triple' && rhythm === 'triple' ? 2 : .9);
+    if (made) carry(b, line.carry ?? (line.kind === 'transfer' || line.kind === 'triple' && rhythm === 'triple' ? 2 : .9));
     else carry(b, -2);
     this.#end(made, line.kind === 'triple' && rhythm === 'triple' ? 'Clover triple' : line.name);
   }

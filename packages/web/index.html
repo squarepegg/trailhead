@@ -3,17 +3,49 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>Trailhead</title>
-    <link rel="stylesheet" href="/src/style.css" />
+    <meta name="theme-color" content="#152e33" />
+    <title>Your Mountain · Trailhead</title>
   </head>
-  <body>
-    <div id="app"></div>
-    <div id="hud"></div>
-    <div id="loading"><h1>TRAILHEAD</h1><div class="bar"><i></i></div><p>building the park…</p></div>
-    <footer id="credits">
-      Models: <a href="https://tevy.dev">tevy.dev</a> (CC0), <a href="https://quaternius.com">Quaternius</a> (CC0), bikes by
-      <a href="https://vinish.dev/free-3d-models/">vinish.dev</a> (<a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>, simplified, recoloured, with a triple-crown fork added to the enduro)
-    </footer>
-    <script type="module" src="/src/main.ts"></script>
+  <body class="public-site">
+    <header class="site-mast">
+      <a class="site-wordmark" href="./" aria-label="Your Mountain">
+        <svg viewBox="0 0 40 28" width="40" height="28" fill="none" aria-hidden="true">
+          <path d="M2 25 14 6l5 7 7-10 12 22H2Z" stroke="currentColor" stroke-width="2.5" stroke-linejoin="round" />
+          <path d="m26 4-6 12 7 2-9 7" stroke="#ff893c" stroke-width="2.5" stroke-linejoin="round" />
+        </svg>
+        Trailhead
+      </a>
+      <a id="site-overlook" class="site-overlook" href="?overlook">3D overlook</a>
+    </header>
+    <main id="public-home" class="site-home">
+      <section class="site-hero" aria-labelledby="site-title">
+        <p class="site-kicker">GitHub on two wheels</p>
+        <h1 id="site-title">Your <span>Mountain</span></h1>
+        <p class="site-intro">GitHub repositories become downhill trails. See what changed, then ride the repo.</p>
+        <div class="site-actions">
+          <a id="site-ride" class="site-action site-action-primary" href="ride/">Ride</a>
+          <a id="site-news" class="site-action" href="?report=changes&amp;user=squarepegg">See what changed</a>
+        </div>
+      </section>
+      <article class="site-story" aria-labelledby="site-featured">
+        <p class="site-kicker">Featured trail</p>
+        <h2 id="site-featured">Trailhead</h2>
+        <p class="site-repo">squarepegg/trailhead</p>
+        <p>The repository that builds this mountain has a trail of its own. Find its observed changes in the report, then take it downhill.</p>
+        <a class="site-action" href="?user=squarepegg&amp;report=repo&amp;repo=trailhead">Open trailhead report</a>
+      </article>
+    </main>
+    <main id="public-report" class="site-report" hidden></main>
+    <template id="overlook-shell">
+      <div id="app"></div>
+      <div id="hud"></div>
+      <div id="loading"><h1>TRAILHEAD</h1><div class="bar"><i></i></div><p>building the park…</p></div>
+      <a class="overlook-home" href="./">Your Mountain</a>
+      <footer id="credits">
+        Models: <a href="https://tevy.dev">tevy.dev</a> (CC0), <a href="https://quaternius.com">Quaternius</a> (CC0), bikes by
+        <a href="https://vinish.dev/free-3d-models/">vinish.dev</a> (<a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>, simplified, recoloured, with a triple-crown fork added to the enduro)
+      </footer>
+    </template>
+    <script type="module" src="/src/front.ts"></script>
   </body>
 </html>

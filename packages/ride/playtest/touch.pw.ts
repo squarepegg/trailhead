@@ -166,7 +166,7 @@ test('phone riders can pitch and perform tricks in the same jump', async ({ page
   for (const [width, height] of [[320, 640], [640, 320]] as const) {
     await page.setViewportSize({ width, height });
     await runTicks(page, 2);
-    const blocked = await controls.locator('.thumb-pad, button').evaluateAll(buttons => buttons.flatMap(button => {
+    const blocked = await controls.locator('.thumb-pad, button:not([hidden])').evaluateAll(buttons => buttons.flatMap(button => {
       const { x, y, right, bottom, width, height } = button.getBoundingClientRect();
       const target = document.elementFromPoint(x + width / 2, y + height / 2);
       return x < 0 || y < 0 || right > innerWidth || bottom > innerHeight || !button.contains(target) ? [button.textContent] : [];

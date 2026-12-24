@@ -32,9 +32,12 @@ soak runs nightly (see below).
 pnpm --filter @viz/ride dev        # http://localhost:5200
 ```
 
-- `/` opens the trail board on **Long rides**. The other groups are **Mountain singletrack** and **Short laps**. Number keys pick a
-  trail in the group shown, Enter takes the lift, Space drops straight in, Esc returns to the board. Conditions, assists and the riding
-  guide (every control) are under Ride setup. Practice is unranked and Backspace rewinds three seconds.
+- `/` opens **Your Mountain**: event-flow, trailhead and A-Line. Tap a card, then **Drop in**. A repo’s included or saved survey is
+  playable while GitHub refreshes; the edition displayed when you drop in stays fixed for retries. The finish card offers **Ride
+  again**, **Retry section** and **Next trail**, with film and analysis under **More**.
+- **Bike Park** opens the authored trail board. It has **Long rides**, **Mountain singletrack** and **Short laps**. Number keys pick
+  a trail in the group shown, Enter takes the lift and Space drops straight in. Conditions, assists and every control are under
+  Ride setup. Section practice is unranked and Backspace rewinds three seconds.
 - Downhill: hold Shift, the right stick button (R3), or Sprint on touch. The amber meter covers about six seconds of
   pedalling hard. Ease off to recover, or hold Space to tuck and cut drag on descents. Linking Flow also restores energy.
   Times, ghosts and recordings from before sprint are separate; medals, kit and frozen surveys carry over.
@@ -53,16 +56,20 @@ pnpm --filter @viz/ride dev        # http://localhost:5200
   These two use real surveys with included fallbacks if GitHub is unavailable. After 60 days without a push the line goes wild.
   The canyon grows up to 28 m; every 28 days the middle section rotates. A fresh push reopens the jump line. Old editions still ride
   as surveyed. On a phone, steer with the stick, hold Crouch and release up a ramp to pop. No Draw gestures.
+- Follow the main dirt on **event-flow**, or steer onto **Broken timber** and land its drop cleanly to keep speed. On **trailhead**,
+  ride the **Wide berm**, or aim for the turquoise **Inside transfer** and clear its notch on the next jump. Use **Retry section**
+  to start again before the choice without changing the survey or saving a ranked time.
 - `?tune` adds the tuning sliders. F swaps helmet and chase cameras. M mutes, R restarts.
 
 There is one view: the 2.5D ink scene (`render3d.ts`, `ink.ts`). It needs WebGL and says so if it can't start.
 
 ### One mountain
 
-Run `pnpm build` and then `pnpm --filter @viz/ride playtest:joined`. This drives the production dashboard, pins a repo,
-finishes by keyboard, checks its record and frozen edition on the dashboard, watches and drills a section and sends a
-ghost to another browser context. `pnpm --filter @viz/ride playtest mountain.pw.ts returns.pw.ts` tests standalone entry,
-missing history, restart, release and touch controls. A bot finishing is evidence of reachability, not of fun.
+Run `pnpm build` and then `pnpm --filter @viz/ride playtest:joined`. The public journey starts at **Your Mountain**, opens a repo
+change, checks that its merged PR shapes a jump, and returns to the same repo with the actual lap and frozen edition. It also
+checks the offline drop on a small phone. The older report flow still pins a repo, finishes by keyboard, watches and drills a
+section, and sends a ghost to another browser context. `pnpm --filter @viz/ride playtest mountain.pw.ts returns.pw.ts` checks
+standalone links and touch controls. A bot finishing is evidence of reachability, not of fun.
 
 With five first-time players, show only the dashboard. Ask which repository needs attention; record the time and reason.
 Observe first ride, voluntary retries, what cost them time and whether they return another day without a reminder.

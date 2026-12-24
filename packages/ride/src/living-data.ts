@@ -23,7 +23,7 @@ export interface LivingTrail {
   edition?: 'preview';
   demo?: true;
   /** Built by `descent.ts`. Older surveys keep the ground they were recorded on. */
-  descent?: true;
+  descent?: true | 'lines';
 }
 export type Repository = Pick<LivingTrail, 'id' | 'owner' | 'repo' | 'created' | 'pushed'>;
 
@@ -102,7 +102,7 @@ export function validSnapshot(x: unknown): x is LivingTrail {
   if ('health' in x && !validHealth(x.health)) return false;
   if ('edition' in x && (x.edition !== 'preview' || !x.health || x.commits || x.merges || riders.length)) return false;
   if ('demo' in x && (x.demo !== true || x.owner !== 'demo' || x.edition !== 'preview')) return false;
-  if ('descent' in x && (x.descent !== true || !x.prs)) return false;
+  if ('descent' in x && ((x.descent !== true && x.descent !== 'lines') || !x.prs)) return false;
   if ('prs' in x) {
     if (!Array.isArray(x.prs) || x.prs.length !== Math.min(x.merges, TABLES)) return false;
     const seen = new Set<number>();
@@ -298,7 +298,7 @@ async function readSurvey(owner: string, name: string, prior: LivingTrail | unde
   }, surveyed);
   const snapshot = { ...repo, surveyed, restored, commits, ...search, contributors,
     release: latest, health: recordedHealth(observed), race: false,
-    ...(shippedSurvey(repo.owner, repo.repo)?.id === repo.id ? { descent: true as const } : {}) };
+    ...(shippedSurvey(repo.owner, repo.repo)?.id === repo.id ? { descent: 'lines' as const } : {}) };
   if (!validSnapshot(snapshot)) throw badData();
   return snapshot;
 }

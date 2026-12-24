@@ -1,6 +1,8 @@
 import { DAY_MS } from '@viz/core';
 import { expect, it } from 'vitest';
+import { choiceSection, runIn } from './agenda.ts';
 import { assist } from './assist.ts';
+import { NO_INPUT, TUNING } from './bike.ts';
 import { canyonWidth, descentShape, idleDays, isQuiet } from './descent.ts';
 import { shippedSurvey } from './descent-pair.ts';
 import { raceGoal } from './dispatch.ts';
@@ -8,18 +10,20 @@ import { validSnapshot, type LivingTrail } from './living-data.ts';
 import { livingCourse, trailVersion } from './living.ts';
 import { DEFAULT_RIDE } from './mountain.ts';
 import { buildTrail } from './park.ts';
+import { Recorder, replay } from './replay.ts';
 import { Run } from './run.ts';
 import { A_LINE_RUSH, rushBot } from './rush.ts';
 import { HABITS, Thumb, type Habit } from './thumb.ts';
 import type { Course } from './course.ts';
 import type { Bot } from './bots.ts';
+import { wildControls } from './wild.ts';
 
 const now = Date.UTC(2026, 11, 23);
 const HELP = { ...DEFAULT_RIDE, landing: true };
 function repo(name: string, idle: number, merges: number): LivingTrail {
   const pushed = now - idle * DAY_MS, n = Math.min(6, merges);
   return { id: 77, owner: 'ada', repo: name, created: pushed - 30 * DAY_MS, pushed, surveyed: now, restored: false, commits: 3, merges,
-    contributors: [], release: null, race: false, health: { pushedAt: pushed }, descent: true,
+    contributors: [], release: null, race: false, health: { pushedAt: pushed }, descent: 'lines',
     prs: Array.from({ length: n }, (_, i) => ({ number: merges - n + i + 1, merged: pushed - (n - i) * 1000 })) };
 }
 const course = (living: LivingTrail) => livingCourse({ kind: 'living', trail: 'living', living });
@@ -126,6 +130,57 @@ it('pays the merge goal on every jump that carries a pull request', () => {
   expect(r.crashes).toBe(0);
   expect([...r.cleanMerges!].sort((a, b) => a - b)).toEqual(t.prs!.map(p => p.number));
   expect(raceGoal(t).passed(r)).toBe(true);
+});
+
+function rideChoice(c: Course, lane: 'safe' | 'fast' | 'brake' | 'late') {
+  const section = choiceSection(c)!;
+  const at = runIn(c, section), line = c.trail!.choice!.line;
+  const r = new Run(c, TUNING, at, 12, false, { practice: true, section });
+  const rec = new Recorder({ build: 'test', rider: 'test', source: 'choice', at,
+    course: { now, views: [], tune: {}, trail: 'living' } });
+  let tookLine = false;
+  while (!r.over && r.bike.time < 25) {
+    const b = r.bike, s = r.rush!;
+    const fast = lane !== 'safe' && (lane !== 'late' || b.x > (line.commit ?? line.x0 + 2) + 2);
+    const d = fast ? line.d : 0;
+    const steer = s.wild ? wildControls(r, 24, d, fast).steer :
+      Math.max(-1, Math.min(1, c.plan.turn(b.x + 2) * 18 - (s.offset - d) * 3 - s.heading * 7));
+    rec.step(r, assist(r, { ...NO_INPUT, steer: b.grounded ? steer : 0,
+      pedal: true, brake: lane === 'brake' && b.x >= line.lip - 27 && b.x < line.lip && b.speed > 7 }, HELP));
+    tookLine ||= s.activeLine === line.name;
+  }
+  return { r, tookLine, rec: rec.recording(r) };
+}
+
+it.each(['event-flow', 'trailhead'])('lets a safe lap finish but rewards a clean chosen line on %s', name => {
+  const snapshot = shippedSurvey('squarepegg', name)!;
+  const c = course(snapshot);
+  const { line, approach } = c.trail!.choice!;
+  const safe = rideChoice(c, 'safe'), fast = rideChoice(c, 'fast');
+  expect(runIn(c, fast.r.section!)).toBeLessThan(approach);
+  for (const { r, rec } of [safe, fast]) {
+    expect(r.over && !r.dead).toBe(true);
+    expect(r.crashes).toBe(0);
+    expect(replay(rec).outcome).toEqual(rec.expect);
+  }
+  expect(safe.tookLine).toBe(false);
+  expect(fast.tookLine).toBe(true);
+  expect(fast.r.rush!.completedLine).toBe(line.name);
+  expect(fast.r.bike.time).toBeLessThan(safe.r.bike.time - .05);
+  const late = rideChoice(c, 'late');
+  expect(late.tookLine).toBe(false);
+  expect(late.r.rush!.completedLine).not.toBe(line.name);
+
+  const old = { ...snapshot, descent: true as const };
+  expect(trailVersion(old)).not.toBe(trailVersion(snapshot));
+  expect(course(old).trail?.choice).toBeUndefined();
+});
+
+it('does not reward braking through the inside transfer', () => {
+  const c = course(shippedSurvey('squarepegg', 'trailhead')!);
+  const { r, tookLine } = rideChoice(c, 'brake');
+  expect(tookLine).toBe(true);
+  expect(r.rush!.completedLine).not.toBe(c.trail!.choice!.line.name);
 });
 
 it('ships a valid survey of each half of the pair, one quiet and one busy', () => {

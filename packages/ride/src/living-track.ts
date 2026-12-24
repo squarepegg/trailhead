@@ -40,7 +40,13 @@ export function trailVersion(t: LivingTrail): string {
  * The commit ridge grows at the bottom, never through an existing feature. */
 export function livingTrack(t: LivingTrail) {
   // Sport's light corner help, whatever the board says: a time is only comparable on the same handling.
-  if (t.descent) return buildTrail(descentTrack(t, identity(t)), undefined, 'sport');
+  if (t.descent) {
+    const course = buildTrail(descentTrack(t, identity(t)), undefined, 'sport');
+    const choice = course.trail?.choice;
+    // Signed offsets point into the turn on the cut; its outer bank stays open.
+    if (choice?.line.kind === 'transfer' && course.plan.turn(choice.approach + 19) < 0) choice.line.d *= -1;
+    return course;
+  }
   const seed = hash32(identity(t));
   const ridge = `${RIDGES[seed % RIDGES.length]} ${PASSES[(seed >>> 8) % PASSES.length]}`;
   const side = seed & 16 ? 1 : -1;

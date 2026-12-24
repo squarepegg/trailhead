@@ -271,11 +271,14 @@ function drawRush(v: View): void {
     `${run.score} ${run.score === 1 ? 'pt' : 'pts'} · ${run.lives} ${run.lives === 1 ? 'life' : 'lives'}`, W - 22, 54, 124);
   ctx.fillStyle = orange;
   const distance = `${Math.max(0, Math.round(run.finishX - b.x))} m`;
-  ctx.fillText(demo ? 'ESC · YOUR TURN' : v.replay ? 'ESC · EXIT REPLAY' : free ? 'K PIN · R RETRY' : run.practice ? 'BACKSPACE · −3 s' :
+  ctx.fillText(demo ? 'ESC · YOUR TURN' : v.replay ? 'ESC · EXIT REPLAY' : free ? 'K PIN · R RETRY' :
+    run.practice ? run.course.trail?.choice ? `UNRANKED · ${distance}` : 'BACKSPACE · −3 s' :
     `${v.assisted ? 'ASSIST · ' : ''}${rush.skips ? `${rush.skips} HIGH · ` : ''}${distance}`, W - 22, 71, 124);
 
   const section = run.section === undefined ? undefined : run.course.stretches[0]!.sections[run.section];
-  const banner = section ? `${b.x < section.x0 ? 'Run-in' : 'Practice'} · ${section.label} · ${distance}` : v.objective;
+  const banner = section && !run.course.trail?.choice
+    ? `${b.x < section.x0 ? 'Run-in' : 'Practice'} · ${section.label} · ${distance}`
+    : v.objective;
   if (banner) {
     ctx.textAlign = 'center';
     const width = Math.min(W - 30, ctx.measureText(banner).width + 24);

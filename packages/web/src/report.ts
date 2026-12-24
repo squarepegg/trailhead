@@ -1,4 +1,7 @@
-import { CONDITIONS, DAY_MS, DOWNHILL_PHYSICS, readEditions, readStamps, type ProjectView, type StorageLike, type TrailStamp } from '@viz/core';
+import {
+  CONDITIONS, DAY_MS, DOWNHILL_PHYSICS, isFeaturedRepo, readEditions, readStamps, rideQuery, takeRideReceipt,
+  type ProjectView, type RideReceipt, type StorageLike, type TrailStamp,
+} from '@viz/core';
 import { decorationOf } from './condition.ts';
 import {
   ReportHistory, activityDays, ciKnown, favoriteUsers, filterProjects, githubUser, projectKey, releaseCalendar, reportLinks, reportProjects, signalRows, type Filter,
@@ -12,6 +15,22 @@ const FILTERS: Record<Filter, string> = {
 };
 const PAGES = ['Trails', 'News', 'Calendar', 'Friends'] as const;
 type Page = typeof PAGES[number];
+
+const GITHUB = 'https://github.com/';
+const RECORD_LABELS = {
+  best: 'New personal best', held: 'Personal best still stands', unavailable: 'Result not saved', unranked: 'Unranked lap',
+};
+
+function reportRoute(params: URLSearchParams) {
+  const repo = params.get('repo');
+  if (!repo || !/^[a-z0-9_.-]+$/i.test(repo) || repo === '.' || repo === '..') return;
+  const demo = params.has('demo');
+  const owner = demo ? undefined : githubUser(params.get('user') ?? '');
+  if (!demo && !owner) return;
+  const identity = demo ? `Demo · ${repo}` : `${owner}/${repo}`;
+  const url = demo ? `/demo/${repo}` : GITHUB + identity;
+  return { repo, identity, url, key: url.toLowerCase(), demo, featured: !!owner && isFeaturedRepo(owner, repo) };
+}
 
 function node<K extends keyof HTMLElementTagNameMap>(tag: K, text = '', className = '') {
   const element = document.createElement(tag);
@@ -42,9 +61,29 @@ function date(at?: number): string {
   return new Date(at).toISOString().slice(0, 19).replace('T', ' ') + ' UTC';
 }
 
+function lapTime(time: number): string {
+  const hundredths = Math.round(time * 100);
+  return `${Math.floor(hundredths / 6000)}:${((hundredths % 6000) / 100).toFixed(2).padStart(5, '0')}`;
+}
+
 function best(stamp: TrailStamp): string {
-  const hundredths = Math.round(stamp.time * 100);
-  return `${Math.floor(hundredths / 6000)}:${((hundredths % 6000) / 100).toFixed(2).padStart(5, '0')}${stamp.clean ? ' · clean' : ''}`;
+  return lapTime(stamp.time) + (stamp.clean ? ' · clean' : '');
+}
+
+function rideResult(receipt: RideReceipt, personal: readonly TrailStamp[]) {
+  const result = node('div', '', 'mr-receipt');
+  result.role = 'region';
+  result.setAttribute('aria-label', 'Ride result');
+  if (receipt.outcome === 'dnf') {
+    result.append(node('strong', 'Did not finish (DNF)'));
+    return result;
+  }
+  result.append(node('strong', `Finished in ${lapTime(receipt.time)}`), node('span', RECORD_LABELS[receipt.record]));
+  if (receipt.record === 'held') {
+    const stamp = personal.find(s => s.version === receipt.version);
+    if (stamp) result.append(node('small', `Personal best on this edition · ${best(stamp)}`));
+  }
+  return result;
 }
 
 function activity(v: ProjectView, now: number) {
@@ -95,9 +134,18 @@ function badge(markdown: string) {
   return panel;
 }
 
-export function mountReport(opts: { ride: string; inspect: (v: ProjectView) => void }) {
+export function mountReport(opts: { ride: string; inspect?: (v: ProjectView) => void; host?: HTMLElement }) {
   const ride = new URL(opts.ride, location.href).href;
   const params = new URLSearchParams(location.search);
+  const standalone = opts.host !== undefined;
+  const owner = githubUser(params.get('user') ?? '') || (standalone || import.meta.env.VITE_DEMO === '1' ? 'squarepegg' : '');
+  let routeActive = standalone && params.get('report') === 'repo';
+  const route = routeActive ? reportRoute(params) : undefined;
+  const edition = params.get('edition');
+  let receipt: RideReceipt | undefined;
+  if (route && edition) {
+    try { receipt = takeRideReceipt(window.sessionStorage, route.url, edition); } catch { /* No access to this tab's receipt. */ }
+  }
   let storage: StorageLike | undefined;
   try { storage = window.localStorage; } catch { /* Use the in-memory visit. */ }
   let favorites: string[] = [];
@@ -110,30 +158,35 @@ export function mountReport(opts: { ride: string; inspect: (v: ProjectView) => v
   let views: readonly ProjectView[] = [];
   let observedAt = 0;
   let selected: string | undefined;
-  let page: Page = 'Trails';
+  let page: Page = standalone && params.get('report') === 'changes' ? 'News' : 'Trails';
   let stamps = new Map<string, TrailStamp[]>();
   let trailScroll = 0;
 
-  const root = node('div');
+  const root = node('div', '', standalone ? 'mr-standalone' : '');
   root.id = 'mountain-report';
   const panel = node('aside');
   panel.id = 'mountain-board';
   panel.setAttribute('aria-label', 'Mountain report');
-  panel.hidden = true;
+  panel.hidden = !standalone;
   const toggle = button('Mountain report', () => show(), 'mr-toggle');
   toggle.setAttribute('aria-expanded', 'false');
   toggle.setAttribute('aria-controls', panel.id);
   const header = node('header');
   const close = button('Close', hide);
-  const status = node('small');
+  const status = node('small', standalone ? 'Loading mountain data…' : '');
+  if (standalone) {
+    status.role = 'status';
+    status.setAttribute('aria-label', 'Mountain data');
+  }
   const warning = node('small', 'Storage unavailable · changes kept only in this tab.', 'mr-warning');
   const nav = node('nav');
   nav.setAttribute('aria-label', 'Report sections');
   const tabs = PAGES.map(p => button(p, () => {
     page = p;
     selected = undefined;
+    routeActive = false;
     render();
-    body.scrollTop = 0;
+    scrollReport();
   }));
   nav.append(...tabs);
   const search = node('input');
@@ -147,22 +200,31 @@ export function mountReport(opts: { ride: string; inspect: (v: ProjectView) => v
   tools.append(search, filter);
   const body = node('div', '', 'mr-body');
   body.tabIndex = -1;
-  header.append(node('h2', 'Mountain report'), close);
+  header.append(node(standalone ? 'h1' : 'h2', 'Mountain report'));
+  if (!standalone) {
+    header.append(close);
+    root.append(toggle);
+  }
   panel.append(header, status, warning, nav, tools, body);
-  root.append(toggle, panel);
-  document.body.append(root);
+  root.append(panel);
+  (opts.host ?? document.body).append(root);
   root.addEventListener('keydown', e => {
     // Don't let typing in the report trigger the mountain's M/R/V shortcuts.
     e.stopPropagation();
-    if (e.key === 'Escape' && !panel.hidden) {
+    if (e.key === 'Escape' && !panel.hidden && (selected || routeActive || !standalone)) {
       e.preventDefault();
-      if (selected) back(); else hide();
+      if (selected || routeActive) back(); else hide();
     }
   });
   for (const control of [search, filter]) control.addEventListener('input', () => {
     render();
-    body.scrollTop = 0;
+    scrollReport();
   });
+
+  function scrollReport(top = 0) {
+    if (standalone) window.scrollTo(0, top);
+    else body.scrollTop = top;
+  }
 
   function loadStamps() {
     stamps = new Map();
@@ -191,18 +253,20 @@ export function mountReport(opts: { ride: string; inspect: (v: ProjectView) => v
   }
 
   function open(v: ProjectView) {
-    if (panel.hidden || !selected) trailScroll = panel.hidden ? 0 : body.scrollTop;
+    if (panel.hidden || (!selected && !routeActive)) trailScroll = panel.hidden ? 0 : standalone ? window.scrollY : body.scrollTop;
+    routeActive = false;
     selected = projectKey(v);
-    opts.inspect(v);
+    opts.inspect?.(v);
     if (panel.hidden) show(); else render();
-    body.scrollTop = 0;
+    scrollReport();
     body.focus({ preventScroll: true });
   }
 
   function back() {
     selected = undefined;
+    routeActive = false;
     render();
-    body.scrollTop = trailScroll;
+    scrollReport(trailScroll);
     body.focus({ preventScroll: true });
   }
 
@@ -218,22 +282,41 @@ export function mountReport(opts: { ride: string; inspect: (v: ProjectView) => v
     return pin;
   }
 
+  function destinations(links: { ride?: string; repo?: string }, featured = false) {
+    const row = node('div', '', 'mr-row mr-destinations');
+    if (links.ride) row.append(link('Ride this trail', featured ? `${links.ride}&from=report` : links.ride, 'mr-ride'));
+    if (links.repo) row.append(link('GitHub', links.repo));
+    return row;
+  }
+
+  function detailLead(name: string, identity: string | undefined, links: { ride?: string; repo?: string }, featured: boolean, personal: readonly TrailStamp[]) {
+    const lead = node('div', '', 'mr-lead');
+    lead.append(node('h2', name));
+    if (identity) lead.append(node('small', identity, 'mr-identity'));
+    lead.append(destinations(links, featured));
+    if (routeActive && receipt) lead.append(rideResult(receipt, personal));
+    return lead;
+  }
+
   function inspect(v: ProjectView, now: number) {
     const key = projectKey(v);
     const links = reportLinks(v, demo, ride);
+    const personal = stamps.get(key) ?? [];
     const actions = node('div', '', 'mr-row');
     actions.append(button(`‹ ${page}`, back), pinButton(v));
-    const title = node('h2', v.name);
     const state = node('p', `${v.stage} · ${decorationOf(v.condition).label}`, `mr-${v.condition ?? 'open'}`);
-    const destinations = node('div', '', 'mr-row');
-    if (links.ride) destinations.append(link('Ride this trail', links.ride, 'mr-ride'));
-    if (links.repo) destinations.append(link('GitHub', links.repo));
-    body.append(actions, title, state, destinations);
+    if (standalone) {
+      const direct = routeActive ? route : undefined;
+      const identity = links.repo?.slice(GITHUB.length);
+      const [owner = '', repo = ''] = identity?.split('/') ?? [];
+      body.append(detailLead(direct?.repo ?? (repo || v.name), direct?.identity ?? identity, links, isFeaturedRepo(owner, repo), personal), state, actions);
+    } else {
+      body.append(actions, node('h2', v.name), state, destinations(links));
+    }
     if (v.condition === 'closed' && links.ride) body.append(node('small', 'Closed for CI · still rideable.'));
     const news = history.changes(v);
     if (news.length) body.append(node('p', news.join(' · '), 'mr-news'));
-    const personal = stamps.get(key) ?? [];
-    if (personal.length) body.append(node('p', `Latest personal best · ${best(personal[0]!)}`, 'mr-pb'));
+    if (personal.length && !(routeActive && receipt)) body.append(node('p', `Latest personal best · ${best(personal[0]!)}`, 'mr-pb'));
     const health = node('section');
     health.append(node('h3', 'Repository health'));
     for (const row of signalRows(v, now)) {
@@ -251,25 +334,43 @@ export function mountReport(opts: { ride: string; inspect: (v: ProjectView) => v
       for (const item of timeline) log.append(node('p', item.text), node('small', date(item.at)));
       body.append(log);
     }
-    if (!links.ride) return;
+    if (links.ride) trailHistory(v.url || v.path, links.ride, personal);
+    if (links.badge) body.append(badge(links.badge));
+  }
+
+  function unavailableRepo() {
+    if (!route) {
+      body.append(node('h2', 'Repository not specified'), node('p', 'Choose a trail or open a repository report from a valid link.'), button('‹ Trails', back));
+      return;
+    }
+    const personal = stamps.get(route.key) ?? [];
+    const query = route.featured ? rideQuery({ url: route.url, name: route.repo }, false) : null;
+    const run = query ? ride + query : undefined;
+    body.append(detailLead(route.repo, route.identity, { repo: route.demo ? undefined : route.url, ride: run }, route.featured, personal));
+    body.append(node('p', observedAt ? 'Repository details are not available in the current feed.' : 'Checking GitHub for repository details…'), button('‹ Trails', back));
+    if (run) trailHistory(route.url, run, personal);
+  }
+
+  function trailHistory(url: string, run: string, personal: readonly TrailStamp[]) {
     const archive = node('section');
     archive.append(node('h3', 'Your trail history'));
-    const editions = readEditions(storage, v.url || v.path).filter(e => e.version && !/[\uD800-\uDFFF]/u.test(e.version));
+    const editions = readEditions(storage, url).filter(e => e.version && !/[\uD800-\uDFFF]/u.test(e.version));
     if (!editions.length && !personal.length) archive.append(node('p', 'Ride this trail to save a version and earn your first stamp.'));
     for (const stamp of personal) {
       const row = node('div', '', 'mr-row');
       const saved = editions.some(e => e.version === stamp.version);
-      row.append(node('b', `${stamp.release ?? stamp.version} · ${best(stamp)}`, 'mr-pb'));
-      if (saved) row.append(link('Ride version', `${links.ride}&edition=${encodeURIComponent(stamp.version)}`));
+      const result = node('b', stamp.release ? `${stamp.release} Cup · ${best(stamp)}` : best(stamp), 'mr-pb');
+      result.title = `Edition ${stamp.version}`;
+      row.append(result);
+      if (saved) row.append(link('Ride version', `${run}&edition=${encodeURIComponent(stamp.version)}`));
       if (stamp.version.startsWith(`l2-${DOWNHILL_PHYSICS}-`) && stamp.challenge.startsWith('#line=')) row.append(link('Race ghost', ride + stamp.challenge));
       archive.append(row, node('small', `${stamp.rider} · ${date(stamp.at)}`));
     }
     for (const edition of editions) {
       if (personal.some(s => s.version === edition.version)) continue;
-      archive.append(link(`Ride ${edition.release ?? edition.label} · ${edition.merges} merges`, `${links.ride}&edition=${encodeURIComponent(edition.version)}`), node('small', date(edition.at)));
+      archive.append(link(`Ride ${edition.release ?? edition.label} · ${edition.merges} merges`, `${run}&edition=${encodeURIComponent(edition.version)}`), node('small', date(edition.at)));
     }
     body.append(archive);
-    if (links.badge) body.append(badge(links.badge));
   }
 
   function trails(now: number) {
@@ -339,6 +440,7 @@ export function mountReport(opts: { ride: string; inspect: (v: ProjectView) => v
   }
 
   function friends() {
+    const visitQuery = standalone ? '?report=trails&user=' : '?overlook&user=';
     const form = node('form', '', 'mr-row');
     const name = node('input');
     name.placeholder = 'GitHub username';
@@ -364,7 +466,7 @@ export function mountReport(opts: { ride: string; inspect: (v: ProjectView) => v
     form.addEventListener('submit', e => {
       e.preventDefault();
       const user = githubUser(name.value);
-      if (user) location.assign(`?user=${encodeURIComponent(user)}`);
+      if (user) location.assign(visitQuery + encodeURIComponent(user));
       else message.textContent = 'Enter a GitHub username, not a URL.';
     });
     form.append(name, visit, save);
@@ -376,7 +478,7 @@ export function mountReport(opts: { ride: string; inspect: (v: ProjectView) => v
         saveFavorites();
       });
       remove.setAttribute('aria-label', `Remove ${user}`);
-      row.append(link(`Visit ${user}`, `?user=${encodeURIComponent(user)}`), remove);
+      row.append(link(`Visit ${user}`, visitQuery + encodeURIComponent(user)), remove);
       body.append(row);
     }
     if (!favorites.length) body.append(node('p', 'No favorites saved yet.'));
@@ -384,14 +486,16 @@ export function mountReport(opts: { ride: string; inspect: (v: ProjectView) => v
 
   function render() {
     if (panel.hidden) return;
-    const v = selected ? views.find(view => projectKey(view) === selected) : undefined;
-    if (!v) selected = undefined;
-    warning.hidden = !history.temporary && !localOnly;
-    tools.hidden = !!v || page !== 'Trails';
+    const key = routeActive ? route?.key : selected;
+    const v = key ? views.find(view => projectKey(view) === key) : undefined;
+    if (!v && !routeActive) selected = undefined;
+    warning.hidden = !localOnly && (!scope || !history.temporary);
+    tools.hidden = routeActive || !!v || page !== 'Trails';
     for (const [i, tab] of tabs.entries()) tab.setAttribute('aria-pressed', String(PAGES[i] === page));
     body.replaceChildren();
     const now = Date.now();
     if (v) inspect(v, now);
+    else if (routeActive) unavailableRepo();
     else if (page === 'Trails') trails(now);
     else if (page === 'News') stories();
     else if (page === 'Calendar') calendar(now);
@@ -399,8 +503,8 @@ export function mountReport(opts: { ride: string; inspect: (v: ProjectView) => v
   }
 
   function update(next: readonly ProjectView[], simulated: boolean, text: string) {
-    status.textContent = simulated ? `Demo · ${text}` : text;
-    const owner = githubUser(params.get('user') ?? '') || (import.meta.env.VITE_DEMO === '1' ? 'squarepegg' : '');
+    const note = simulated ? `Demo · ${text}` : text;
+    if (status.textContent !== note) status.textContent = note;
     const mountain = simulated ? 'demo' : owner ? `github:${owner.toLowerCase()}` : 'local';
     const switched = scope !== mountain;
     if (switched) {
@@ -427,17 +531,20 @@ export function mountReport(opts: { ride: string; inspect: (v: ProjectView) => v
     views = reportProjects(next);
     observedAt = now;
     history.observe(views, now);
-    const changes = views.filter(v => history.changes(v).length).length;
-    toggle.textContent = changes ? `Report · ${changes} changed` : 'Mountain report';
-    if (switched || page !== 'Friends' || selected) render();
+    if (!standalone) {
+      const changes = views.filter(v => history.changes(v).length).length;
+      toggle.textContent = changes ? `Report · ${changes} changed` : 'Mountain report';
+    }
+    if (switched || page !== 'Friends' || selected || routeActive) render();
   }
 
   function refreshLogbook() {
-    if (panel.hidden || page === 'Friends' && !selected) return;
+    if (panel.hidden || (page === 'Friends' && !selected && !routeActive)) return;
     loadStamps();
     render();
   }
   addEventListener('storage', refreshLogbook);
   addEventListener('pageshow', e => { if (e.persisted) refreshLogbook(); });
+  if (standalone) refreshLogbook();
   return { update, open };
 }

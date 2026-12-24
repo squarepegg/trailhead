@@ -1,4 +1,4 @@
-import { DAY_MS, Demo, readEditions, readHealthCache, readStamps, type StorageLike } from '@viz/core';
+import { DAY_MS, Demo, readEditions, readHealthCache, readStamps, type StorageLike, type TrailStamp } from '@viz/core';
 import type { Desk } from './activity.ts';
 import { discover, survey, surveyByName, trailState, validSnapshot, type LivingTrail, type Repository } from './living-data.ts';
 import { fromView, trailVersion } from './living.ts';
@@ -6,17 +6,19 @@ import { archiveTrail, edition, friendBoard, personalGhost, raceGoal, savedRaces
 import { DEMO_NOW } from './course.ts';
 import { shippedSurvey } from './descent-pair.ts';
 import { isQuiet } from './descent.ts';
+import type { FeaturedAction, FeaturedRepo } from './featured-flow.ts';
 import { STEP } from './bike.ts';
 import { raceClock } from './mountain.ts';
 import type { Run } from './run.ts';
 
 const KEY = 'trailhead.living.v1';
 const CAPACITY = 12;
+const FEATURE_DATE = new Intl.DateTimeFormat(undefined, { timeZone: 'UTC' });
 type Entry = { trail: LivingTrail; best: number | null };
 
-function saved(): Entry[] {
+function saved(store: StorageLike | undefined): Entry[] {
   try {
-    const raw = localStorage.getItem(KEY);
+    const raw = store?.getItem(KEY);
     if (!raw || raw.length > 32_768) return [];
     const rows: unknown = JSON.parse(raw);
     if (!Array.isArray(rows) || rows.length > CAPACITY) return [];
@@ -25,8 +27,9 @@ function saved(): Entry[] {
   } catch { return []; } // Unavailable storage must not prevent an online survey.
 }
 
-function save(entries: Entry[]) {
-  try { localStorage.setItem(KEY, JSON.stringify(entries)); return true; }
+function save(store: StorageLike | undefined, entries: Entry[]) {
+  if (!store) return false;
+  try { store.setItem(KEY, JSON.stringify(entries)); return true; }
   catch { return false; }
 }
 
@@ -34,12 +37,23 @@ function browserStore() {
   try { return localStorage; } catch { return undefined; }
 }
 
-function observe(t: LivingTrail, entries: Entry[]) {
-  const previous = entries.find(e => e.trail.id === t.id && !!e.trail.demo === !!t.demo);
-  const next = [{ trail: t, best: null }, ...entries.filter(e => e !== previous)].slice(0, CAPACITY);
-  const { saved: archived, cup } = archiveTrail(browserStore(), t);
-  const persisted = save(next);
-  const message = previous ? changes(previous.trail, t) : `New trail · ${trailState(t)}`;
+function sameRepo(a: LivingTrail, b: LivingTrail) {
+  return a.id === b.id && !!a.demo === !!b.demo;
+}
+
+function recent(t: LivingTrail, entries: Entry[]): Entry[] {
+  const next = entries.filter(e => !sameRepo(e.trail, t));
+  next.unshift({ trail: t, best: null });
+  if (next.length > CAPACITY) next.length = CAPACITY;
+  return next;
+}
+
+function observe(t: LivingTrail, entries: Entry[], store: StorageLike | undefined) {
+  const previous = entries.find(e => sameRepo(e.trail, t));
+  const next = recent(t, entries);
+  const { saved: archived, cup } = archiveTrail(store, t);
+  const persisted = save(store, next);
+  const message = previous ? changes(previous.trail, t) || 'Survey current. No trail changes.' : `New trail · ${trailState(t)}`;
   return { entries: next, cup, note: message + (archived && persisted ? '' : ' · Storage unavailable. Ride before leaving.') };
 }
 
@@ -62,7 +76,7 @@ function changes(old: LivingTrail, next: LivingTrail) {
   if (next.release?.id !== old.release?.id) notes.push(next.release ? `${next.release.tag} Cup opened` : 'Cup closed');
   for (const rider of next.contributors) if (!old.contributors.includes(rider)) notes.push(`@${rider} joined the ride`);
   if (next.descent && trailVersion(next) !== trailVersion(old)) notes.push('New trail edition');
-  return notes.length ? notes.join(' · ') : 'Survey current. No trail changes.';
+  return notes.join(' · ');
 }
 
 function addSources(root: HTMLElement, t: LivingTrail) {
@@ -111,16 +125,96 @@ function cachedHealth(store: StorageLike | undefined, url: string) {
   for (const [name, h] of readHealthCache(store)) if (name.toLowerCase() === key) return h;
 }
 
+export interface FeaturedSurvey {
+  trail: LivingTrail;
+  note: string;
+  comparison?: string;
+  best?: number;
+  source: 'included' | 'saved' | 'live';
+}
+
+function featureNote(t: LivingTrail) {
+  const state = trailState(t);
+  if (isQuiet(t)) {
+    const pushed = t.health ? t.health.pushedAt : t.pushed;
+    return `${state} · Backcountry canyon · ${pushed === null ? 'No public push date' : `Last push ${FEATURE_DATE.format(pushed)}`}`;
+  }
+  const pr = t.prs?.at(-1);
+  return `${state} · ${pr ? `Latest merged PR #${pr.number} (${FEATURE_DATE.format(pr.merged)}) shapes a jump on this line` : 'No merged PRs in this survey'}`;
+}
+
+function describeFeatured(trail: LivingTrail, store: StorageLike | undefined, source: FeaturedSurvey['source']): FeaturedSurvey {
+  const url = trailUrl(trail).toLowerCase();
+  const version = trailVersion(trail);
+  let best: number | undefined;
+  let latest: TrailStamp | undefined;
+  for (const stamp of readStamps(store)) {
+    if (stamp.url.toLowerCase() !== url || stamp.release !== undefined) continue;
+    if (stamp.version === version && (best === undefined || stamp.time < best)) best = stamp.time;
+    if (!latest || stamp.at > latest.at) latest = stamp;
+  }
+
+  let comparison: string | undefined;
+  if (latest) {
+    if (latest.version === version) {
+      comparison = 'Same line as your latest saved ranked edition.';
+    } else {
+      const previous = edition(store, url, latest.version);
+      if (previous && previous.id === trail.id && !previous.race && previous.surveyed <= trail.surveyed) {
+        const difference = changes(previous, trail);
+        if (difference) comparison = `Compared with your latest saved ranked edition: ${difference}`;
+      }
+    }
+  }
+  return { trail, source, note: featureNote(trail), comparison, best };
+}
+
+export function frozenFeaturedSurvey(owner: string, repo: string, version: string, store: StorageLike | undefined): FeaturedSurvey | undefined {
+  const trail = edition(store, `https://github.com/${owner}/${repo}`, version);
+  if (trail?.descent && !trail.race) return describeFeatured(trail, store, 'saved');
+}
+
+/** Browsing the mountain only reads local data. The latest saved featured line is available offline. */
+export function featuredSurvey(repo: FeaturedRepo, store: StorageLike | undefined): FeaturedSurvey {
+  const included = shippedSurvey('squarepegg', repo)!;
+  const url = trailUrl(included);
+  const cached = saved(store).find(({ trail }) =>
+    trail.descent && sameRepo(trail, included) && trailUrl(trail).toLowerCase() === url,
+  )?.trail;
+  if (!cached) return describeFeatured(included, store, 'included');
+  // Upgrade the drop, not the archived version that older recordings still use.
+  return describeFeatured(cached.descent === true ? { ...cached, descent: 'lines' } : cached, store, 'saved');
+}
+
+/** Only the caller that still owns the preview may replace the saved survey. Drop archives the chosen edition. */
+export async function refreshFeaturedSurvey(prior: LivingTrail, store: StorageLike | undefined, signal: AbortSignal): Promise<FeaturedSurvey> {
+  signal.throwIfAborted();
+  const included = shippedSurvey(prior.owner, prior.repo);
+  if (!included || !sameRepo(prior, included)) throw new Error('No matching featured trail.');
+  const trail = await survey(prior, prior, signal, cachedHealth(store, trailUrl(prior)));
+  signal.throwIfAborted();
+  if (store) save(store, recent(trail, saved(store)));
+  return describeFeatured(trail, store, 'live');
+}
+
 /** Both the map and village drop into the same immutable survey. A failed refresh never selects a different repo. */
-export async function openTrail(params: URLSearchParams, desk: Desk, root: HTMLElement, store: StorageLike | undefined) {
+export async function openTrail(params: URLSearchParams, desk: Desk, root: HTMLElement, store: StorageLike | undefined, report?: FeaturedAction) {
   const repo = params.get('repo')!, owner = params.get('user') ?? 'squarepegg';
   const demo = params.has('demo');
   const url = demo ? `/demo/${repo}` : `https://github.com/${owner}/${repo}`;
   const version = params.get('edition');
-  const entries = saved();
+  const entries = saved(store);
   const shipped = demo ? undefined : shippedSurvey(owner, repo);
   const savedTrail = entries.find(e => trailUrl(e.trail).toLowerCase() === url.toLowerCase())?.trail;
-  const prior = shipped && !savedTrail?.descent ? shipped : savedTrail ?? shipped;
+  const prior: LivingTrail | undefined = shipped && !savedTrail?.descent ? shipped :
+    shipped && savedTrail?.id === shipped.id && savedTrail.descent === true ? { ...savedTrail, descent: 'lines' } : savedTrail ?? shipped;
+  const appendReport = () => {
+    if (!report) return;
+    const back = document.createElement('button');
+    back.textContent = report[0];
+    back.onclick = report[1];
+    root.append(back);
+  };
   root.textContent = `Surveying ${repo}…`;
   let t: LivingTrail | undefined;
   let note = '', cup: LivingTrail | undefined;
@@ -134,6 +228,7 @@ export async function openTrail(params: URLSearchParams, desk: Desk, root: HTMLE
       a.href = latest.href;
       a.textContent = 'Latest trail';
       root.append(a);
+      appendReport();
       return;
     }
     note = 'Frozen edition · not live data';
@@ -147,7 +242,7 @@ export async function openTrail(params: URLSearchParams, desk: Desk, root: HTMLE
         t = await surveyByName(owner, repo, prior, AbortSignal.timeout(20_000), cachedHealth(store, url));
       }
       if (!root.isConnected) return;
-      ({ note, cup } = observe(t, entries));
+      ({ note, cup } = observe(t, entries, store));
     } catch (err) {
       if (!root.isConnected) return;
       note = err instanceof Error && err.name === 'Error' ? err.message : 'Could not reach GitHub.';
@@ -182,6 +277,7 @@ export async function openTrail(params: URLSearchParams, desk: Desk, root: HTMLE
     race.onclick = () => start(snapshot);
     root.querySelector('.welcome')!.append(race);
   }
+  appendReport();
   addSources(root, trail);
   const back = document.createElement('button');
   back.textContent = 'Surveys & past editions';
@@ -190,7 +286,7 @@ export async function openTrail(params: URLSearchParams, desk: Desk, root: HTMLE
 }
 
 export function livingPanel(desk: Desk): HTMLElement {
-  let entries = saved();
+  let entries = saved(browserStore());
   const root = document.createElement('section');
   root.style.overflowWrap = 'anywhere';
   root.innerHTML = `<div class="welcome"><small>Public GitHub · Trail crew</small><h2>Living mountain</h2></div>
@@ -245,10 +341,11 @@ export function livingPanel(desk: Desk): HTMLElement {
 
   function update(repo: Repository) {
     void load(`Surveying ${repo.owner}/${repo.repo}…`, async signal => {
+      const store = browserStore();
       const previous = entries.find(e => !e.trail.demo && e.trail.id === repo.id);
-      const trail = await survey(repo, previous?.trail, signal, cachedHealth(browserStore(), `https://github.com/${repo.owner}/${repo.repo}`));
+      const trail = await survey(repo, previous?.trail, signal, cachedHealth(store, `https://github.com/${repo.owner}/${repo.repo}`));
       if (!root.isConnected) return;
-      const change = observe(trail, entries);
+      const change = observe(trail, entries, store);
       entries = change.entries;
       status.textContent = change.note;
       drawBoard();
@@ -332,7 +429,7 @@ export function livingPanel(desk: Desk): HTMLElement {
       if (!t.demo) card.append(button('Refresh', () => update(t)));
       card.append(button('Remove from recent', () => {
         entries = entries.filter(e => e.trail !== t);
-        status.textContent = save(entries) ? 'Survey removed.' : 'Storage unavailable. Could not remove the saved copy.';
+        status.textContent = save(browserStore(), entries) ? 'Survey removed.' : 'Storage unavailable. Could not remove the saved copy.';
         drawBoard();
       }));
       cards.append(card);

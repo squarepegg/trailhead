@@ -17,6 +17,22 @@ export function githubOwner(url: string): string | null {
   return /^https:\/\/github\.com\/([^/]+)\/[^/]+\/?$/.exec(url)?.[1] ?? null;
 }
 
+/** The public reports with a built-in survey and a shared downhill preview. */
+export function isFeaturedRepo(owner: string, repo: string): boolean {
+  if (owner.toLowerCase() !== 'squarepegg') return false;
+  const name = repo.toLowerCase();
+  return name === 'trailhead' || name === 'event-flow';
+}
+
+/** Return to a repo report, optionally pointing at the exact edition just ridden. */
+export function repoReportQuery(trail: { owner: string; repo: string; demo?: boolean }, edition?: string): string {
+  const q = new URLSearchParams(trail.demo ? { demo: '' } : { user: trail.owner });
+  q.set('report', 'repo');
+  q.set('repo', trail.repo);
+  if (edition !== undefined) q.set('edition', edition);
+  return `?${q}`;
+}
+
 /**
  * The game's query for a repo's run: its GitHub owner's repos with `repo` set. When the dashboard itself shows simulated repos (`demo`),
  * the game's simulated lap with `repo` set. Otherwise null: the game cannot build a repo with no GitHub address (a local-only or

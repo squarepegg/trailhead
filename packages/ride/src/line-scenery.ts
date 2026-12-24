@@ -44,8 +44,9 @@ export function lineScenery(course: Course, lines: readonly TrailLine[], at: (x:
   for (const line of lines) {
     const { kind, x0, lip, d, half } = line;
     // A pair of turquoise chevrons on the approach, repeated at the split.
-    if (enhanced && kind !== 'storm' && kind !== 'log') {
-      for (const x of [x0 - 12, x0 - 6, x0 - 1]) {
+    if ((enhanced || line === course.trail?.choice?.line) && kind !== 'storm' && kind !== 'log') {
+      const marks = line.commit === undefined ? [x0 - 12, x0 - 6, x0 - 1] : [x0 - 8, x0, x0 + 8, line.lip - 12, line.lip - 5];
+      for (const x of marks) {
         if (x < 0 || course.ground.pits.some(p => x >= p.x0 && x <= p.x1)) continue;
         const tip = point(x, d, .053);
         for (const dir of [-1, 1]) {

@@ -202,7 +202,10 @@ export class Rush {
   get gates(): number { return this.#routes.gates; }
   get kicker(): boolean { return this.#routes.kicker; }
   get activeLine(): string | null { return this.wild?.active ?? this.#routes.active?.name ?? null; }
-  get completedLine(): string | null { return this.wild?.completed ?? this.#routes.completed; }
+  get completedLine(): string | null {
+    if (this.trail.choice && this.#routes.completed) return this.#routes.completed;
+    return this.wild?.completed ?? this.#routes.completed;
+  }
   get failedLine(): string | null { return this.#routes.failed; }
   get missedLine(): boolean { return this.#routes.missed; }
   get checkGap() { return this.#routes.nearGap ? this.#routes.checkGap : undefined; }
@@ -846,7 +849,7 @@ export class Rush {
       b.surface === 'wood' || features.some(f => b.x + 0.5 >= f.x0 && b.x <= f.x1 &&
         (f.kind === 'swell' || f.kind === 'garden' || f.kind === 'logs' || f.kind === 'whoops' || f.kind === 'ledge')));
     this.handling.afterStep(b, c, touched ? airTime : 0, obstacle);
-    if (!b.crashed) this.#routes.step(b, start, this.offset, this.drive);
+    if (!b.crashed) this.#routes.step(b, start, this.offset, this.drive, this.wild?.surface === 'wood');
     // It can take more than a tick to unload the tyres after the impulse.
     if (this.#hopping && b.grounded && (airborne || b.vy <= b.vx * b.ground.slope(b.x))) this.#hopping = false;
     // Fast compression, slow extension. Use real contact travel, not the
