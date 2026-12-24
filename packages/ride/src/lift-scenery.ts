@@ -9,6 +9,24 @@ import { A_LINE_RUSH } from './rush.ts';
 type Surface = (x: number, d: number) => [number, number, number];
 type Board = (w: number, h: number, paint: (ctx: CanvasRenderingContext2D, w: number, h: number) => void) => THREE.Mesh;
 
+export interface LiftAnchor {
+  x: number;
+  d: number;
+  yaw: number;
+  up?: number;
+}
+
+/** Metres down and right of the native course, not the opposite slope's scenic stand-in. */
+export const summitAnchor: LiftAnchor = { x: 24, d: -3.7, yaw: .13, up: .55 };
+export const mergeFlagsAnchor: LiftAnchor = { x: 33, d: -4.3, yaw: -.18 };
+export function bigTableAnchor(course: Course): LiftAnchor | undefined {
+  const lip = course.features.find(f => f.kind === 'table' && f.lip !== undefined)?.lip;
+  return lip === undefined ? undefined : { x: lip + 2.1, d: -4.15, yaw: 0 };
+}
+
+/** Uphill strand meets the terminal's loading bay here, in model coordinates. */
+export const plazaGrip = { x: .66, y: 3.49, z: .33 } as const;
+
 const hex = (color: string) => Number.parseInt(color.slice(1), 16);
 const orange = hex(LIFT_ORANGE);
 const point = (x: number, y: number, z = 0) => new THREE.Vector3(x, y, z);
@@ -53,7 +71,7 @@ function mountBoard(group: THREE.Group, mesh: THREE.Mesh, x: number, y: number, 
 }
 
 /** Common Summit footprint and fascia, without putting anything across the tread. */
-function summitHut(group: THREE.Group, board: Board) {
+export function summitHut(group: THREE.Group, board: Board) {
   const { box, draw } = props();
   for (const x of [-1.03, 1.03]) for (const z of [-.87, .87]) {
     box(point(x, -1.02, z), .29, 2.69, .29, timber);
@@ -115,7 +133,7 @@ function landmarkBoard(group: THREE.Group, board: Board, landmark: { name: strin
 }
 
 /** Three swallowtails on a single shoulder, not gates flanking a possible fork. */
-function mergeFlags(group: THREE.Group, board: Board, remote: boolean) {
+export function mergeFlags(group: THREE.Group, board: Board, remote = false) {
   const { box, draw } = props();
   const cloth = facets(group);
   const color = hex(merge.color);
@@ -135,7 +153,7 @@ function mergeFlags(group: THREE.Group, board: Board, remote: boolean) {
 }
 
 /** Ice coping picks out the same rise, flat deck and downslope in both views. */
-function bigTable(group: THREE.Group, board: Board, remote: boolean) {
+export function bigTable(group: THREE.Group, board: Board, remote = false) {
   const { face, draw } = facets(group);
   const edge: readonly [number, number][] = [[-4.15, .08], [-1.8, 2.35], [1.6, 2.35], [4.15, .08]];
   const half = remote ? 1.07 : .61;
@@ -203,48 +221,9 @@ function canyonOutpost(group: THREE.Group, board: Board) {
   }), -2.034, 2.76);
 }
 
-/** One terminal design in each run's local frame. Nothing is added to the survey or to the racing line. */
-export function liftScenery(course: Course, at: Surface, board: Board, world: THREE.Group): void {
-  const transfer = course.trail?.id === CANYON_RETURN.id;
-  const outpost = hasCanyonOutpost(course);
-  const plaza = hasLiftPlaza(course);
-  if (!transfer && !outpost && !plaza) return;
-
-  function frame(name: string, x: number, d: number, yaw: number) {
-    const group = new THREE.Group();
-    group.name = name;
-    group.position.set(...at(x, d));
-    group.rotation.y = -course.plan.at(x).h - yaw;
-    world.add(group);
-    return group;
-  }
-  function sign(group: THREE.Group, w: number, h: number, x: number, y: number, z = 0) {
-    const mesh = board(w, h, (ctx, width, height) => {
-      ctx.fillStyle = signInk;
-      ctx.fillRect(0, 0, width, height);
-      ctx.fillStyle = LIFT_ORANGE;
-      ctx.fillRect(0, 0, width, height * .11);
-      ctx.fillStyle = '#fffbed';
-      ctx.textAlign = 'center';
-      ctx.textBaseline = 'middle';
-      ctx.font = `900 ${height * .65}px system-ui`;
-      ctx.fillText(group.name.toUpperCase(), width / 2, height * .56, width * .91);
-    });
-    mountBoard(group, mesh, x, y, z);
-  }
-
-  if (outpost || transfer) canyonOutpost(frame(CANYON_OUTPOST,
-    transfer ? CANYON_OUTPOST_X : course.ground.length - 11, 5.35, .25), board);
-  if (transfer) riverRibbon(world, 76, 8, (u, v, noise) => {
-    const x = CANYON_CREEK.from + (CANYON_CREEK.to - CANYON_CREEK.from) * v;
-    const width = 2.2 + .28 * Math.sin(x * .74);
-    const d = 6.75 + .32 * Math.sin(x * .39) + (u - .5) * width;
-    return point(...at(x, d)).setY(course.ground.height(x) + CANYON_CREEK.height + .035 * noise);
-  });
-  if (!transfer && !plaza) return;
-
-  // Right of the run-out and before the timing gate, so it reads from the saddle.
-  const terminal = frame(LIFT_PLAZA, course.ground.length - (transfer ? 11 : 18), 5.8, .25);
+/** The overview runs a real queue through the loading bay; the race has a static chair and cable stub. */
+export function liftPlaza(terminal: THREE.Group, board: Board, parked = true) {
+  terminal.name = LIFT_PLAZA;
   const { box, rail, draw } = props();
   box(point(1.35, -.67), 5.85, 1.56, 3.94, 0x675e50);
   box(point(1.36, .16), 5.9, .16, 3.97, steel);
@@ -254,46 +233,81 @@ export function liftScenery(course: Course, at: Surface, board: Board, world: TH
   box(point(2.29, 4.28), 3.55, .46, 4.42, orange);
   box(point(2.35, 4.59), 3.12, .2, 3.99, orange);
   box(point(.54, 4.03), .18, .69, 4.08, steel);
-  sign(terminal, 3.54, .62, .44, 4.03, -.19);
-
-  // A parked, empty chair in the loading bay and the uphill cable. Keep
-  // the tower and the return strand on the outside of the station.
-  const grip = point(.66, 3.49, .33), tower = point(-5.7, 5.57, 3.25);
-  rail(grip, tower, .055, steel);
-  rail(point(1.5, 3.57, 1.45), point(-5.7, 5.57, 3.95), .055, steel);
-  rail(point(-5.7, -1.68, 3.78), point(-5.7, 5.57, 3.78), .28, steel);
-  box(point(-5.7, 5.48, 3.59), .36, .2, 1.31, orange);
-  rail(grip, point(.66, 2.9, .33), .11, steel);
-  for (const z of [-.53, 1.19]) {
-    rail(point(.66, 2.9, .33), point(.69, 2.65, z), .079, steel);
-    rail(point(.69, 2.65, z), point(.68, 1.63, z), .079, steel);
+  const fascia = board(3.54, .62, (ctx, width, height) => {
+    ctx.fillStyle = signInk;
+    ctx.fillRect(0, 0, width, height);
+    ctx.fillStyle = LIFT_ORANGE;
+    ctx.fillRect(0, 0, width, height * .11);
+    ctx.fillStyle = '#fffbed';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.font = `900 ${height * .65}px system-ui`;
+    ctx.fillText(LIFT_PLAZA.toUpperCase(), width / 2, height * .56, width * .91);
+  });
+  mountBoard(terminal, fascia, .44, 4.03, -.19);
+  if (parked) {
+    // Keep the tower and the return strand on the outside of the station.
+    const grip = point(plazaGrip.x, plazaGrip.y, plazaGrip.z), tower = point(-5.7, 5.57, 3.25);
+    rail(grip, tower, .055, steel);
+    rail(point(1.5, 3.57, 1.45), point(-5.7, 5.57, 3.95), .055, steel);
+    rail(point(-5.7, -1.68, 3.78), point(-5.7, 5.57, 3.78), .28, steel);
+    box(point(-5.7, 5.48, 3.59), .36, .2, 1.31, orange);
+    rail(grip, point(.66, 2.9, .33), .11, steel);
+    for (const z of [-.53, 1.19]) {
+      rail(point(.66, 2.9, .33), point(.69, 2.65, z), .079, steel);
+      rail(point(.69, 2.65, z), point(.68, 1.63, z), .079, steel);
+    }
+    box(point(.38, 1.65, .33), .78, .16, 1.8, orange);
+    box(point(.72, 2.06, .33), .12, .72, 1.8, orange);
+    box(point(.65, 2.36, .33), .05, .085, 1.63, white);
   }
-  box(point(.38, 1.65, .33), .78, .16, 1.8, orange);
-  box(point(.72, 2.06, .33), .12, .72, 1.8, orange);
-  box(point(.65, 2.36, .33), .05, .085, 1.63, white);
   draw(terminal).userData.inkNoHull = true;
+}
+
+/** One terminal design in each run's local frame. Nothing is added to the survey or to the racing line. */
+export function liftScenery(course: Course, at: Surface, board: Board, world: THREE.Group): void {
+  const transfer = course.trail?.id === CANYON_RETURN.id;
+  const outpost = hasCanyonOutpost(course);
+  const plaza = hasLiftPlaza(course);
+  if (!transfer && !outpost && !plaza) return;
+
+  function frame(name: string, { x, d, yaw, up = 0 }: LiftAnchor) {
+    const group = new THREE.Group();
+    group.name = name;
+    group.position.set(...at(x, d));
+    group.position.y += up;
+    group.rotation.y = -course.plan.at(x).h - yaw;
+    world.add(group);
+    return group;
+  }
+
+  if (outpost || transfer) canyonOutpost(frame(CANYON_OUTPOST, {
+    x: transfer ? CANYON_OUTPOST_X : course.ground.length - 11, d: 5.35, yaw: .25,
+  }), board);
+  if (transfer) riverRibbon(world, 76, 8, (u, v, noise) => {
+    const x = CANYON_CREEK.from + (CANYON_CREEK.to - CANYON_CREEK.from) * v;
+    const width = 2.2 + .28 * Math.sin(x * .74);
+    const d = 6.75 + .32 * Math.sin(x * .39) + (u - .5) * width;
+    return point(...at(x, d)).setY(course.ground.height(x) + CANYON_CREEK.height + .035 * noise);
+  });
+  if (!transfer && !plaza) return;
+
+  // Right of the run-out and before the timing gate, so it reads from the saddle.
+  liftPlaza(frame(LIFT_PLAZA, { x: course.ground.length - (transfer ? 11 : 18), d: 5.8, yaw: .25 }), board);
   if (transfer) return;
 
   // Past the timing shelter and away from the right-hand marshal and side deck.
-  const summit = frame(LIFT_SUMMIT, 24, -3.7, .13);
-  summit.position.y += .55;
-  summitHut(summit, board);
-
+  summitHut(frame(LIFT_SUMMIT, summitAnchor), board);
   if (course.trail?.id === A_LINE_RUSH.id) {
-    const distant = frame(merge.name, 48, 6, .09);
     // Raise the marker above the foreground side deck on the steep drop-in.
-    distant.position.y += 3.3;
+    const distant = frame(merge.name, { x: 48, d: 6, yaw: .09, up: 3.3 });
     distant.scale.setScalar(1.45);
     mergeFlags(distant, board, true);
-    const upperTable = course.features.find(f => f.kind === 'table' && f.lip !== undefined);
-    if (upperTable?.lip !== undefined) {
-      const native = frame(table.name, upperTable.lip + 2.1, -4.15, 0);
-      bigTable(native, board, false);
-    }
+    const tableAnchor = bigTableAnchor(course);
+    if (tableAnchor) bigTable(frame(table.name, tableAnchor), board);
   } else {
-    mergeFlags(frame(merge.name, 33, -4.3, -.18), board, false);
-    const distant = frame(table.name, 46, 6.35, 1.08);
-    distant.position.y += 1.1;
+    mergeFlags(frame(merge.name, mergeFlagsAnchor), board);
+    const distant = frame(table.name, { x: 46, d: 6.35, yaw: 1.08, up: 1.1 });
     distant.scale.setScalar(1.2);
     bigTable(distant, board, true);
   }
