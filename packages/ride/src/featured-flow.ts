@@ -1,4 +1,4 @@
-import { liftMap, LIFT_TRAIL_NAMES, type LiftPlace } from '@viz/core';
+import { liftMap, LIFT_LANDMARKS, LIFT_TRAIL_NAMES, type LiftPlace } from '@viz/core';
 import { raceClock } from './mountain.ts';
 import './featured-flow.css';
 
@@ -23,6 +23,7 @@ interface Card {
   timeLabel?: string;
   detail: readonly string[];
   waypoint?: string;
+  summitExits?: boolean;
   /** Status of a repo survey, independent of what changed on the trail. */
   notice?: string;
 }
@@ -63,6 +64,13 @@ export function featuredCard(initial: Card, actions: readonly FeaturedAction[], 
   const back = report && node('button', 'featured-report', report.action[0]);
   root.append(top);
   if (initial.waypoint) root.append(node('p', 'featured-waypoint', initial.waypoint));
+  if (initial.summitExits) {
+    const exits = node('div', 'featured-exits');
+    exits.append(
+      node('span', '', `← ${LIFT_TRAIL_NAMES.trailhead} · ${LIFT_LANDMARKS.trailhead.name}`),
+      node('span', '', `${LIFT_TRAIL_NAMES['a-line-rush']} · ${LIFT_LANDMARKS['a-line-rush'].name} →`));
+    root.append(exits);
+  }
   if (back && report) {
     back.onclick = report.action[1];
     (report.prominent ? root : row).append(back);

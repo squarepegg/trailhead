@@ -1,3 +1,5 @@
+import { chairSag } from './chair-motion.ts';
+
 /** Metres, +Y up. The fall line is +Z, so +X is left looking down the mountain. */
 export interface BasePark {
   height(x: number, z: number): number;
@@ -102,8 +104,7 @@ export class Hillside {
 export const chairX = 1.8;
 /** Cable follows the pylons at 60 m intervals, not the ravine floor. */
 export function cable(z: number) {
-  const sag = Math.sin(Math.PI * z / 60);
-  return grade(z) + 4.7 + 5.6 * Math.min(1, -z / 60, (z - SUMMIT) / 60) - .95 * sag * sag;
+  return grade(z) + 4.7 + 5.6 * Math.min(1, -z / 60, (z - SUMMIT) / 60) - chairSag(z, 60);
 }
 
 export interface Pose { x: number; y: number; z: number; yaw: number; speed: number }

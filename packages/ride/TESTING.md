@@ -35,9 +35,10 @@ pnpm --filter @viz/ride dev        # http://localhost:5200
 - `/` opens **Your Mountain**: event-flow, trailhead and A-Line. Tap a card, then **Drop in**. A repo’s included or saved survey is
   playable while GitHub refreshes; the edition displayed when you drop in stays fixed for retries. The finish card offers **Ride
   again**, **Retry section** and the next ride, with film and analysis under **More**.
-- Finish `trailhead` or A-Line to arrive at **Lift Plaza**. **Take the lift** opens the other trail at **Summit**; tap **Drop in**
-  when ready. Check that the same orange station is visible just before both finishes. A crashed-out or practice run doesn't
-  show an arrival at the plaza.
+- Finish `trailhead` or A-Line to arrive at **Lift Plaza**. **Take the lift** gives a ten-second view of both trails on the way
+  to **Summit**. Try **Skip to Summit** immediately, or **Back to Lift Plaza** without losing the original result.
+  Check that the same orange station is visible just before both finishes and that **Merge Flags** and **Big Table** match the
+  Summit exits. Neither chair arrival nor skipping drops you in. Practice and crashed-out runs don't arrive at the plaza.
 - After the `event-flow` riverside return or either park finish, tap **Roll into the Village** and hold **Ride** down Main Street.
   Tap **Read Today on the Mountain** beside the board. Try the exact advertised line and report, then check that **Back to Lift
   Plaza** restores your previous result. Check portrait and landscape, with GitHub live and blocked.

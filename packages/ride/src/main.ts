@@ -7,6 +7,7 @@ import { acceptRace, archiveTrail, invite, join, markFinish, personalGhost, race
 import { FEATURED, featuredCard, featuredTitle, type FeaturedAction, type FeaturedId, type FeaturedRepo } from './featured-flow.ts';
 import type { LivingTrail } from './living-data.ts';
 import { mountTodayBoard } from './today-board.ts';
+import { rideChair } from './ride-chair.ts';
 import { BOARD_DIAMOND, boardLandmark, followBoardLandmark, type BoardLandmark } from './board-landmark.ts';
 import { mountGameMode } from './game-mode.ts';
 import { choiceRetryLabel, mountThumbs, touchWords } from './thumbs.ts';
@@ -129,6 +130,7 @@ let pending: Built | null = null;
 let status = '';
 let run: Run | null = null;
 let canyonReturn: { origin: Run; course: Course; ticks: number } | undefined;
+let chairOpen = false;
 let built: Built | null = null;
 /** Builds the course again from the same repos: with `?tune`, R does this so grade changes take effect. */
 let rebuild: (() => Built) | null = null;
@@ -459,7 +461,7 @@ function featuredReceipt(id: FeaturedId) {
   const actions = r.section !== undefined ? [sectionAction, lapAction] : target ? [lapAction, sectionAction] : [lapAction];
   if (outpost) actions.unshift(['Ride to Lift Plaza', () => startCanyonReturn(r)]);
   else actions.push(lift
-    ? [`Take the lift to ${featuredTitle(lift)}`, event => openFeatured(lift, { via: 'lift', tap: featuredTap(event) })]
+    ? [`Take the lift to ${featuredTitle(lift)}`, event => takeChair(lift, r, event)]
     : [`Next trail: ${featuredTitle(next)}`, () => openFeatured(next)]);
   if (lift) actions.push(villageRoll(() => featuredReceipt(id)));
   const more: FeaturedAction[] = [];
@@ -532,10 +534,7 @@ function canyonArrival(): void {
     place: 'plaza', state: `Arrived from ${CANYON_OUTPOST}`,
     detail: ['The chair is running. Your canyon lap is unchanged.'],
   }, [
-    ['Take the lift to A-Line', event => {
-      restoreCanyonResult();
-      openFeatured('a-line-rush', { via: 'lift', tap: featuredTap(event) });
-    }],
+    ['Take the lift to A-Line', event => takeChair('a-line-rush', run!, event)],
     ['Canyon results', () => { restoreCanyonResult(); featuredReceipt('event-flow'); }],
     villageRoll(canyonArrival),
   ], [], undefined, {
@@ -713,10 +712,38 @@ function dropIn(spaceHeld = false): void {
 type FeaturedTap = { x: number; y: number; until: number };
 type FeaturedArrival = { via: 'report'; frozen?: FeaturedSurvey } |
   { via: 'board'; survey: FeaturedSurvey; landmark: BoardLandmark; tap?: FeaturedTap } |
-  { via: 'lift' | 'summit'; tap?: FeaturedTap };
+  { via: 'lift'; survey: FeaturedSurvey; tap?: FeaturedTap } |
+  { via: 'summit'; tap?: FeaturedTap };
 
 function featuredTap(event: MouseEvent): FeaturedTap | undefined {
   if (event.detail) return { x: event.clientX, y: event.clientY, until: performance.now() + CARD_LOCK_MS };
+}
+
+function confirmFeaturedTap(tap: FeaturedTap | undefined, event: MouseEvent): boolean {
+  return !tap || !event.detail || performance.now() >= tap.until ||
+    Math.hypot(event.clientX - tap.x, event.clientY - tap.y) >= 24;
+}
+
+function takeChair(destination: 'trailhead' | 'a-line-rush', origin: Run, event: MouseEvent): void {
+  if (chairOpen || run !== origin) return;
+  chairOpen = true;
+  keys.clear();
+  const store = storage();
+  const ridden = origin.activity?.living;
+  const fromTrailhead = ridden?.repo.toLowerCase() === 'trailhead';
+  const kept = fromTrailhead ? frozenFeaturedSurvey(ridden.owner, ridden.repo, trailVersion(ridden), store) : undefined;
+  const survey = kept ?? featuredSurvey('trailhead', store);
+  const tap = featuredTap(event);
+  rideChair(() => ({
+    trailhead: kept ? origin.course : activityCourse({ kind: 'living', trail: 'living', living: survey.trail }),
+    aLine: origin.course.trail?.id === A_LINE_RUSH.id ? origin.course : buildTrail(A_LINE_RUSH),
+  }), () => {
+    chairOpen = false;
+    keys.clear();
+  }, skip => {
+    restoreCanyonResult();
+    openFeatured(destination, { via: 'lift', survey, tap: skip ? featuredTap(skip) : undefined });
+  }, click => confirmFeaturedTap(tap, click));
 }
 
 function openFeatured(id: FeaturedId, arrival?: FeaturedArrival): void {
@@ -733,12 +760,12 @@ function openFeatured(id: FeaturedId, arrival?: FeaturedArrival): void {
   const fromLift = arrival?.via === 'lift';
   const tap = arrival?.via === 'report' ? undefined : arrival?.tap;
   // A second tap at the old button position must neither drop in nor switch routes.
-  const confirmChoice = (event: MouseEvent) => !tap || !event.detail || performance.now() >= tap.until ||
-    Math.hypot(event.clientX - tap.x, event.clientY - tap.y) >= 24;
+  const confirmChoice = (event: MouseEvent) => confirmFeaturedTap(tap, event);
   const summitActions = (drop: FeaturedAction[1]): FeaturedAction[] => {
     const actions: FeaturedAction[] = [['Drop in', event => { if (confirmChoice(event)) drop(event); }]];
     if (otherRoute) actions.push([`Switch to ${featuredTitle(otherRoute)}`, event => {
-      if (confirmChoice(event)) openFeatured(otherRoute, { via: fromLift ? 'lift' : 'summit', tap: featuredTap(event) });
+      if (confirmChoice(event)) openFeatured(otherRoute, fromLift
+        ? { ...arrival, tap: featuredTap(event) } : { via: 'summit', tap: featuredTap(event) });
     }]);
     return actions;
   };
@@ -749,6 +776,7 @@ function openFeatured(id: FeaturedId, arrival?: FeaturedArrival): void {
   if (id === 'a-line-rush') {
     const card = featuredCard({ id, heading: heading('Bike park benchmark'), place, state: 'Groomed jump line',
       time: passport.bestTime(id, featuredParkOptions()), timeLabel: 'Personal best',
+      summitExits: fromLift,
       detail: ['The same line every lap. Learn the tables, then chase your time.', controls],
     }, summitActions(() => {
       desk.hide();
@@ -768,7 +796,7 @@ function openFeatured(id: FeaturedId, arrival?: FeaturedArrival): void {
   const store = storage();
   const surveyedOnBoard = arrival?.via === 'board' ? arrival.survey : undefined;
   const landmark = arrival?.via === 'board' ? arrival.landmark : undefined;
-  let selected = surveyedOnBoard ?? report?.frozen ?? featuredSurvey(id, store);
+  let selected = surveyedOnBoard ?? (fromLift ? arrival.survey : undefined) ?? report?.frozen ?? featuredSurvey(id, store);
   const describe = (value: FeaturedSurvey, notice: string) => {
     const quiet = isQuiet(value.trail);
     const goal = !quiet && value.trail.prs?.length ? 'Land every merge clean' : raceGoal(value.trail).label;
@@ -776,12 +804,13 @@ function openFeatured(id: FeaturedId, arrival?: FeaturedArrival): void {
       id, heading: heading('GitHub descent'), place, state: quiet ? 'Abandoned backcountry' : 'Groomed jump line',
       time: value.best, timeLabel: 'PB · this edition',
       waypoint: landmark ? `${BOARD_DIAMOND} ${landmark.name} · Look for the gold diamond on the approach.` : undefined,
+      summitExits: fromLift,
       detail: [value.note, value.comparison ?? '', goal, controls], notice,
     };
   };
   const source = () => selected.source === 'included' ? 'Included survey' : selected.source === 'saved' ? 'Saved survey' : 'Live survey';
   const notice = surveyedOnBoard ? `${source()} · Edition from the village board` :
-    report?.frozen ? 'Frozen edition · Not live' : `${source()} · Checking GitHub…`;
+    fromLift ? 'Edition seen from the chair' : report?.frozen ? 'Frozen edition · Not live' : `${source()} · Checking GitHub…`;
   const card = featuredCard(describe(selected, notice), summitActions(() => {
     const survey = selected.trail;
     const { saved } = archiveTrail(store, survey);
@@ -799,7 +828,7 @@ function openFeatured(id: FeaturedId, arrival?: FeaturedArrival): void {
   }), [['Surveys & past editions', () => { leaveRepoReport(); desk.show('living'); }]], 'Trail details',
     report ? { action: [BACK_TO_REPORT, () => backToRepo(selected.trail)] } : undefined);
   const signal = desk.feature('drop', card.root);
-  if (surveyedOnBoard || report?.frozen) return;
+  if (surveyedOnBoard || fromLift || report?.frozen) return;
   void refreshFeaturedSurvey(selected.trail, store, AbortSignal.any([signal, AbortSignal.timeout(6000)])).then(latest => {
     if (signal.aborted) return;
     selected = latest;
@@ -958,7 +987,7 @@ function watch(r: Run): void {
 }
 
 function apply(b: Built): void {
-  if (phase === 'run' || playback || canyonReturn) {
+  if (phase === 'run' || playback || canyonReturn || chairOpen) {
     pending = b;
     return;
   }
@@ -1300,7 +1329,7 @@ function start(force = false): void {
 const GAME_KEYS = ['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space', 'KeyW', 'KeyA', 'KeyS', 'KeyD', 'KeyR', 'KeyM', 'Enter', 'KeyZ', 'KeyX', 'KeyC', 'KeyE', 'KeyB', 'KeyQ', 'KeyT', 'KeyY', 'KeyU', 'KeyH', 'KeyN', 'KeyJ', 'KeyG'];
 addEventListener('keydown', (e) => {
   if (e.defaultPrevented || e.metaKey || e.ctrlKey || e.altKey) return;
-  if (inPhoto) return;
+  if (inPhoto || chairOpen) return;
   if (desk.visible) {
     if (e.code === 'KeyR' && !e.repeat && phase === 'over' && !playback) {
       if (canyonReturn) {

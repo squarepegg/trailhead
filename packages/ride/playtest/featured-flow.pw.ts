@@ -23,6 +23,9 @@ test.describe('Your Mountain on a phone', () => {
     const result = page.locator('dialog[data-room=result] .featured-card');
     const card = (name: string) => page.locator(`[data-repo="${name}"]`);
     const start = drop.getByRole('button', { name: 'Drop in', exact: true });
+    const chair = page.getByRole('dialog', { name: 'Chair to Summit', exact: true });
+    const skip = chair.getByRole('button', { name: 'Skip to Summit', exact: true });
+    const back = chair.getByRole('button', { name: 'Back to Lift Plaza', exact: true });
     const map = '[data-lift-map]';
     const bike = () => page.evaluate(() => {
       const { run, ticks } = window.__ride;
@@ -40,12 +43,60 @@ test.describe('Your Mountain on a phone', () => {
       await page.setViewportSize({ width, height });
     }
 
-    async function takeLift(button: Locator) {
-      const bounds = (await button.boundingBox())!;
+    async function freezeRide() {
+      const frozen = await page.evaluateHandle(() => ({
+        run: window.__ride.run,
+        ticks: window.__ride.ticks,
+        recording: JSON.stringify(window.__ride.recording()),
+        stamps: localStorage.getItem('trailhead.stamps.v1'),
+      }));
+      return {
+        check: async () => expect(await frozen.evaluate(before => ({
+          sameRun: before.run === window.__ride.run,
+          sameTicks: before.ticks === window.__ride.ticks,
+          sameRecording: before.recording === JSON.stringify(window.__ride.recording()),
+          sameStamps: before.stamps === localStorage.getItem('trailhead.stamps.v1'),
+        }))).toEqual({ sameRun: true, sameTicks: true, sameRecording: true, sameStamps: true }),
+        dispose: () => frozen.dispose(),
+      };
+    }
+
+    async function boardChair(button: Locator) {
+      await button.tap();
+      await expect(chair).toBeVisible();
+      await expect(skip).toBeEnabled();
+      for (const control of [skip, back]) {
+        await expect(control).toBeInViewport({ ratio: .99 });
+        expect(await control.evaluate(el => {
+          const { x, y, width, height } = el.getBoundingClientRect();
+          return height >= 44 && el === document.elementFromPoint(x + width / 2, y + height / 2);
+        })).toBe(true);
+      }
+      await expect(drop).toBeHidden();
+    }
+
+    async function summit(destination: string) {
+      await expect(chair).toBeHidden();
+      await expect(drop.getByRole('heading', { name: destination, exact: true })).toBeVisible();
+      await expect(drop).toContainText('Summit · From Lift Plaza');
+      await expect(start).toBeEnabled();
+    }
+
+    async function skipChair(destination: string) {
+      const bounds = (await skip.boundingBox())!;
       const x = bounds.x + bounds.width / 2, y = bounds.y + bounds.height / 2;
       await page.touchscreen.tap(x, y);
+      // A second tap at Skip's old position must not drop in or switch trails.
       await page.touchscreen.tap(x, y);
-      await expect(drop).toBeVisible();
+      await summit(destination);
+    }
+
+    async function cancelChair(receipt: string) {
+      await back.tap();
+      await expect(chair).toBeHidden();
+      await expect(drop).toBeHidden();
+      await expect(result).toBeVisible();
+      expect(await result.innerText()).toBe(receipt);
     }
 
     for (const [name, next] of [['event-flow', 'trailhead'], ['trailhead', 'A-Line'], ['A-Line', 'trailhead']] as const) {
@@ -102,8 +153,47 @@ test.describe('Your Mountain on a phone', () => {
         expect(saved.some(s => s.version === trailVersion(survey))).toBe(true);
         await expect(result.getByRole('button', { name: 'Back to repo report' })).toBeInViewport({ ratio: .99 });
         const finished = await bike();
-        if (linked) await takeLift(onward);
-        else {
+        const original = await freezeRide();
+        if (linked) {
+          const receipt = await result.innerText();
+          await boardChair(onward);
+          await original.check();
+          await cancelChair(receipt);
+          await original.check();
+
+          await boardChair(onward);
+          await idle(page);
+          await expect(chair.locator('.chair-vista canvas')).toBeInViewport();
+          await page.screenshot({ path: info.outputPath('chair-start.png') });
+          await orient(320, 568);
+          await expect(chair.locator('.chair-vista canvas')).toBeInViewport();
+          await expect(skip).toBeInViewport({ ratio: .99 });
+          await expect(back).toBeInViewport({ ratio: .99 });
+
+          await sync(page);
+          await runTicks(page, 960); // Eight seconds of elapsed chair frames, not ride ticks.
+          await page.keyboard.press('KeyR');
+          await original.check();
+          const landmark = chair.locator('[data-chair-landmark]');
+          await expect(landmark.filter({ hasText: 'Big Table' })).toBeInViewport();
+          await expect(landmark.filter({ hasText: 'Merge Flags' })).toBeInViewport();
+          await page.screenshot({ path: info.outputPath('chair-upper-portrait.png') });
+          await orient(844, 390);
+          await expect(landmark).toBeInViewport();
+          await idle(page);
+          await page.screenshot({ path: info.outputPath('chair-upper-landmarks.png') });
+          await runTicks(page, 234);
+          await expect(chair).toBeVisible();
+          await expect(drop).toBeHidden();
+          await page.screenshot({ path: info.outputPath('chair-summit-approach.png') });
+
+          await runTicks(page, 7); // Just past ten seconds: preview only, no automatic drop.
+          await summit(next);
+          await expect(drop.getByRole('button', { name: 'Switch to trailhead', exact: true })).toBeEnabled();
+          await expect(drop).toContainText('trailhead · Merge Flags');
+          await expect(drop).toContainText('A-Line · Big Table');
+          await original.check();
+        } else {
           const stamp = () => page.evaluate(() => ({
             recording: window.__ride.recording()?.expect,
             stamps: localStorage.getItem('trailhead.stamps.v1'),
@@ -135,19 +225,36 @@ test.describe('Your Mountain on a phone', () => {
           await expect(result.locator('time')).toBeHidden();
           await expect(result.locator('time')).toHaveText('');
           expect(await stamp()).toEqual(frozen);
-          const chair = result.getByRole('button', { name: 'Take the lift to A-Line', exact: true });
-          await expect(chair).toBeInViewport({ ratio: .99 });
+          const canyonLift = result.getByRole('button', { name: 'Take the lift to A-Line', exact: true });
+          await expect(canyonLift).toBeInViewport({ ratio: .99 });
           await orient(844, 390);
-          await expect(chair).toBeInViewport({ ratio: .99 });
+          await expect(canyonLift).toBeInViewport({ ratio: .99 });
           await expect(result.locator(map)).toBeInViewport({ ratio: .95 });
           await page.screenshot({ path: info.outputPath('canyon-arrival-landscape.png') });
-          await takeLift(chair);
-          await expect(drop).toContainText('Summit · From Lift Plaza');
+          const arrival = await freezeRide();
+          const receipt = await result.innerText();
+          await boardChair(canyonLift);
+          await sync(page);
+          await runTicks(page, 240);
+          await arrival.check();
+          await cancelChair(receipt);
+          await arrival.check();
+          await arrival.dispose();
+          await expect(result.locator('time')).toBeHidden();
+          await page.emulateMedia({ reducedMotion: 'reduce' });
+          await boardChair(canyonLift);
+          await expect(chair.locator('canvas')).toHaveCount(0);
+          await runTicks(page, 1205);
+          await expect(chair).toContainText('Motion off');
+          await skipChair('A-Line');
+          await page.emulateMedia({ reducedMotion: 'no-preference' });
+          await original.check();
           await runTicks(page, 44);
           await drop.getByRole('button', { name: 'Switch to trailhead', exact: true }).tap();
           await orient(390, 720);
         }
         expect(await bike()).toEqual(finished);
+        await original.dispose();
       } else {
         await expect(result).toContainText('Personal best!');
         await section.tap();
@@ -162,12 +269,14 @@ test.describe('Your Mountain on a phone', () => {
         expect(await bike()).toMatchObject({ name: courseName, x: 2, practice: false, ticks: 0 });
         await rideTo(page, new Run(course), model.finishX, options);
         const finished = await bike();
-        await takeLift(onward);
-        await expect(drop.getByRole('heading', { name: 'trailhead', exact: true })).toBeVisible();
-        await expect(drop).toContainText('Summit · From Lift Plaza');
+        const original = await freezeRide();
+        await boardChair(onward);
+        await skipChair('trailhead');
         await expect(start).toBeInViewport({ ratio: .99 });
         expect(await bike()).toEqual(finished);
         await runTicks(page, 44);
+        await original.check();
+        await original.dispose();
         expect(await bike()).toEqual(finished);
         await start.tap();
         expect(await bike()).toMatchObject({ name: 'trailhead', x: 2, practice: false, ticks: 0 });

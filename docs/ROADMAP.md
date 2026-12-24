@@ -8,7 +8,8 @@ prerequisite for reading a report. Report history opens frozen editions and ghos
 results. A release Cup is the first observed survey, not a build of the release tag. Contributor riders are simulated opponents.
 
 `trailhead` and A-Line share a Summit hut and Lift Plaza. Choose either exit from Summit and look across the valley for the
-other line’s landmark: Big Table or Merge Flags. The lift opens the other Summit preview without starting the lap. Repo updates
+other line’s landmark: Big Table or Merge Flags. From Lift Plaza, the chair rides above both courses before offering the Summit
+exits. **Skip to Summit** is always available, and getting off the chair never starts a lap. Repo updates
 can change the jumps but not the named places on the map. The `event-flow` descent finishes at Canyon Outpost; an optional untimed
 riverside trail brings riders to the same Lift Plaza without changing their canyon result.
 From Lift Plaza, take the chair or roll down Main Street to the **Today on the Mountain** trail board. The board shows a jump tied
