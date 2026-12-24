@@ -1,7 +1,9 @@
-import { LIFT_LANDMARKS, LIFT_ORANGE, LIFT_PLAZA, LIFT_SUMMIT, LIFT_TRAIL_NAMES } from '@viz/core';
+import { CANYON_OUTPOST, LIFT_LANDMARKS, LIFT_ORANGE, LIFT_PLAZA, LIFT_SUMMIT, LIFT_TRAIL_NAMES } from '@viz/core';
 import * as THREE from 'three';
+import { CANYON_CREEK, CANYON_OUTPOST_X, CANYON_RETURN } from './canyon-return.ts';
 import type { Course } from './course.ts';
-import { cedar, props, steel, timber, white } from './park-life.ts';
+import { riverRibbon } from './descent-scenery.ts';
+import { cedar, gold, props, steel, timber, white } from './park-life.ts';
 import { A_LINE_RUSH } from './rush.ts';
 
 type Surface = (x: number, d: number) => [number, number, number];
@@ -169,9 +171,44 @@ export function hasLiftPlaza(course: Course): boolean {
     survey.owner.toLowerCase() === 'squarepegg' && survey.repo.toLowerCase() === 'trailhead');
 }
 
+export function hasCanyonOutpost(course: Course): boolean {
+  const survey = course.activity?.living;
+  return !!(survey?.descent && survey.owner.toLowerCase() === 'squarepegg' && survey.repo.toLowerCase() === 'event-flow');
+}
+
+/** The same wayside shelter marks both ends of the handoff. */
+function canyonOutpost(group: THREE.Group, board: Board) {
+  const { box, rail, draw } = props();
+  const teal = 0x248c88;
+  box(point(.3, -.07), 3.82, .25, 3.58, cedar);
+  for (const x of [-1.32, 1.85]) for (const z of [-1.55, 1.55]) {
+    box(point(x, .92, z), .23, 3.54, .23, timber);
+  }
+  box(point(1.79, 1.39), .17, 2.41, 3.1, cedar);
+  box(point(.74, 1.41, 1.53), 2.1, 2.35, .14, timber);
+  box(point(.19, 2.91), 4.2, .22, 3.92, teal);
+  box(point(-1.94, 2.77), .17, .62, 3.87, steel);
+  box(point(-1.97, 3.03), .15, .1, 3.91, gold);
+  box(point(1.37, .55), .55, .12, 2.66, cedar);
+  for (const z of [-1, 1]) rail(point(1.37, .1, z), point(1.37, .53, z), .14, steel);
+  draw(group).userData.inkNoHull = true;
+  mountBoard(group, board(3.66, .5, (ctx, w, h) => {
+    ctx.fillStyle = signInk;
+    ctx.fillRect(0, 0, w, h);
+    ctx.fillStyle = '#e4fbf6';
+    ctx.font = `900 ${h * .73}px system-ui`;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(CANYON_OUTPOST.toUpperCase(), w / 2, h * .53, w * .91);
+  }), -2.034, 2.76);
+}
+
 /** One terminal design in each run's local frame. Nothing is added to the survey or to the racing line. */
 export function liftScenery(course: Course, at: Surface, board: Board, world: THREE.Group): void {
-  if (!hasLiftPlaza(course)) return;
+  const transfer = course.trail?.id === CANYON_RETURN.id;
+  const outpost = hasCanyonOutpost(course);
+  const plaza = hasLiftPlaza(course);
+  if (!transfer && !outpost && !plaza) return;
 
   function frame(name: string, x: number, d: number, yaw: number) {
     const group = new THREE.Group();
@@ -196,8 +233,18 @@ export function liftScenery(course: Course, at: Surface, board: Board, world: TH
     mountBoard(group, mesh, x, y, z);
   }
 
+  if (outpost || transfer) canyonOutpost(frame(CANYON_OUTPOST,
+    transfer ? CANYON_OUTPOST_X : course.ground.length - 11, 5.35, .25), board);
+  if (transfer) riverRibbon(world, 76, 8, (u, v, noise) => {
+    const x = CANYON_CREEK.from + (CANYON_CREEK.to - CANYON_CREEK.from) * v;
+    const width = 2.2 + .28 * Math.sin(x * .74);
+    const d = 6.75 + .32 * Math.sin(x * .39) + (u - .5) * width;
+    return point(...at(x, d)).setY(course.ground.height(x) + CANYON_CREEK.height + .035 * noise);
+  });
+  if (!transfer && !plaza) return;
+
   // Right of the run-out and before the timing gate, so it reads from the saddle.
-  const plaza = frame(LIFT_PLAZA, course.ground.length - 18, 5.8, .25);
+  const terminal = frame(LIFT_PLAZA, course.ground.length - (transfer ? 11 : 18), 5.8, .25);
   const { box, rail, draw } = props();
   box(point(1.35, -.67), 5.85, 1.56, 3.94, 0x675e50);
   box(point(1.36, .16), 5.9, .16, 3.97, steel);
@@ -207,7 +254,7 @@ export function liftScenery(course: Course, at: Surface, board: Board, world: TH
   box(point(2.29, 4.28), 3.55, .46, 4.42, orange);
   box(point(2.35, 4.59), 3.12, .2, 3.99, orange);
   box(point(.54, 4.03), .18, .69, 4.08, steel);
-  sign(plaza, 3.54, .62, .44, 4.03, -.19);
+  sign(terminal, 3.54, .62, .44, 4.03, -.19);
 
   // A parked, empty chair in the loading bay and the uphill cable. Keep
   // the tower and the return strand on the outside of the station.
@@ -224,7 +271,8 @@ export function liftScenery(course: Course, at: Surface, board: Board, world: TH
   box(point(.38, 1.65, .33), .78, .16, 1.8, orange);
   box(point(.72, 2.06, .33), .12, .72, 1.8, orange);
   box(point(.65, 2.36, .33), .05, .085, 1.63, white);
-  draw(plaza).userData.inkNoHull = true;
+  draw(terminal).userData.inkNoHull = true;
+  if (transfer) return;
 
   // Past the timing shelter and away from the right-hand marshal and side deck.
   const summit = frame(LIFT_SUMMIT, 24, -3.7, .13);

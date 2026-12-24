@@ -36,6 +36,7 @@ export interface View {
   objective?: string;
   spectator?: boolean;
   assisted?: boolean;
+  untimed?: boolean;
   /** In the bike park: the trails the number keys pick on the start and end cards, and the one being ridden. */
   park?: { trails: readonly Trail[]; current: string } | null;
 }
@@ -222,6 +223,20 @@ function drawRush(v: View): void {
     ctx.fillText(`FILM   /   ${v.film.toUpperCase()}   /   ${v.slow ? '0.35×' : '1×'}   /   ${raceClock(b.time)}`, W / 2, 23, W - 20);
     ctx.font = 'bold 12px system-ui';
     ctx.fillText('F Camera    S Slow motion    H Hide    R Restart    Esc Exit', W / 2, H - 14, W - 20);
+    return;
+  }
+  if (v.untimed) {
+    const toast = v.toasts.at(-1);
+    const cue = toast?.text.endsWith(' · RETRY') ? toast.text : v.objective ?? 'Follow the river to the orange chair';
+    ctx.fillStyle = ink;
+    ctx.fillRect(W / 2 - 143, 12, 286, 56);
+    ctx.textAlign = 'center';
+    ctx.font = 'italic 900 16px system-ui';
+    ctx.fillStyle = orange;
+    ctx.fillText('RIVERSIDE RETURN · UNTIMED', W / 2, 34, Math.min(W - 30, 266));
+    ctx.font = 'bold 13px system-ui';
+    ctx.fillStyle = '#fffdf4';
+    ctx.fillText(cue, W / 2, 54, Math.min(W - 30, 266));
     return;
   }
   if (phase === 'run') kineticInk(v, speed);

@@ -1,6 +1,6 @@
 import { LIFT_PLAZA } from '@viz/core';
 import * as THREE from 'three';
-import { hasLiftPlaza } from './lift-scenery.ts';
+import { hasCanyonOutpost, hasLiftPlaza } from './lift-scenery.ts';
 import type { Course } from './course.ts';
 import { highCountry, type Site } from './high-country.ts';
 import { localName } from './locals.ts';
@@ -102,7 +102,7 @@ export function raceVillage(course: Course, at: (x: number, d: number) => Point,
     for (const s of [-1, 1]) rail(shop(-2.12, .83), shop(-2.67, .44, s * .47), .09, steel);
     bike(shop(-2.51, .82), stand, red);
     bike(shop(-2.42, .51, 2), stand, gold, -.27);
-    if (!plaza) {
+    if (!plaza && !hasCanyonOutpost(course)) {
       const club = cabin(ground.length - 20, 1, 'CLUBHOUSE', red);
       const h = plan.at(ground.length - 20).h;
       for (let i = -2; i <= 2; i++) box(club(-2.82, 3.11, i * .99), .18, .55, .4, i % 2 ? red : white, h);

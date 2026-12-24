@@ -9,7 +9,8 @@ results. A release Cup is the first observed survey, not a build of the release 
 
 `trailhead` and A-Line share a Summit hut and Lift Plaza. Choose either exit from Summit and look across the valley for the
 other line’s landmark: Big Table or Merge Flags. The lift opens the other Summit preview without starting the lap. Repo updates
-can change the jumps but not the named places on the map.
+can change the jumps but not the named places on the map. The `event-flow` descent finishes at Canyon Outpost; an optional untimed
+riverside trail brings riders to the same Lift Plaza without changing their canyon result.
 
 The next decision needs people, not a feature count. Use the five-person playtest in `packages/ride/TESTING.md`.
 Measure dashboard comprehension separately from retry and return behavior. Don't infer retention from passing replays.

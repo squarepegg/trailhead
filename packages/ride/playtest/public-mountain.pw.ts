@@ -1,6 +1,7 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
 import { shippedSurvey } from '../src/descent-pair.ts';
 import { TUNING } from '../src/bike.ts';
+import { CANYON_RETURN_START } from '../src/canyon-return.ts';
 import { livingCourse, trailVersion } from '../src/living.ts';
 import { DEFAULT_RIDE } from '../src/mountain.ts';
 import { Run } from '../src/run.ts';
@@ -180,6 +181,40 @@ test('offline report opens the included line and reloads the exact edition on a 
   const address = new URL(page.url()).searchParams;
   for (const key of ['edition', 'repo', 'from']) expect(address.has(key)).toBe(false);
   await expect(preview.getByRole('button', { name: 'Back to repo report', exact: true })).toHaveCount(0);
+});
+
+test('the canyon return hands the exact ranked lap back to the offline report', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 568 });
+  await page.route('https://api.github.com/**', route => route.abort());
+  await installClock(page);
+  await page.goto('/?user=squarepegg&report=repo&repo=event-flow');
+  const report = page.locator('#mountain-report');
+  await report.getByRole('link', { name: 'Ride this trail', exact: true }).tap();
+  await page.getByRole('button', { name: 'Drop in', exact: true }).tap();
+  const survey = shippedSurvey('squarepegg', 'event-flow')!;
+  const ride = new Run(livingCourse({ kind: 'living', trail: 'living', living: survey }));
+  const options = { ...DEFAULT_RIDE, landing: true };
+  await rideTo(page, ride, ride.finishX, options);
+  const result = page.locator('dialog[data-room=result] .featured-card');
+  const time = (await result.locator('time').innerText()).trim();
+  const travel = result.getByRole('button', { name: 'Ride to Lift Plaza', exact: true });
+  await reachable(travel);
+  await travel.tap();
+  expect(await page.evaluate(() => window.__ride.run!.bike.x)).toBe(CANYON_RETURN_START);
+  // Let the return coast on the phone, without any input after the launch tap.
+  await sync(page);
+  await runTicks(page, 750);
+  expect(await page.evaluate(() => window.__ride.run!.over)).toBe(false);
+  await runTicks(page, 750);
+  await expect(result.getByRole('heading', { name: 'Lift Plaza', exact: true })).toBeVisible();
+  expect(await page.evaluate(() => window.__ride.run!.crashes)).toBe(0);
+  const back = result.getByRole('button', { name: 'Back to repo report', exact: true });
+  await reachable(back);
+  await back.tap();
+  await expect(page).toHaveURL(url => url.searchParams.get('repo') === 'event-flow' && url.searchParams.get('edition') === trailVersion(survey));
+  const receipt = report.getByRole('region', { name: 'Ride result' });
+  await expect(receipt).toContainText(time);
+  await expect(receipt).toContainText(/Personal best/i);
 });
 
 test('offline report practice never returns a lap, and the next preview clears the old edition', async ({ page }) => {

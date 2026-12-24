@@ -81,6 +81,7 @@ three can explain a time loss, three return unprompted. Record device/input and 
 against a late pivot, check legibility on a phone and ask about sound, rumble and pacing on hardware. After a `trailhead`
 finish, ask where they arrived and how to get to A-Line without pointing at the map. Record whether they find the lift and drop
 unaided. After both rides, ask what they recognized from the other trail. Don't name Big Table or Merge Flags before they answer.
+After `event-flow`, see whether they find the riverside return, recognize the orange chair, and voluntarily drop into a park trail.
 
 ### Model playtest: feel and replayability
 
