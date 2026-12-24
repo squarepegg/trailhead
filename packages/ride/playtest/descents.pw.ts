@@ -14,8 +14,8 @@ for (const [name, width, height] of [['event-flow', 390, 844], ['trailhead', 844
       await page.goto('/');
       await page.getByRole('button', { name: new RegExp(`GitHub descent.*${name}`, 'i') }).tap();
       await expect(page.getByRole('heading', { name, exact: true })).toBeVisible();
-      await expect(page.getByRole('status')).toContainText('Included survey, not live data');
-      await page.getByRole('button', { name: 'Ride trail', exact: true }).tap();
+      await expect(page.getByRole('status')).toContainText('Included survey · Not live');
+      await page.getByRole('button', { name: 'Drop in', exact: true }).tap();
       await sync(page);
       await runTicks(page, 180);
       const ride = await page.evaluate(() => {
@@ -67,8 +67,8 @@ test('a live push opens a jump line without changing the frozen backcountry', as
   });
   await installClock(page);
   const drop = page.getByRole('button', { name: 'Ride trail', exact: true });
-  const inspect = async () => {
-    await drop.click();
+  const inspect = async (button = drop) => {
+    await button.click();
     await sync(page);
     await runTicks(page, 24);
     const { pits, survey } = await page.evaluate(() => ({
@@ -79,8 +79,12 @@ test('a live push opens a jump line without changing the frozen backcountry', as
   await page.goto(url);
   const before = await inspect();
   date = recent;
-  await page.goto(url);
-  const after = await inspect();
+  await page.goto('/');
+  await page.locator('[data-repo="event-flow"]').click();
+  await expect(page.getByRole('status')).toHaveText('Live survey');
+  await expect(page.locator('.featured-state')).toHaveText('Groomed jump line');
+  const after = await inspect(page.getByRole('button', { name: 'Drop in', exact: true }));
+  expect(new URL(page.url()).searchParams.get('edition')).toBe(after.edition);
   expect(before.pits).toBe(1);
   expect(after.pits).toBe(0);
   expect(after.edition).not.toBe(before.edition);

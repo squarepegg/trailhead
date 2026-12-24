@@ -10,6 +10,9 @@ test('the standalone Draw experiment stays off the Trail Board and rides native 
   page.on('console', m => { if (m.type() === 'error') errors.push(m.text()); });
   await installClock(page);
   await page.goto('/');
+  await expect(page.getByRole('heading', { name: 'Your Mountain', exact: true })).toBeVisible();
+  await expect(page.getByRole('link', { name: /High Stakes/ })).toHaveCount(0);
+  await page.getByRole('button', { name: 'Bike Park', exact: true }).tap();
   await expect(page.getByRole('heading', { name: 'Trail board', exact: true })).toBeVisible();
   await expect(page.getByRole('link', { name: /High Stakes/ })).toHaveCount(0);
   await page.goto('/high-stakes.html');

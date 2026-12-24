@@ -2,7 +2,7 @@ import { expect, it } from 'vitest';
 import { memoryStorage } from './health.ts';
 import { fetchGithubProjects } from './github.ts';
 import { buildViews } from './view.ts';
-import { readStamps, recordStamp, readEditions, archiveEdition, type TrailStamp } from './logbook.ts';
+import { readStamps, recordStamp, readEditions, archiveEdition, keepRideReceipt, takeRideReceipt, type RideReceipt, type TrailStamp } from './logbook.ts';
 
 const url = 'https://github.com/Me/Line';
 const stamp: TrailStamp = { url, name: 'Line', rider: 'June', time: 40, at: 100, clean: true, version: 'v2', challenge: '' };
@@ -36,6 +36,32 @@ it('does not claim a saved record on quota failure or treat damaged data as a wi
     expect(readEditions(broken, url)).toEqual([]);
   }
 });
+it('hands off only to the matching repo edition, once, without recording a PB', () => {
+  const session = memoryStorage();
+  for (const receipt of [
+    { url, version: 'v2', outcome: 'finish', time: 42, record: 'held' },
+    { url, version: 'v2', outcome: 'finish', time: 10, record: 'unranked' },
+    { url, version: 'v2', outcome: 'dnf' },
+  ] satisfies RideReceipt[]) {
+    keepRideReceipt(session, receipt);
+    expect(takeRideReceipt(session, url, 'v3')).toBeUndefined();
+    expect(takeRideReceipt(session, url.replace('/Me/', '/Other/'), 'v2')).toBeUndefined();
+    expect(takeRideReceipt(session, url.toLowerCase(), 'v2')).toEqual(receipt);
+    expect(takeRideReceipt(session, url, 'v2')).toBeUndefined();
+  }
+  expect(readStamps(session)).toEqual([]);
+});
+
+it('ignores broken session receipts and does not prevent a return without storage', () => {
+  for (const receipt of ['{', JSON.stringify({ url, version: 'v2', outcome: 'finish', time: -1, record: 'best' }),
+    JSON.stringify({ url, version: 'v2', outcome: 'finish', time: 40, record: 'fake' })]) {
+    expect(takeRideReceipt({ getItem: () => receipt, setItem: () => {} }, url, 'v2')).toBeUndefined();
+  }
+  const denied = { getItem() { throw new Error('denied'); }, setItem() { throw new Error('denied'); } };
+  keepRideReceipt(denied, { url, version: 'v2', outcome: 'dnf' });
+  expect(takeRideReceipt(denied, url, 'v2')).toBeUndefined();
+});
+
 it('only attributes a public event to its actual owner, case-insensitively, including the report timeline', async () => {
   const events = ['me/LINE','another/Line'].map((name, i) => ({type:'PushEvent',repo:{name},created_at:`2026-02-0${i+1}T00:00:00Z`}));
   const input = await fetchGithubProjects('Me', async path => ({ ok:true, status:200, json: async () => path.includes('/events/') ? events :

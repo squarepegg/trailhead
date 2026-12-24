@@ -27,6 +27,32 @@ export interface Edition {
   snapshot: unknown;
 }
 
+/** A single navigation handoff, kept in session storage, never a personal-best record. */
+export type RideReceipt = { url: string; version: string } & (
+  | { outcome: 'finish'; time: number; record: 'best' | 'held' | 'unavailable' | 'unranked' }
+  | { outcome: 'dnf' }
+);
+
+const RECEIPT = 'trailhead.return.v1';
+
+export function keepRideReceipt(store: StorageLike | undefined, receipt: RideReceipt): void {
+  try { store?.setItem(RECEIPT, JSON.stringify(receipt)); }
+  catch { /* Without session storage the report still has the normal logbook. */ }
+}
+
+export function takeRideReceipt(store: StorageLike | undefined, url: string, version: string): RideReceipt | undefined {
+  try {
+    const raw = store?.getItem(RECEIPT);
+    if (!raw || raw.length > 2048) return;
+    const receipt = JSON.parse(raw) as RideReceipt | null;
+    if (!receipt || typeof receipt.url !== 'string' || receipt.url.toLowerCase() !== url.toLowerCase() || receipt.version !== version) return;
+    if (receipt.outcome !== 'dnf' && (receipt.outcome !== 'finish' || !Number.isFinite(receipt.time) || receipt.time <= 0 ||
+      !['best', 'held', 'unavailable', 'unranked'].includes(receipt.record))) return;
+    store?.setItem(RECEIPT, '');
+    return receipt;
+  } catch { return undefined; }
+}
+
 const TIMES = 'trailhead.stamps.v1', ARCHIVE = 'trailhead.editions.v1';
 function entries<T extends Edition | TrailStamp>(store: StorageLike | undefined, key: string): T[] {
   try {

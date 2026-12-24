@@ -1,15 +1,17 @@
-import { appBase, Demo, durable, keptNote, loadGithub, buildViews, sameRepos, type ProjectView, type StorageLike } from '@viz/core';
+import { appBase, Demo, durable, isFeaturedRepo, keepRideReceipt, keptNote, loadGithub, buildViews, repoReportQuery, sameRepos, type ProjectView, type RideReceipt, type StorageLike } from '@viz/core';
 import { rideCue } from './coach.ts';
 import { journeyName, rememberJourney } from './journey.ts';
-import { openTrail } from './living-panel.ts';
-import { acceptRace, invite, join, markFinish, personalGhost, type LineMatch } from './dispatch.ts';
+import { featuredSurvey, frozenFeaturedSurvey, openTrail, refreshFeaturedSurvey, type FeaturedSurvey } from './living-panel.ts';
+import { acceptRace, archiveTrail, invite, join, markFinish, personalGhost, raceGoal, trailUrl, type LineMatch } from './dispatch.ts';
+import { FEATURED, featuredCard, featuredTitle, type FeaturedAction, type FeaturedId, type FeaturedRepo } from './featured-flow.ts';
+import type { LivingTrail } from './living-data.ts';
 import { mountGameMode } from './game-mode.ts';
-import { mountThumbs, touchWords } from './thumbs.ts';
+import { choiceRetryLabel, mountThumbs, touchWords } from './thumbs.ts';
 import { Sound } from './audio.ts';
 import { STEP, TUNING, type Controls } from './bike.ts';
 import { assist, preferences } from './assist.ts';
 import { Lodge } from './lodge.ts';
-import { runIn, ticket, type Ticket } from './agenda.ts';
+import { choiceSection, runIn, ticket, type Ticket } from './agenda.ts';
 import { GATE_COUNT } from './lines.ts';
 import { DEFAULT_RIDE, raceClock, type Finish, type LodgeState, type RideOptions } from './mountain.ts';
 import { Lap, Passport, Ghost } from './passport.ts';
@@ -19,7 +21,8 @@ import { rideInput, vibrateRide } from './gamepad.ts';
 import { rememberRace } from './analysis.ts';
 import { rememberStyle } from './style-book.ts';
 import { leagueFinish, leagueHint } from './league.ts';
-import { livingFinish, livingHint } from './living.ts';
+import { livingFinish, livingHint, trailVersion } from './living.ts';
+import { isQuiet } from './descent.ts';
 import { schoolFinish, schoolHint } from './school.ts';
 import { capturePress, hasPress, pressFinish } from './press.ts';
 import { openPhoto } from './lens-photo.ts';
@@ -82,6 +85,9 @@ let stopped = false;
 let pin: { ride: NonNullable<typeof recording>; built: Built; ticks: number } | undefined;
 let boardTrail = RIDES[0]!;
 let activityResult = '';
+/** Report context belongs to the exact snapshot dropped into, not to the repo name or a playback. */
+let reportTrail: LivingTrail | undefined;
+let reportRecord: Extract<RideReceipt, { outcome: 'finish' }>['record'] = 'unranked';
 let lap: Lap | undefined;
 let ghost: Ghost | undefined;
 const racePressure = new RacePressure();
@@ -184,6 +190,31 @@ const desk = new Village(village, a => {
   play(rec, page === 'school' ? 'local demonstration' : 'village screening', page);
 });
 
+const BACK_TO_REPORT = 'Back to repo report';
+
+function backToRepo(trail: Pick<LivingTrail, 'owner' | 'repo'>, r?: Run): void {
+  let version: string | undefined;
+  if (r?.over && r.section === undefined && r === run && !playback && phase === 'over' && reportTrail && r.activity?.living === reportTrail) {
+    version = trailVersion(reportTrail);
+    const key = { url: trailUrl(reportTrail), version };
+    const receipt: RideReceipt = r.dead ? { ...key, outcome: 'dnf' } :
+      { ...key, outcome: 'finish', time: r.bike.time, record: reportRecord };
+    let store: StorageLike | undefined;
+    try { store = sessionStorage; } catch { /* Navigation still works without storage. */ }
+    keepRideReceipt(store, receipt);
+  }
+  location.assign(new URL(mountain + repoReportQuery(trail, version), location.href));
+}
+
+function leaveRepoReport(): void {
+  reportTrail = undefined;
+  if (params.get('from') !== 'report') return;
+  params.delete('from');
+  const url = new URL(location.href);
+  url.searchParams.delete('from');
+  history.replaceState(null, '', url);
+}
+
 function launch(a: Activity, speed = 12, section?: number) {
   sound.unlock();
   lodge.hide();
@@ -192,6 +223,7 @@ function launch(a: Activity, speed = 12, section?: number) {
   if (lineMatch && a.living !== lineMatch.trail) lineMatch = undefined;
   lineLink = journeyNote = '';
   const t = a.living;
+  if (!reportTrail || reportTrail !== t) leaveRepoReport();
   home.href = mountain + (t ? t.demo ? '?demo' : `?user=${encodeURIComponent(t.owner)}` : sameRepos(params));
   const casual = a.kind === 'custom' || a.kind === 'freeride';
   const stock = a.kind === 'weekly' || a.kind === 'season' || a.kind === 'league' || a.kind === 'school' || a.kind === 'room' || a.kind === 'living';
@@ -252,7 +284,15 @@ function leaveHeat() {
   openDesk('rooms');
 }
 
+function retrySection(a: Activity, section: number): void {
+  desk.hide();
+  keys.clear();
+  launch(a, 12, section);
+}
+
 function activityReceipt(a: Activity) {
+  const featured = featuredRide(run!);
+  if (featured) return featuredReceipt(featured);
   const buttons: [string, () => void][] = [];
   if (a.kind === 'freeride') {
     buttons.push(['Take the chair', () => desk.ride({ kind: 'freeride', trail: 'summit' })]);
@@ -263,12 +303,19 @@ function activityReceipt(a: Activity) {
   else if (a.kind === 'signature') buttons.push(['Ride again', () => desk.ride(a)], ['Signature trails', () => desk.show('signature')]);
   else if (a.kind === 'league') buttons.push(['Race series', () => desk.show('league')]);
   else if (a.kind === 'living') {
-    buttons.push([run!.practice ? 'Full trail' : 'Ride again', () => desk.ride(a)]);
-    if (run!.practice) buttons.push(['Retry section', () => { desk.hide(); launch(a, 12, run!.section); }]);
-    else {
-      const focus = lap?.report(run!, null).focus;
+    const r = run!;
+    const choice = r.course.trail?.choice;
+    const section = choiceSection(r.course);
+    if (choice && section !== undefined) buttons.push([choiceRetryLabel(choice.line.name), () => retrySection(a, section)]);
+    buttons.push([r.practice ? 'Full trail' : 'Ride again', () => desk.ride(a)]);
+    if (r.practice) {
+      const previous = r.section;
+      if (previous !== undefined && section === undefined) buttons.push(['Retry section', () => retrySection(a, previous)]);
+    } else {
+      const focus = lap?.report(r, null).focus;
       if (focus !== undefined) {
-        buttons.push(['Practice section', () => { desk.hide(); launch(a, 12, focus); }], ['Watch section', () => review(focus)]);
+        if (section === undefined) buttons.push(['Practice section', () => retrySection(a, focus)]);
+        buttons.push(['Watch section', () => review(focus)]);
       }
       if (lineLink) buttons.push(['Share challenge', () => shareLine(a)]);
     }
@@ -311,8 +358,16 @@ function finishActivity(r: Run, rec: Recording, a: Activity) {
       `${r.dead ? 'DNF' : `${r.bike.time.toFixed(2)} s`} · ${r.crashes} crashes\n${report}`;
   }
   if (a.kind === 'living' && eligible) {
-    if (r.practice) activityResult = `Practice · ${raceClock(r.bike.time)} · Unranked`;
-    else {
+    if (r.practice) {
+      activityResult = `Practice · ${raceClock(r.bike.time)} · Unranked`;
+      const choice = r.course.trail?.choice;
+      if (choice && r.section === choiceSection(r.course)) {
+        if (r.rush?.completedLine === choice.line.name) activityResult += `\n${choice.line.name} · Clean landing`;
+        else if (r.dead) activityResult += '\nDid not finish';
+        else if (r.rush?.failedLine === choice.line.name) activityResult += `\n${choice.line.name} · Not cleared`;
+        else activityResult += `\n${choice.safe}`;
+      }
+    } else {
       const feedback = lap?.report(r, null).coaching;
       if (feedback) activityResult += `\n${touchWords(feedback)}`;
       if (!r.dead && r.over) {
@@ -327,10 +382,12 @@ function finishActivity(r: Run, rec: Recording, a: Activity) {
             activityResult += '\nShared course · reply with your ghost · unranked';
           } else {
             const mark = markFinish(storage(), rec, journeyName());
+            reportRecord = mark.result === 'unsaved' ? 'unavailable' : mark.result;
             lineLink = mark.stamp.challenge;
             activityResult += `\n${mark.result === 'best' ? 'Personal best · ghost saved on the mountain' : mark.result === 'held' ? 'Best time stands' : 'Storage unavailable · result not saved'}`;
           }
         } catch (error) {
+          reportRecord = 'unavailable';
           activityResult += `\nNot saved · ${error instanceof Error ? error.message : 'Incompatible run'}`;
         }
       }
@@ -339,18 +396,102 @@ function finishActivity(r: Run, rec: Recording, a: Activity) {
   activityReceipt(a);
 }
 
+/** The guided route connects these three rides; challenge links, Cups and events keep their own results. */
+function featuredRide(r: Run): FeaturedId | undefined {
+  const t = r.activity?.living;
+  if (t?.descent && !t.race && !lineMatch && t.owner.toLowerCase() === 'squarepegg') {
+    const name = t.repo.toLowerCase();
+    if (name === 'event-flow' || name === 'trailhead') return name;
+  }
+  if (r.course.trail?.id === A_LINE_RUSH.id && !r.activity && !entry && !friend && !r.party && !params.has('tune')) return 'a-line-rush';
+}
+
+function featuredReceipt(id: FeaturedId) {
+  const r = run!, a = r.activity, park = a ? undefined : result;
+  const choice = choiceSection(r.course);
+  const focus = a ? lap?.report(r, null).focus : park?.focus;
+  const section = r.section ?? choice ?? focus ?? r.course.stretches[0]!.sections.findIndex(s => s.kind === 'send');
+  const target = r.course.stretches[0]!.sections[section];
+  const next = FEATURED[(FEATURED.indexOf(id) + 1) % FEATURED.length]!;
+  const retry = () => {
+    if (a) retrySection(a, section);
+    else practiceParkSection(section);
+  };
+  const again = () => {
+    if (a) desk.ride(a);
+    else {
+      desk.hide();
+      if (r.section !== undefined) {
+        drill = undefined;
+        options = { ...options, practice: false };
+      }
+      dropIn();
+    }
+  };
+  const sectionLabel = choice === section ? r.course.trail?.choice?.line.name : target?.label;
+  const sectionAction: FeaturedAction = [sectionLabel ? choiceRetryLabel(sectionLabel) : 'Retry section', retry];
+  const lapAction: FeaturedAction = [r.section !== undefined ? 'Full trail' : 'Ride again', again];
+  const actions = r.section !== undefined ? [sectionAction, lapAction] : target ? [lapAction, sectionAction] : [lapAction];
+  actions.push([`Next trail: ${featuredTitle(next)}`, () => openFeatured(next)]);
+  const more: FeaturedAction[] = [];
+  if (tape?.ticks) more.push(['Film replay', () => play(tape!, 'last lap')]);
+  if (tape?.ticks && target && r.section === undefined) more.push(['Watch section', () => review(section)]);
+  if (a && lineLink) more.push(['Share challenge', () => shareLine(a)]);
+  else if (park?.share) more.push(['Share challenge', () => shareFeaturedPark(id)]);
+  more.push(['Line analysis', () => desk.show('analysis')], ['Photo & film studio', () => desk.show('studio')]);
+  if (a ? hasPress() && r.rivals.length > 0 : park?.press) more.push(['Photo finish', () => desk.show('press')]);
+  if (journeyNote || park?.career) more.push(['Rider journal', () => desk.show('journey')]);
+
+  const repoDetail = a ? activityResult.split('\n') : [];
+  if (a && !repoDetail[0]?.startsWith('Modified physics')) repoDetail.shift();
+  const gap = park?.previous === undefined || r.practice || r.dead ? undefined : park.time - park.previous;
+  const detail = a ? repoDetail : [
+    `${park!.clean} clean landings · ${r.crashes} ${r.crashes === 1 ? 'crash' : 'crashes'}`,
+    gap === undefined ? '' : gap === 0 ? 'Matched your best time' : `${Math.abs(gap).toFixed(2)} s ${gap < 0 ? 'faster' : 'slower'} than your previous best`,
+    park!.lineReport ?? '',
+    park!.coaching ? touchWords(park!.coaching) : '',
+    park!.medal ? `${park!.medal[0]!.toUpperCase()}${park!.medal.slice(1)} medal${park!.mastered ? ' · Challenge complete' : ''}` : '',
+  ];
+  if (r.dead) detail.unshift(r.lastCrash ? CRASH_TEXT[r.lastCrash] : 'Try the approach again.');
+  const trail = a?.living;
+  desk.feature('result', featuredCard({ id, heading: 'Finish corral',
+    state: r.dead ? 'Did not finish' : r.practice ? 'Section complete · Unranked' :
+      park?.personalBest ? 'Personal best!' : park?.exhibition || repoDetail[0]?.startsWith('Modified physics') ? 'Unranked lap' : 'Trail complete',
+    time: r.dead ? undefined : park?.time ?? r.bike.time,
+    timeLabel: r.section !== undefined ? 'Section time' : 'Lap time',
+    detail,
+  }, actions, more, undefined, trail && trail === reportTrail ?
+    { action: [BACK_TO_REPORT, () => backToRepo(trail, r)], prominent: true } : undefined).root);
+}
+
+function shareFeaturedPark(id: FeaturedId) {
+  if (!tape) return;
+  const back = () => featuredReceipt(id);
+  let url: string;
+  try { url = challengeLink(tape, options, location.href); }
+  catch (error) {
+    desk.message('Challenge unavailable', String(error), [['Back to results', back]]);
+    return;
+  }
+  shareReceipt(url, back, false);
+}
+
 function shareLine(a: Activity) {
+  shareReceipt(location.origin + location.pathname + lineLink, () => activityReceipt(a), true);
+}
+
+function shareReceipt(url: string, back: () => void, repo: boolean) {
   const panel = desk.station();
-  panel.innerHTML = `<h2>Challenge a friend</h2><p>Share your rider name, public survey and controls. The link plays this exact edition; no account needed.</p>
+  panel.innerHTML = `<h2>Challenge a friend</h2><p>Share your ${repo ? 'rider name, public survey and controls' : 'run and controls'}. The link plays this exact edition; no account needed.</p>
     <label>Race link<input readonly></label><button class="primary">Copy link</button><button>Back to results</button>`;
   const input = panel.querySelector('input')!;
-  input.value = location.origin + location.pathname + lineLink;
+  input.value = url;
   const copy = panel.querySelector('button')!;
   copy.onclick = async () => {
     try { await navigator.clipboard.writeText(input.value); copy.textContent = 'Copied'; }
     catch { input.select(); copy.textContent = 'Select & copy the link'; }
   };
-  panel.querySelectorAll('button')[1]!.onclick = () => activityReceipt(a);
+  panel.querySelectorAll('button')[1]!.onclick = back;
 }
 
 async function share(button: HTMLButtonElement) {
@@ -440,11 +581,21 @@ function addRiderButton(id: RiderId): void {
 }
 for (const id of passport.kits()) addRiderButton(id);
 
+function featuredParkOptions(): RideOptions {
+  return { ...DEFAULT_RIDE, setup: readSetup() };
+}
+
 function lodgeState(): LodgeState {
   const date = Date.now();
   const day = new Date(date).toISOString().slice(0, 10);
   return { trails: passport.cards(options), selected: built!.trail!, options, kits: passport.kits(), gear: rider, finish: result,
-    date, dailyDone: prefs.getItem('trailhead.daily') === day, eventDone: prefs.getItem('trailhead.event') === day };
+    date, dailyDone: prefs.getItem('trailhead.daily') === day, eventDone: prefs.getItem('trailhead.event') === day,
+    mountain: FEATURED.map(id => {
+      if (id === 'a-line-rush') return { id, note: 'The park benchmark · same line every lap', best: passport.bestTime(id, featuredParkOptions()) };
+      const { trail, note, comparison, best } = featuredSurvey(id, storage());
+      return { id, note: comparison ?? note, best, quiet: isQuiet(trail) };
+    }),
+  };
 }
 
 function dropIn(spaceHeld = false): void {
@@ -456,14 +607,85 @@ function dropIn(spaceHeld = false): void {
   start(true);
 }
 
+function openFeatured(id: FeaturedId, report?: { frozen?: FeaturedSurvey }): void {
+  if (!report) {
+    leaveRepoReport();
+    showMountainAddress();
+  }
+  lodge.hide();
+  keys.clear();
+  sound.update(null, 0, false);
+  const controls = matchMedia('(any-pointer: coarse)').matches
+    ? 'Steer with the stick. Hold Crouch, then release up the ramp to jump.'
+    : 'Steer with A / D. Hold Space, then release up the ramp to jump.';
+  if (id === 'a-line-rush') {
+    const card = featuredCard({ id, heading: 'Bike park benchmark', state: 'Groomed jump line',
+      time: passport.bestTime(id, featuredParkOptions()), timeLabel: 'Personal best',
+      detail: ['The same line every lap. Learn the tables, then chase your time.', controls],
+    }, [['Drop in', () => {
+      desk.hide();
+      home.href = mountain;
+      entry = friend = festival = undefined;
+      drill = undefined;
+      pending = null;
+      params.delete('at');
+      options = featuredParkOptions();
+      phase = 'ready';
+      pickTrail(A_LINE_RUSH);
+      dropIn();
+    }]]);
+    desk.feature('drop', card.root);
+    return;
+  }
+  const store = storage();
+  let selected = report?.frozen ?? featuredSurvey(id, store);
+  const describe = (value: FeaturedSurvey, notice: string) => {
+    const quiet = isQuiet(value.trail);
+    const goal = !quiet && value.trail.prs?.length ? 'Land every merge clean' : raceGoal(value.trail).label;
+    return {
+      id, heading: 'GitHub descent', state: quiet ? 'Abandoned backcountry' : 'Groomed jump line',
+      time: value.best, timeLabel: 'PB · this edition',
+      detail: [value.note, value.comparison ?? '', goal, controls], notice,
+    };
+  };
+  const source = () => selected.source === 'included' ? 'Included survey' : selected.source === 'saved' ? 'Saved survey' : 'Live survey';
+  const card = featuredCard(describe(selected, report?.frozen ? 'Frozen edition · Not live' : `${source()} · Checking GitHub…`), [['Drop in', () => {
+    const survey = selected.trail;
+    const { saved } = archiveTrail(store, survey);
+    const url = new URL(location.href);
+    for (const key of ['trail', 'demo', 'at', 'replay', 'challenge']) url.searchParams.delete(key);
+    if (!report?.frozen) url.searchParams.delete('edition');
+    url.searchParams.set('user', survey.owner);
+    url.searchParams.set('repo', survey.repo);
+    if (saved) url.searchParams.set('edition', trailVersion(survey));
+    history.replaceState(null, '', url);
+    reportTrail = report ? survey : undefined;
+    desk.ride({ kind: 'living', trail: 'living', living: survey });
+  }]], [['Surveys & past editions', () => { leaveRepoReport(); desk.show('living'); }]], 'Trail details',
+    report ? { action: [BACK_TO_REPORT, () => backToRepo(selected.trail)] } : undefined);
+  const signal = desk.feature('drop', card.root);
+  if (report?.frozen) return;
+  void refreshFeaturedSurvey(selected.trail, store, AbortSignal.any([signal, AbortSignal.timeout(6000)])).then(latest => {
+    if (signal.aborted) return;
+    selected = latest;
+    card.update(describe(latest, source()));
+  }, () => {
+    if (!signal.aborted) card.update(describe(selected, `${source()} · Not live`));
+  });
+}
+
+function practiceParkSection(index: number) {
+  desk.hide();
+  keys.clear();
+  drill = index;
+  entry = friend = undefined;
+  options = { ...options, practice: true, party: false, friend: false };
+  dropIn();
+}
+
 const lodge = new Lodge({
   desk: openDesk,
-  repo(name) {
-    lodge.hide();
-    keys.clear();
-    sound.update(null, 0, false);
-    void openTrail(new URLSearchParams({ user: 'squarepegg', repo: name }), desk, desk.station(), storage());
-  },
+  featured: openFeatured,
   share,
   select(id, settings) {
     result = tape = undefined;
@@ -476,12 +698,7 @@ const lodge = new Lodge({
   paint: () => scene3d.rider.repaint(),
   board: resetEntry,
   review,
-  practice(index) {
-    drill = index;
-    entry = friend = undefined;
-    options = { ...options, practice: true, party: false, friend: false };
-    dropIn();
-  },
+  practice: practiceParkSection,
   special(kind) {
     const pass = ticket(kind, Date.now());
     entry = pass;
@@ -510,6 +727,7 @@ function needsDifficultyChange(): boolean {
 }
 
 function resetEntry(): LodgeState {
+  leaveRepoReport();
   if (drill !== undefined) params.delete('at');
   lineMatch = undefined;
   drill = entry = result = tape = festival = friend = undefined;
@@ -520,12 +738,21 @@ function resetEntry(): LodgeState {
   return lodgeState();
 }
 
-function village(): void {
+/** A park preview isn't a link back to whatever ride was open before it. Keep display settings. */
+function showMountainAddress(): void {
+  const url = new URL(location.href);
+  for (const key of ['trail', 'repo', 'user', 'demo', 'edition', 'at', 'replay', 'challenge']) url.searchParams.delete(key);
+  if (url.href !== location.href) history.replaceState(null, '', url);
+}
+
+function village(page: 'mountain' | 'trails' = 'mountain'): void {
   phase = 'ready';
   result = tape = undefined;
   keys.clear();
   sound.update(null, 0, false);
-  lodge.show(resetEntry());
+  const board = resetEntry();
+  if (page === 'mountain') showMountainAddress();
+  lodge.show(board, page);
 }
 
 function resetGhost(r: Run, at: number): void {
@@ -566,6 +793,7 @@ function newRun(b: Built): Run {
   pin = undefined;
   const r = new Run(b.course, TUNING, at, b.speed, true, { ...options, initialRuts: b.initialRuts, section: drill });
   result = tape = undefined;
+  reportRecord = 'unranked';
   lap = r.rush ? new Lap(r.course, at) : undefined;
   resetGhost(r, at);
   if (recording && recording.recorder.ticks > 0) recorded = recording;
@@ -617,6 +845,7 @@ function makeTrail(t: Trail): Built {
 
 /** Ride a park trail: what the number keys do on the start and end cards. Keeps the page's address in step so a reload rides it again. */
 function pickTrail(t: Trail): void {
+  leaveRepoReport();
   if (t.downhill && !entry && !friend) boardTrail = t;
   rebuild = () => makeTrail(t);
   view.park = { trails: TRAILS, current: t.id };
@@ -652,7 +881,19 @@ async function load(): Promise<void> {
     return;
   }
   if (params.has('repo') && !params.has('replay')) {
-    await openTrail(params, desk, desk.station(), storage());
+    const store = storage();
+    const owner = params.get('user') ?? '', repo = params.get('repo')!;
+    const fromReport = params.get('from') === 'report' && isFeaturedRepo(owner, repo) && !location.hash &&
+      !['challenge', 'race', 'trail', 'demo', 'at', 'tune'].some(key => params.has(key));
+    if (!fromReport) {
+      await openTrail(params, desk, desk.station(), store);
+      return;
+    }
+    const id = repo.toLowerCase() as FeaturedRepo;
+    const version = params.get('edition');
+    const frozen = version === null ? undefined : frozenFeaturedSurvey(owner, repo, version, store);
+    if (version === null || frozen) openFeatured(id, { frozen });
+    else await openTrail(params, desk, desk.station(), store, [BACK_TO_REPORT, () => backToRepo({ owner, repo })]);
     return;
   }
   // A direct trail link keeps its selection. Repos and classic park links
@@ -663,7 +904,7 @@ async function load(): Promise<void> {
     if (sharedRide()) return;
     const url = params.get('replay');
     if (url) await loadReplay(url);
-    else if (trail.downhill && !params.has('tune') && !params.has('at')) village();
+    else if (trail.downhill && !params.has('tune') && !params.has('at')) village(params.has('trail') ? 'trails' : 'mountain');
     return;
   }
   const demo = () => {
@@ -737,7 +978,8 @@ function review(index: number) {
   play(tape, 'section replay');
   if (!playback) return;
   const p = playback.p;
-  while (p.run.bike.x < section.x0 - 22 && p.step()) { /* Seek with the original inputs, including respawns. */ }
+  const approach = choiceSection(p.course) === index ? runIn(p.course, index) : section.x0 - 22;
+  while (p.run.bike.x < approach && p.step()) { /* Seek with the original inputs, including respawns. */ }
   reviewEnd = section.x1 + 6;
   camera.snap();
 }
@@ -810,7 +1052,11 @@ function stopPlayback(): void {
     watch(run);
     sound.update(null, 0, false);
     if (run.activity) activityReceipt(run.activity);
-    else lodge.show(lodgeState());
+    else {
+      const featured = featuredRide(run);
+      if (featured) featuredReceipt(featured);
+      else lodge.show(lodgeState());
+    }
     return;
   }
   if (pending) {
@@ -918,10 +1164,18 @@ addEventListener('keydown', (e) => {
   if (e.defaultPrevented || e.metaKey || e.ctrlKey || e.altKey) return;
   if (inPhoto) return;
   if (desk.visible) {
+    if (e.code === 'KeyR' && !e.repeat && phase === 'over' && !playback) {
+      const retry = document.querySelector<HTMLButtonElement>('dialog[open][data-room=result] .featured-actions .primary');
+      if (retry) {
+        e.preventDefault();
+        retry.click();
+        return;
+      }
+    }
     if (e.code === 'KeyR' && !e.repeat && !playback && phase === 'over' && run?.activity?.kind === 'living' &&
         document.querySelector('dialog[open][data-room=result]')) {
       e.preventDefault();
-      if (run.practice) { desk.hide(); launch(run.activity, 12, run.section); }
+      if (run.practice && run.section !== undefined) retrySection(run.activity, run.section);
       else desk.ride(run.activity);
       return;
     }
@@ -1007,6 +1261,8 @@ addEventListener('keydown', (e) => {
     // Don't let the same key cancel the results dialog we just restored.
     e.preventDefault();
     if (playback) stopPlayback();
+    else if (reportTrail && run?.activity?.living === reportTrail) backToRepo(reportTrail);
+    else if (run && featuredRide(run)) village();
     else if (run?.activity) {
       phase = 'ready';
       openDesk(activityPage(run.activity));
@@ -1075,7 +1331,13 @@ function frame(now: number): void {
   // A queued frame can predate initialization or the return from photo mode.
   const dt = Math.max(0, Math.min(0.1, (now - last) / 1000));
   last = now;
-  thumbs.show(riding(), !!run && !run.bike.grounded && run.bike.airTime >= TRICK.minAir, helmet, !!run?.course.trail?.track?.natural?.relief);
+  const active = riding();
+  const choice = active ? run!.course.trail?.choice : undefined;
+  const practisingChoice = !!choice && run!.section !== undefined;
+  const retryChoice = choice && (practisingChoice ||
+    run!.bike.x >= choice.approach - 20 && run!.bike.x <= choice.line.x1 + 12) ? choice.line.name : undefined;
+  thumbs.show(active, !!run && !run.bike.grounded && run.bike.airTime >= TRICK.minAir, helmet,
+    !!run?.course.trail?.track?.natural?.relief, retryChoice, practisingChoice);
   if (run && !inPhoto && !lodge.visible && !desk.visible) {
     const { bike: b, rush } = run;
     const liveRoom = !playback && run.activity?.kind === 'room' && phase === 'run';
@@ -1244,7 +1506,9 @@ function frame(now: number): void {
       if (run.activity) finishActivity(run, tape!, run.activity);
       else {
         result!.press = hasPress();
-        lodge.show(lodgeState());
+        const featured = featuredRide(run);
+        if (featured) featuredReceipt(featured);
+        else lodge.show(lodgeState());
       }
       requestAnimationFrame(frame);
       return;
@@ -1279,6 +1543,7 @@ Object.assign(window, {
       const plan = keyPlan(rec);
       if ('reason' in plan) throw new Error(`cannot ride this recording from the keyboard: ${plan.reason}`);
       stopPlayback();
+      leaveRepoReport();
       lodge.hide();
       entry = undefined;
       drill = rec.run.section;
@@ -1300,9 +1565,15 @@ Object.assign(window, {
 });
 const thumbs = mountThumbs(keys, restart, () => {
   if (run?.activity?.kind === 'room') return leaveHeat();
+  if (!playback && reportTrail && run?.activity?.living === reportTrail) return backToRepo(reportTrail);
+  if (run && featuredRide(run)) return village();
   if (run?.activity) { phase = 'ready'; openDesk(activityPage(run.activity)); }
   else village();
-}, switchView);
+}, switchView, () => {
+  if (!riding() || run?.activity?.kind !== 'living') return;
+  const section = choiceSection(run.course);
+  if (section !== undefined) retrySection(run.activity, section);
+});
 mountGameMode(() => riding() || desk.exploring);
 void load();
 requestAnimationFrame(frame);

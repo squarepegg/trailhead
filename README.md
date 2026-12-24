@@ -4,25 +4,22 @@
 
 ![Close-up of riders at the summit](docs/closeup.png)
 
-Your GitHub repos as a bike park. One site, two parts:
+Your GitHub repos as a bike park. **Your Mountain** (`/`) opens the trail report or the game. **Mountain overlook** (`/?overlook`) shows public repos as riders on a low-poly hill and their placement shows how active they are. **Ride** (`/ride/`) drops into the hand-drawn downhill park.
 
-- **The mountain** (`/`): a living dashboard. Every public repo is a rider on a low-poly hill, and where it rides says how active it is.
-- **The ride** (`/ride/`): a downhill bike game in a hand-drawn 2.5D view, with a trail board, a mountain village and courses built from repos.
-
-**[Live demo](https://squarepegg.github.io/trailhead/)** shows the public repos of `squarepegg`, refreshed every 5 minutes. Add `?user=<github-name>` for someone else's. The game is at [`/ride/`](https://squarepegg.github.io/trailhead/ride/).
+**[Live demo](https://squarepegg.github.io/trailhead/)** shows the public repos of `squarepegg`, refreshed every 5 minutes. Add `?user=<github-name>` for someone else's mountain.
 
 ## Try one trail
 
-1. Open **Mountain report** or tap a rider. Search and pin a repo. Look at its latest checks, open PRs, release and activity. News compares visits; Calendar shows release dates. Unknown is not a passing check.
-2. **Ride this trail** opens the same course as **Mountain village → GitHub mountain**. Cmd/Ctrl-click a rider to skip the report or Shift-click for GitHub. Try `?demo` and search for `brain` to ride without a GitHub connection.
-3. Steer with A/D, brake with S and hold Space to compress. Release on a downslope to pump or on a lip to jump. Watch or practice a problem section, then ride again against your best. Touch controls appear on the trail.
-4. Return to the mountain for your time, saved editions and ghost. A new commit grows the course. The last six merged PRs feed the table jumps. A release Cup freezes the first survey you see for that release, not a reconstruction of the release commit.
+1. From **Your Mountain**, choose **See what changed**. Open the `trailhead` report to see activity, checks, open PRs and releases. Calendar shows release dates. Unknown is not a passing check.
+2. Tap **Ride this trail** and **Drop in**. Up to six recent merged PRs shape jumps on the `trailhead` line. If GitHub is slow, a saved or included survey is playable immediately and the edition stays fixed once you drop.
+3. Use the stick and **Crouch** on a phone, or A/D, S and Space on a keyboard. Release on a downslope to pump or on a lip to jump. Practice a problem section or ride again against your best.
+4. **Back to repo report** shows your lap and the saved edition's history. Only comparable ranked laps can set a PB. A release Cup freezes the first survey seen for that release, not a reconstruction of its tag.
 
 **Share challenge** sends the survey, your rider name and your button presses in a link. The game checks the finish by replaying the run; neither the identity nor the GitHub data in the link is authenticated. Accept a race to add it to your local board. Shared races, practice and playback don't earn personal records. The report also offers a playable README badge.
 
-Pins, records and rivals live in this browser on this origin. Use the dashboard's **ride the park** link in development so both apps share storage. The logbook keeps 36 best times across course versions, 96 survey editions and 16 accepted races. A failed survey offers a saved copy when available, never a different repo.
+Pins, records and rivals live in this browser on this origin. Use `pnpm dev` or the combined production build to try the trip on one origin. The logbook keeps 36 best times across course versions, 96 survey editions and 16 accepted races. A failed survey offers a saved copy when available, never a different repo.
 
-## The mountain
+## Mountain overlook
 
 Every repo is a rider in a Whistler-style park: up by the fire road or one of two gondolas, a stop at the summit viewpoint, then down the flow trail (berms, small rolls) or the jump line (three dirt jumps). The pub is at the bottom. What a rider does tells you its state:
 
@@ -44,7 +41,7 @@ The dashboard's sound is synthesised in the browser and starts on the first clic
 
 ## The ride
 
-`/ride/` opens the trail board. It has three groups:
+`/ride/` opens **Your Mountain** with `event-flow`, `trailhead` and A-Line. **Bike Park** opens the full trail board, with three groups:
 
 - **Long rides**: Fern Gully, Airtime, Split Cedar, High Wire, Talus Falls, Skyline. Casual, Sport or Simulation handling.
 - **Mountain singletrack**: Switchback, Ridgeline, The Descent.

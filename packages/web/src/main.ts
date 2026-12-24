@@ -1,10 +1,8 @@
 import * as THREE from 'three';
-import { appBase, buildViews, Demo, keptNote, loadGithub, readHealthCache, readStamps, rideQuery, writeHealthCache, type ProjectInput, type ProjectView, type Stage as StageName, type StorageLike } from '@viz/core';
+import { appBase, readStamps, rideQuery, type ProjectView, type Stage as StageName } from '@viz/core';
 import { mountReport } from './report.ts';
-import { Budget, conditionOf } from '@viz/core';
-import { ciKnown } from './report-data.ts';
 import { conditionCounts, decorationOf, SHOWN } from './condition.ts';
-import { connectLive } from './live.ts';
+import { startMountainFeed, storage } from './mountain-feed.ts';
 import { loadAssets } from './assets.ts';
 import { Rider } from './rider.ts';
 import { RideCam } from './ride-cam.ts';
@@ -12,9 +10,6 @@ import { createStage } from './stage.ts';
 import { World } from './world.ts';
 import { Ambience } from './audio.ts';
 import { atPub } from './terrain.ts';
-
-/** The GitHub Pages build has no database; it shows a GitHub user's public repos instead. */
-const HOSTED = import.meta.env.VITE_DEMO === '1';
 
 const params = new URLSearchParams(location.search);
 let followName = params.get('follow');
@@ -129,11 +124,7 @@ function apply(views: ProjectView[]): void {
     if (record) label.dataset.record = `PB ${record.toFixed(2)} s`;
     else delete label.dataset.record;
   }
-  const now = Date.now();
-  const checked = views.reduce((n, v) => n + Number(ciKnown(v, now)), 0);
-  const budget = !demoMode && (HOSTED || params.has('user')) ? new Budget(storage()) : undefined;
-  const limits = budget?.blocked(now) ? ' · GitHub rate limit' : budget && !budget.allows(3, now) ? ' · health checks paused for budget' : '';
-  report.update(views, demoMode, `${status} · CI checked ${checked}/${views.length}${limits}`);
+  report.update(views, demoMode, status);
   for (const [path, r] of riders) {
     if (!seen.has(path)) {
       if (r === riding) stopRide();
@@ -258,11 +249,15 @@ function startRide(r: Rider): void {
   rideCam.cut();
   document.body.classList.add('riding');
   rideName.textContent = `RIDING ${r.view.name}`;
+  syncRideRun(r);
+  rideBar.hidden = false;
+  shownShot = '';
+}
+
+function syncRideRun(r: Rider): void {
   const query = rideQuery(r.view, demoMode);
   rideRun.hidden = query === null;
   if (query !== null) rideRun.href = RIDE + query;
-  rideBar.hidden = false;
-  shownShot = '';
 }
 
 function stopRide(): void {
@@ -324,88 +319,15 @@ addEventListener('keydown', (e) => {
   }
 });
 
-// --- data ---------------------------------------------------------------
-/** The demo's refresh timers, so live data that arrives later can stop it. */
-let demoTimers: number[] = [];
-
-/** Simulated projects across every stage. */
-function startDemo(): void {
-  demoMode = true;
-  Rider.demo = true;
-  const demo = new Demo();
-  status = 'simulated projects';
-  apply(demo.snapshot());
-  demoTimers = [window.setInterval(() => apply(demo.snapshot()), 5_000), window.setInterval(() => demo.poke(), 12_000)];
-}
-
-/** Real data arrived after the demo started (the database came up): stop simulating, so clicks ride the real repos. */
-function stopDemo(): void {
-  if (!demoMode) return;
-  demoTimers.forEach(clearInterval);
-  demoTimers = [];
-  demoMode = false;
-  Rider.demo = false;
-}
-
-/** `localStorage` where the browser allows it: GitHub's call count and the trail conditions' cache, shared with the game. */
-function storage(): StorageLike | undefined {
-  try {
-    return localStorage;
-  } catch {
-    return undefined;
-  }
-}
-
-/** A GitHub outage must never substitute a simulated mountain for the requested owner. */
-function startGithub(user: string): void {
-  let inputs: ProjectInput[] | undefined;
-  const render = (): void => {
-    if (inputs) apply(buildViews(inputs, Date.now()));
-  };
-  const refresh = (): void => {
-    loadGithub(user, { storage: storage(), everyMs: 5 * 60_000 })
-      .then((next) => {
-        inputs = next.inputs;
-        status = next.keptAt !== undefined ? `${keptNote(next.keptAt, Date.now())} · github.com/${user}` :
-          `${inputs.length ? 'live' : 'no public trails'} · github.com/${user}`;
-        render();
-      })
-      .catch(() => {
-        status = inputs ? 'github unavailable, showing last data' : `github unavailable · ${user} · retrying`;
-        apply(lastViews);
-      });
-  };
-  refresh();
-  setInterval(refresh, 5 * 60_000);
-  setInterval(render, 5_000);
-}
-
-// An explicit ?user= shows that user's GitHub repos under `vite` too, so the game's "back to the mountain" link keeps them.
-if (params.has('demo')) startDemo();
-else if (HOSTED || params.has('user')) startGithub(params.get('user') || 'squarepegg');
-else {
-  connectLive({
-    onViews: (views) => {
-      stopDemo();
-      const store = storage();
-      const cache = readHealthCache(store);
-      for (const v of views) if (v.url && v.health) cache.set(v.url, v.health);
-      writeHealthCache(store, cache);
-      apply(views);
-    },
-    onStatus: (text) => {
-      status = text;
-      apply(lastViews);
-    },
-    onUnavailable: startDemo, // database not running: show something anyway
-  });
-  // The server normally ages these rows. While disconnected, do not leave yesterday's CI failures on the hill.
-  setInterval(() => {
-    if (demoMode || !lastViews.length) return;
-    const now = Date.now();
-    apply(lastViews.map(v => ({ ...v, condition: conditionOf(v.health, now) })));
-  }, 60_000);
-}
+// All scene, report and shortcut state is initialized before a synchronous demo publish.
+renderHud();
+startMountainFeed(params, (views, demo, nextStatus) => {
+  const switched = demoMode !== demo;
+  Rider.demo = demoMode = demo;
+  status = nextStatus;
+  apply(views);
+  if (switched && riding) syncRideRun(riding);
+});
 
 // --- loop ---------------------------------------------------------------
 const clock = new THREE.Clock();

@@ -167,7 +167,7 @@ export class Lap {
       switch (r.trail.id) {
         case 'meadow-run': stats.push(`${this.#pumps}/2 pumps`); break;
         case 'a-line-rush': case 'dirt-merchant-rush':
-          stats.push(`${r.skips}/${r.trail.id === 'a-line-rush' ? 2 : 3} high lines`); break;
+          stats.push(`${r.skips} high ${r.skips === 1 ? 'line' : 'lines'} · target ${r.trail.id === 'a-line-rush' ? 2 : 3}`); break;
         case 'b-line-rush': case 'deadfall': stats.push(`${(this.#sliding * STEP).toFixed(2)} s sliding`); break;
         case 'the-gauntlet': stats.push(`${this.#longest}/5 clean in a row`); break;
         case 'high-wire': stats.push(`${r.wild!.crossings} deck crossings`); break;
@@ -342,12 +342,16 @@ export class Passport {
     return kits;
   }
 
+  bestTime(id: string, o: RideOptions, difficulty?: Difficulty): number | undefined {
+    return this.#best(category(id, o, difficulty), o)?.time;
+  }
+
   cards(o: RideOptions): TrailCard[] {
     return RIDES.map(({ id, name, grade, about, wild, track, secret }) => {
       const range = track?.natural ? 'mountain' : wild ? 'long' : 'short';
       const stamp = this.#stamps[id];
       const hint = secret && `${secret.side < 0 ? 'Left' : 'Right'} at ${Math.round(secret.x0)} m`;
-      const best = this.#best(category(id, o, wild ? o.difficulty : undefined), o)?.time;
+      const best = this.bestTime(id, o, wild ? o.difficulty : undefined);
       return { id, name, grade, about, range, wild, medal: stamp?.medal, best,
         challenge: challenge(id), mastered: stamp?.medal === 'gold', crown: !!stamp?.crown, secret: !!stamp?.secret,
         secretHint: stamp?.secret && secret ? `${secret.name} · ${hint}` : hint };

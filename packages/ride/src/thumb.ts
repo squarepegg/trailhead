@@ -49,7 +49,9 @@ export class Thumb {
     if (now - this.#looked >= LOOK) {
       this.#looked = now;
       const lane = this.aim * .6 * (r.trail.track?.width ?? 1.1);
-      const want = r.wild ? wildControls(run, 15, lane, true).steer! :
+      const choice = r.trail.choice;
+      const boards = !choice || this.aim * Math.sign(choice.line.d) > .45;
+      const want = r.wild ? wildControls(run, 15, lane, boards).steer! :
         run.line.plan.turn(b.x + 2) * 18 - (r.offset - lane) * 1.4 - r.heading * 5;
       const steer = Math.max(-1, Math.min(1, want)) + (this.#random() - .5) * 2 * WOBBLE;
       this.#queue.push({ at: now + REACT, steer: Math.max(-1, Math.min(1, Math.round(steer * STEPS) / STEPS)) });

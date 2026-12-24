@@ -1,5 +1,6 @@
 import { Demo, hash32, type ProjectView } from '@viz/core';
 import { type LineJump } from './aline.ts';
+import type { TrailLine } from './lines.ts';
 import { PARK_LINE, ParkLineBuilder, type ParkLine } from './parkline.ts';
 import * as C from './chunks.ts';
 import { DEMO_NOW, MAP, type Course, type Section, type SectionKind, type Stretch } from './course.ts';
@@ -49,6 +50,8 @@ export interface Trail {
   track?: Track;
   wild?: Wild;
   secret?: { name: string; x0: number; x1: number; side: number; offset: number };
+  /** A marked fast line beside the rideable main tread, with a shared practice run-in. */
+  choice?: { line: TrailLine; approach: number; safe: string };
   /** What riding it is about, for the chooser. */
   about: string;
   real: RealTrail | null;

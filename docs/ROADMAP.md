@@ -2,9 +2,10 @@
 
 ## One bike park
 
-The report, a named ride and its village survey share a trail. The hill shows personal bests; report history opens frozen
-editions and ghost races. Local and hosted mountains show public health separately from placement. A release Cup is the
-first observed survey, not a build of the release tag. Contributor riders are simulated opponents, not other players.
+**Your Mountain** is the front door. **See what changed** opens the report, and the `trailhead` and `event-flow` reports link through
+the shared drop preview and back to the same repo after the ride. The **Mountain overlook** remains available without being a
+prerequisite for reading a report. Report history opens frozen editions and ghosts; public repo health stays separate from ride
+results. A release Cup is the first observed survey, not a build of the release tag. Contributor riders are simulated opponents.
 
 The next decision needs people, not a feature count. Use the five-person playtest in `packages/ride/TESTING.md`.
 Measure dashboard comprehension separately from retry and return behavior. Don't infer retention from passing replays.

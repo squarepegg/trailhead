@@ -1,4 +1,5 @@
 import type { Setup } from './bikes.ts';
+import type { FeaturedId } from './featured-flow.ts';
 import type { Wild } from './wild.ts';
 
 export function raceClock(seconds: number): string {
@@ -78,6 +79,7 @@ export interface Finish {
   exhibition: boolean;
 }
 export interface LodgeState {
+  mountain: readonly { id: FeaturedId; note: string; best?: number; quiet?: boolean }[];
   trails: TrailCard[];
   selected: string;
   options: RideOptions;
@@ -90,8 +92,7 @@ export interface LodgeState {
 }
 export interface LodgeActions {
   desk(page: string): void;
-  /** Survey one of the owner's repos and offer its trail. */
-  repo(name: string): void;
+  featured(id: FeaturedId): void;
   share(button: HTMLButtonElement): void;
   select(id: string, options: RideOptions): LodgeState;
   wear(gear: Gear): void;

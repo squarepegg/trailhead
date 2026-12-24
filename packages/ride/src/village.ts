@@ -80,6 +80,7 @@ export class Village implements Desk {
   readonly highlight: () => Recording | undefined;
   readonly watch: (rec: Recording, returnTo: string) => void;
   #range?: { host: HTMLElement; dispose?: () => void };
+  #feature?: AbortController;
 
   constructor(board: () => void, launch: (activity: Activity) => void,
     latest: () => Recording | undefined, highlight: () => Recording | undefined, watch: (rec: Recording, returnTo: string) => void) {
@@ -96,7 +97,7 @@ export class Village implements Desk {
     this.#root.querySelector<HTMLButtonElement>('[data-back]')!.onclick = () => this.show('hub');
     this.#root.oncancel = e => {
       e.preventDefault();
-      if (this.#root.dataset.room === 'hub') this.village();
+      if (this.#root.dataset.room === 'hub' || this.#feature) this.village();
       else this.show('hub');
     };
     document.body.append(this.#root);
@@ -121,6 +122,8 @@ export class Village implements Desk {
   }
 
   #clear() {
+    this.#feature?.abort();
+    this.#feature = undefined;
     const range = this.#range;
     this.#range = undefined;
     range?.dispose?.();
@@ -149,16 +152,24 @@ export class Village implements Desk {
     const build = rooms.find(([name]) => name === page)?.[3] ?? hub;
     this.#open(page, () => build(this));
   }
-  #open(page: string, content: () => HTMLElement) {
+  #open(page: string, content: () => HTMLElement, featured = false) {
     this.#clear();
     if (page !== 'rooms') leaveRoom();
     this.#root.dataset.room = page;
-    this.#root.querySelector<HTMLButtonElement>('[data-back]')!.hidden = page === 'hub';
+    this.#root.querySelector<HTMLButtonElement>('[data-back]')!.hidden = featured || page === 'hub';
+    this.#root.querySelector<HTMLButtonElement>('[data-board]')!.textContent = featured ? 'Your Mountain' : 'Trail board';
     if (!this.visible) this.#root.showModal();
     this.#body.replaceChildren(content());
     this.#body.scrollTop = 0;
     this.#body.focus({ preventScroll: true });
   }
+  /** One lifetime for a preview and its optional survey refresh. */
+  feature(page: 'drop' | 'result', panel: HTMLElement): AbortSignal {
+    this.#open(page, () => panel, true);
+    this.#feature = new AbortController();
+    return this.#feature.signal;
+  }
+
   station() {
     const panel = document.createElement('section');
     panel.className = 'receipt';

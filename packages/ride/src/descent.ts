@@ -31,7 +31,8 @@ export const canyonName = (t: LivingTrail) => `The ${idleDays(t).toLocaleString(
 
 /** What shapes the ground, and nothing else: a best time survives a commit or a CI run that moves no dirt. */
 export function descentShape(t: LivingTrail): string {
-  return isQuiet(t) ? `quiet.${wear(t) % 3}.${canyonWidth(idleDays(t))}` : `park.${t.merges % SITES}.${t.prs!.map(p => p.number).join('.')}`;
+  const shape = isQuiet(t) ? `quiet.${wear(t) % 3}.${canyonWidth(idleDays(t))}` : `park.${t.merges % SITES}.${t.prs!.map(p => p.number).join('.')}`;
+  return t.descent === 'lines' ? `lines.${shape}` : shape;
 }
 
 type Part = [SectionKind, string, ...Leg[]];
@@ -84,6 +85,7 @@ function backcountry(t: LivingTrail, seed: number): Trail {
     turns: [], walls: [], traverses: [], gravel: [], loose: [] };
   const hand: Side = seed & 1 ? 1 : -1;
   let bearing = -.5 * hand;
+  let choice: Trail['choice'];
 
   /** A banked bend to `to`. Timber puts the old wall ride on its outside. */
   function bend(length: number, to: number, grade: number, timber = false): Leg {
@@ -111,8 +113,18 @@ function backcountry(t: LivingTrail, seed: number): Trail {
   // The deck climbs level while the hill falls away, and then there is no more deck. The dirt beside it rolls the same drop.
   const brokenBridge: Leg = s => {
     const x0 = s.x + 16, x1 = x0 + BRIDGE.length;
-    s.obstacles.push({ kind: 'drop', x0, x1, d: hand * BRIDGE.d, half: BRIDGE.half, rise: BRIDGE.rise });
-    s.path.push({ x0, x1, d: hand * BRIDGE.d, wood: hand * BRIDGE.d });
+    const alternate = t.descent === 'lines';
+    const d = hand * (alternate ? 1.22 : BRIDGE.d), half = alternate ? .78 : BRIDGE.half;
+    s.obstacles.push({ kind: 'drop', x0, x1, d, half, rise: BRIDGE.rise });
+    s.path.push({ x0, x1, d: alternate ? 0 : d, wood: d });
+    if (alternate) {
+      // Rotted boards left soft fill beside the deck. The dirt rolls through
+      // without a jump, but the deck keeps you out of that drag.
+      natural.loose.push({ x0: x0 + 4, x1: x1 + 3 });
+      choice = { approach: x0 - 29, safe: 'Dirt roll', line: {
+        name: 'Broken timber', kind: 'drop', x0, lip: x1, x1: x1 + 49, d, half, rise: 0, wood: true, carry: 3.2,
+      } };
+    }
     s.x = x1 + 58;
     return b => {
       pitch(b, x1 - 4, .17, 14);
@@ -130,7 +142,7 @@ function backcountry(t: LivingTrail, seed: number): Trail {
   const days = idleDays(t);
   // Every canyon shares one landing slope, and a longer silence eats further down it: the flight and the touchdown stay the same.
   const gap = canyonWidth(days);
-  return ride({ id: 'living', name: t.race ? `${t.repo} · ${t.release!.tag} Cup` : t.repo,
+  const trail = ride({ id: 'living', name: t.race ? `${t.repo} · ${t.release!.tag} Cup` : t.repo,
     hue: seed % 360, grade: 'black', style: 'Abandoned backcountry', minutes: '1–2',
     width: 1.95, swing: 0, natural, about: `${t.owner}/${t.repo} · ${days.toLocaleString('en-US')} days without a push` },
   ['drop-in', 'Last commit', glide(8, .1), face(64, .82, .28), leap({ rise: 2.3, deck: 8, grade: .5, reach: 58 })],
@@ -142,6 +154,8 @@ function backcountry(t: LivingTrail, seed: number): Trail {
   ['flow', 'Echo', pump(.26), bend(36, -.35 * hand, .22)],
   ['send', t.race ? `${t.release!.tag} · First light` : 'First light',
     face(72, .9, .3), leap({ rise: 3, deck: 11, grade: .6, reach: 72 }), glide(32, .07)]);
+  if (choice) trail.choice = choice;
+  return trail;
 }
 
 const TABLES = ['Moonshot', 'Crow Flight', 'Rake Face', 'Switch Lip', 'Pine Top', 'Snowcap', 'Skyhook', 'Longshore'];
@@ -164,7 +178,7 @@ function park(t: LivingTrail, seed: number): Trail {
     const key = hash32(`${seed}:${pr?.number ?? `house-${slot}`}`);
     return { pr, key, label: pr ? `PR #${pr.number} · ${TABLES[key % TABLES.length]}` : HOUSE[(seed + slot) % HOUSE.length]! };
   });
-  return {
+  const trail: Trail = {
     id: 'living', name: t.race ? `${t.repo} · ${t.release!.tag} Cup` : t.repo, grade: 'black', hue: seed % 360,
     downhill: true, real: null, line: {}, brake: true,
     about: `${t.owner}/${t.repo} · ${t.merges} merged PRs · groomed jump line`,
@@ -202,8 +216,16 @@ function park(t: LivingTrail, seed: number): Trail {
       b.section('flow', 'Switch', () => { bank(34); drop(); });
       jump(1);
       jump(2);
+      const approach = p.x + 9;
       b.section('flow', 'Station bend', () => { bank(38); drop(); });
       jump(3);
+      if (t.descent === 'lines') {
+        const { lip, x1 } = p.features.at(-1)!;
+        trail.choice = { approach, safe: 'Wide berm', line: {
+          name: 'Inside transfer', kind: 'transfer', x0: approach, commit: approach + 13,
+          lip: lip!, x1, d: 1, half: .52, rise: 0, carry: 2.8,
+        } };
+      }
       jump(4);
       jump(5);
       b.section('flow', 'Breather', () => { bank(34); drop(); });
@@ -215,6 +237,20 @@ function park(t: LivingTrail, seed: number): Trail {
       });
     },
   };
+  return trail;
+}
+
+/** Preview or riding cue for the optional line, before the rider commits to it. */
+export function choiceHint(r: Run): string | undefined {
+  const choice = r.course.trail?.choice, x = r.bike.x;
+  if (!choice || x < choice.approach - 20 || x >= choice.line.lip || !r.bike.grounded) return;
+  const { line, safe } = choice;
+  if (line.commit !== undefined && x >= line.commit) {
+    if (r.rush?.activeLine !== line.name) return;
+    return x >= line.lip - 19 ? 'Inside transfer · Release Crouch up the face' : 'Inside transfer · Hold the inside line';
+  }
+  if (line.wood && r.rush?.activeLine && x >= line.x0) return 'Broken timber · Hold your line and roll off the end';
+  return `${safe} straight · ${line.d > 0 ? 'Right' : 'Left'}: ${line.name} (fast)`;
 }
 
 /** One line, and only while it can still change what the rider does. */
@@ -222,7 +258,7 @@ export function descentHint(r: Run): string {
   const x = r.bike.x, section = sectionAt(r.course.stretches[0]!, x);
   const name = section?.label ?? r.course.trail!.name;
   const boards = r.course.trail!.wild?.obstacles.find(o => o.kind === 'drop');
-  if (boards?.kind === 'drop' && x > boards.x0 - 45 && x < boards.x0) return `${name} · ${boards.d > 0 ? 'Right' : 'Left'} for the boards, they end in mid-air`;
+  if (!r.course.trail?.choice && boards?.kind === 'drop' && x > boards.x0 - 45 && x < boards.x0) return `${name} · ${boards.d > 0 ? 'Right' : 'Left'} for the boards, they end in mid-air`;
   const jump = r.line.features.find(f => f.lip !== undefined && x < f.lip && x > f.lip - 95);
   if (jump?.kind === 'gap') return `${name} · No brakes. Let go of Crouch at the lip`;
   return name;

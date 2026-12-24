@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { appBase, githubOwner, rideQuery, sameRepos } from './links.ts';
+import { appBase, githubOwner, isFeaturedRepo, repoReportQuery, rideQuery, sameRepos } from './links.ts';
 
 const loc = { protocol: 'http:', hostname: '127.0.0.1' };
 
@@ -20,6 +20,21 @@ describe('links between the dashboard and the game', () => {
     expect(rideQuery({ name: 'lib', url: 'https://gitlab.com/a/lib' }, false)).toBeNull();
     expect(rideQuery({ name: 'brain', url: '' }, true)).toBe('?demo=&repo=brain');
     expect(new URLSearchParams(rideQuery({ name: 'a b', url: '' }, true) ?? '').get('repo')).toBe('a b');
+  });
+
+  it('preserves owner, repo and edition separately on the way to the report', () => {
+    for (const [owner, repo, demo] of [['squarepegg', 'trailhead', false], ['Other', 'trailhead', false], ['squarepegg', 'a?b&report=changes', true]] as const) {
+      const query = new URLSearchParams(repoReportQuery({ owner, repo, demo }, 'l2-8-abc&user=x'));
+      expect(query.get('report')).toBe('repo');
+      expect(query.get('repo')).toBe(repo);
+      expect(query.get('edition')).toBe('l2-8-abc&user=x');
+      expect(query.get('user')).toBe(demo ? null : owner);
+      expect(query.has('demo')).toBe(demo);
+    }
+    expect(isFeaturedRepo('SquarePegG', 'TRAILHEAD')).toBe(true);
+    expect(isFeaturedRepo('SquarePegG', 'event-flow')).toBe(true);
+    expect(isFeaturedRepo('Other', 'trailhead')).toBe(false);
+    expect(isFeaturedRepo('SquarePegG', 'trailhead-2')).toBe(false);
   });
 
   it('keeps the same repos on the way back', () => {

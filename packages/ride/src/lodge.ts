@@ -8,8 +8,10 @@ import './garage.css';
 import { ticket } from './agenda.ts';
 import { CREW } from './rivals.ts';
 import { localName } from './locals.ts';
+import { featuredTitle, type FeaturedId } from './featured-flow.ts';
 
-type Page = 'trails' | 'conditions' | 'setup' | 'kit' | 'garage' | 'today' | 'goals' | 'lift' | 'summit' | 'finish';
+type HomePage = 'mountain' | 'trails';
+type Page = HomePage | 'conditions' | 'setup' | 'kit' | 'garage' | 'today' | 'goals' | 'lift' | 'summit' | 'finish';
 const grades = { green: 'Green', blue: 'Blue', black: 'Black diamond', 'double-black': 'Double black', pro: 'Pro line' };
 const weather: Record<Condition, string> = {
   bluebird: 'Bright sun · fast hardpack', golden: 'Low sun · long shadows', overcast: 'Low cloud · grippy dirt',
@@ -97,14 +99,38 @@ function controls(trail: TrailCard, o: RideOptions) {
       <dt>R / Esc</dt><dd>Restart / village</dd>
     </dl>`;
 }
+const meadow = `<button class="dispatch learn" data-meadow><span><small>First ride · green trail</small><strong>Quick drop · Meadow Run</strong>Steer gently. Hold Shift or Sprint to pedal harder. Crouch, then release downhill to pump.</span>${icon('drop')}</button>`;
+const homeScreenNote = needsHomeScreen ? '<p class="note"><b>Play full screen</b> · Tap Share, then Add to Home Screen. Open Trailhead from there and turn your phone sideways.</p>' : '';
+function mountainBoard(cards: LodgeState['mountain']) {
+  return `<div class="mountain-title"><h1>Your Mountain</h1><p>Pick a ride to preview the drop.</p></div>
+    <div class="mountain-rides" role="group" aria-label="Featured rides">
+      ${cards.map(({ id, best, quiet }, i) => {
+        const [kicker, description] = id === 'a-line-rush' ? ['Timed benchmark', 'Pop over doubles and take the high lines.'] :
+          quiet ? ['GitHub descent · backcountry', 'Broken timber and a canyon carved by time.'] :
+            ['GitHub descent · jump line', 'Ride the latest merges, then send the finish.'];
+        return `<button class="mountain-ride" ${id === 'a-line-rush' ? 'data-featured' : 'data-repo'}="${id}" aria-keyshortcuts="${i + 1}">
+          <span><small class="mountain-kicker">${kicker}</small><strong>${featuredTitle(id)}</strong></span>${icon('drop')}
+          <span class="mountain-description">${description}</span>
+          <span class="mountain-meta"><small class="mountain-status"></small>${best === undefined ? '' : `<time>PB ${raceClock(best)}</time>`}</span>
+        </button>`;
+      }).join('')}
+    </div>
+    <div class="mountain-lanes">
+      ${meadow}
+      <div class="mountain-links">
+        <button data-page="trails">${icon('flag')} Bike Park</button>
+        <button data-desk="hub">${icon('lift')} Village</button>
+      </div>
+    </div>
+    ${homeScreenNote}`;
+}
 function trailBoard(s: LodgeState, selected: TrailCard, rows: TrailCard[]) {
   return `<div class="board-title"><h2>Trail board</h2>
       <button data-page="goals" aria-label="Medals and goals" title="Medals and goals">${icon('goals')} Goals ${s.trails.filter(t => t.medal).length}/${s.trails.length}</button></div>
-    <button class="dispatch learn" data-meadow><span><small>First ride · green trail</small><strong>Quick drop · Meadow Run</strong>Steer gently. Hold Shift or Sprint to pedal harder. Crouch, then release downhill to pump.</span>${icon('drop')}</button>
-    <button class="dispatch" data-repo="event-flow"><span><small>GitHub descent · backcountry</small><strong>event-flow</strong>Broken timber and a canyon carved by years without a push.</span>${icon('drop')}</button>
-    <button class="dispatch" data-repo="trailhead"><span><small>GitHub descent · jump line</small><strong>trailhead</strong>Ride the six latest merges, then send the finish.</span>${icon('drop')}</button>
-    ${needsHomeScreen ? '<p class="note"><b>Play full screen</b> · Tap Share, then Add to Home Screen. Open Trailhead from there and turn your phone sideways.</p>' : ''}
+    ${meadow}
+    ${homeScreenNote}
     <button class="bulletin" data-desk="hub">${icon('lift')} Mountain village <small>Explore · Race · Play online</small>${icon('drop')}</button>
+    <button class="bulletin" data-page="mountain">${icon('home')} Your Mountain ${icon('drop')}</button>
     <button class="bulletin" data-page="today">${icon('flag')} Today at the park <small>${Number(s.dailyDone) + Number(s.eventDone)}/2</small>${icon('drop')}</button>
     <div class="ranges" role="group" aria-label="Trail group">
       ${Object.entries(ranges).map(([range, name]) => `<button data-range="${range}" aria-pressed="${selected.range === range}">${name}</button>`).join('')}
@@ -182,7 +208,7 @@ function result(f: Finish, review: boolean) {
     <p><small>Shift + P · Save recording</small></p></details>`;
 }
 
-const village = `<button data-page="trails">${icon('back')} Village</button>`;
+const bikePark = `<button data-page="trails">${icon('back')} Bike Park</button>`;
 const quick = `<button data-action="start">Quick drop <kbd>Space</kbd></button>`;
 const crest = `<svg viewBox="0 0 72 66" aria-hidden="true"><path fill="#fffbed" d="M2 1h68v44L36 65 2 45z"/><path fill="#15363b" d="M6 5h60v38L36 60 6 43z"/><circle cx="45" cy="22" r="12" fill="#ff8338"/><path fill="#fffbed" d="M7 42l15-24 6 6 8-12 28 30-18-7-10-13-10 17-4-9z"/><path fill="#43c8a6" d="M17 42l35-4-19 5 12 2-15 7 6-5z"/></svg>`;
 
@@ -193,7 +219,7 @@ export class Lodge {
   readonly #board: HTMLElement;
   readonly #caption: HTMLElement;
   readonly #nav: HTMLElement;
-  #page: Page = 'trails';
+  #page: Page = 'mountain';
   #state!: LodgeState;
   // The same numbered choices drive the list, map and finish-card shortcuts.
   #rows!: TrailCard[];
@@ -214,12 +240,12 @@ export class Lodge {
     root.addEventListener('keydown', e => this.#key(e));
     root.addEventListener('cancel', e => {
       e.preventDefault();
-      if (this.#page !== 'trails') this.#open('trails');
+      if (this.#page !== 'trails' && this.#page !== 'mountain') this.#open('trails');
     });
     root.addEventListener('click', e => {
       const button = (e.target as Element).closest('button');
       if (!button) return;
-      const { page, action, route, trail, range, difficulty, sky, kit, switch: key } = button.dataset;
+      const { page, action, route, trail, range, difficulty, sky, kit, repo, featured, switch: key } = button.dataset;
       if (button.dataset.desk) return this.#actions.desk(button.dataset.desk);
       if (button.dataset.share !== undefined) return this.#actions.share(button);
       if (button.dataset.drill !== undefined) return this.#actions.practice(Number(button.dataset.drill));
@@ -228,7 +254,8 @@ export class Lodge {
         return this.#actions.review(Number(button.dataset.review));
       }
       if (button.dataset.meadow !== undefined) return this.#quickDrop('meadow-run');
-      if (button.dataset.repo) return this.#actions.repo(button.dataset.repo);
+      const ride = repo ?? featured;
+      if (ride) return this.#actions.featured(ride as FeaturedId);
       if (button.dataset.resume !== undefined) {
         const board = this.#actions.board();
         this.#actions.select(this.#state.selected, board.options);
@@ -267,10 +294,10 @@ export class Lodge {
 
   get visible() { return this.#root.open; }
 
-  show(state: LodgeState) {
+  show(state: LodgeState, page: HomePage = 'mountain') {
     this.#state = state;
     if (!this.visible) this.#root.showModal();
-    this.#open(state.finish ? 'finish' : 'trails');
+    this.#open(state.finish ? 'finish' : page);
   }
 
   hide() {
@@ -297,12 +324,21 @@ export class Lodge {
       return; // Native activation for tabbed controls.
     }
     const page = this.#page;
+    const digit = /^Digit([1-9])$/.exec(e.code);
+    if (page === 'mountain') {
+      if (digit) {
+        const card = this.#board.querySelector<HTMLElement>(`[aria-keyshortcuts="${digit[1]}"]`);
+        if (!card) return;
+        e.preventDefault();
+        if (!e.repeat) card.focus();
+      }
+      return; // Activate only the focused control on Your Mountain.
+    }
     if (page === 'finish' && e.code === 'KeyP' && this.#state.finish?.focus !== undefined && this.#state.finish.section === undefined) {
       e.preventDefault();
       if (!e.repeat) this.#actions.practice(this.#state.finish.focus);
       return;
     }
-    const digit = /^Digit([1-9])$/.exec(e.code);
     if (digit && (page === 'trails' || page === 'finish')) {
       e.preventDefault();
       if (e.repeat) return;
@@ -341,12 +377,22 @@ export class Lodge {
   #draw(changed?: HTMLButtonElement, keyboard = false) {
     const s = this.#state;
     const page = this.#page;
+    this.#root.dataset.sky = s.options.condition;
+    if (page === 'mountain') {
+      this.#nav.replaceChildren();
+      this.#caption.replaceChildren();
+      this.#board.innerHTML = mountainBoard(s.mountain);
+      this.#board.querySelectorAll<HTMLElement>('.mountain-status').forEach((status, i) => {
+        status.textContent = s.mountain[i]!.note;
+      });
+      this.#board.focus({ preventScroll: true });
+      return;
+    }
     const t = s.trails.find(t => t.id === s.selected)!;
     if (page === 'trails' || page === 'finish') this.#rows = s.trails.filter(row => row.range === t.range);
     const kit = KITS[s.gear];
-    this.#root.dataset.sky = s.options.condition;
     for (const c of ['jersey', 'helmet', 'frame', 'pants', 'stripe'] as const) this.#root.style.setProperty(`--${c}`, kit[c]);
-    this.#nav.innerHTML = page === 'trails' ? `<button data-action="classic">Classic park</button><button data-page="kit">${jersey(s.gear)} Rider kit</button><a aria-label="Back to the mountain" title="Back to the mountain">${icon('home')}</a>` : village;
+    this.#nav.innerHTML = page === 'trails' ? `<button data-action="classic">Classic park</button><button data-page="kit">${jersey(s.gear)} Rider kit</button><a aria-label="Back to the mountain" title="Back to the mountain">${icon('home')}</a>` : bikePark;
     const home = this.#nav.querySelector('a');
     if (home) home.href = document.querySelector<HTMLAnchorElement>('#home')!.href;
     const riding = page === 'summit' || page === 'finish' || page === 'lift';

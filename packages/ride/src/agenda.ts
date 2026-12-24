@@ -41,10 +41,21 @@ export function ticket(kind: Special, now: number): Ticket {
   }
 }
 
+/** The featured choice is practised through the section that owns its takeoff. */
+export function choiceSection(course: Course): number | undefined {
+  const choice = course.trail?.choice;
+  if (!choice) return;
+  const { lip } = choice.line;
+  const index = course.stretches[0]!.sections.findIndex(section => section.x0 <= lip && lip < section.x1);
+  return index < 0 ? undefined : index;
+}
+
 /** Jump sections start at the compression. Roll in from the previous turn exit,
  * not at a standstill on the face. Other sections begin on their own approach. */
 export function runIn(course: Course, index: number): number {
   const target = course.stretches[0]!.sections[index]!;
+  const choice = course.trail?.choice;
+  if (choice && choiceSection(course) === index) return Math.max(2, Math.min(target.x0, choice.approach - 12));
   if (!index) return 2;
   const approach = course.features.find(f => f.lip !== undefined && f.x0 >= target.x0 && f.x0 < target.x0 + 5);
   if (approach) {

@@ -24,6 +24,7 @@ test.describe('Android', () => {
   test('starting a ride fills the screen sideways, and a tap brings it back after a swipe out', async ({ page }) => {
     await stubLock(page, 'turns');
     await page.goto('/');
+    await page.getByRole('button', { name: 'Bike Park', exact: true }).tap();
     await page.locator('[data-page="conditions"]').tap();
     await expect(page.getByRole('heading', { name: 'Conditions' })).toBeVisible();
     expect(await full(page), 'browsing the lodge leaves the browser alone').toBe(false);
@@ -87,10 +88,10 @@ for (const [width, height] of [[844, 390], [740, 360], [390, 760]] as const) {
     await page.locator('[data-meadow]').tap();
     await expect(retry(page)).toBeVisible();
     await expect.poll(() => page.evaluate(() => window.__ride.ticks)).toBeGreaterThan(30);
-    const blocked = await page.locator('#thumbs').locator('.thumb-pad, button').evaluateAll(controls => controls.flatMap(control => {
+    const blocked = await page.locator('#thumbs').locator('.thumb-pad, button:not([hidden])').evaluateAll(controls => controls.flatMap(control => {
       const { x, y, right, bottom, width, height } = control.getBoundingClientRect();
       const hit = document.elementFromPoint(x + width / 2, y + height / 2);
-      return x < 0 || y < 0 || right > innerWidth || bottom > innerHeight || !control.contains(hit) ? [control.textContent] : [];
+      return x < 0 || y < 0 || right > innerWidth || bottom > innerHeight || !control.contains(hit) ? [control.getAttribute('aria-label') ?? control.textContent] : [];
     }));
     expect(blocked).toEqual([]);
     await info.attach('ride', { body: await page.screenshot({ path: info.outputPath('ride.png') }), contentType: 'image/png' });

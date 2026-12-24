@@ -1,5 +1,6 @@
 import type { Run } from './run.ts';
 import { FORKS } from './forks.ts';
+import { choiceHint } from './descent.ts';
 import { onReliefRock } from './relief.ts';
 import { rollersFor } from './tread.ts';
 
@@ -30,12 +31,15 @@ export function rideCue(run: Run, ghost: Run | undefined): string | undefined {
   }
   if (r.brakeTurn) return r.brakeTurn;
   if (r.slip > .35) return 'Ease off the brakes · recover grip';
-  if (r.activeLine) return 'Hold your line · small steering taps';
+  if (r.activeLine && !run.course.trail?.choice) return 'Hold your line · small steering taps';
   if (run.finishX - x < 12) return 'Straighten up · sprint to the line';
   if (run.activity?.living?.descent && !natural?.bigAir && speed > 25) {
     const jump = run.line.features.find(f => f.lip !== undefined && x >= f.x0 - 42 && x < f.lip);
     if (jump) return x < jump.x0 ? 'Jump ahead · ease off Sprint' : 'Hold Crouch over the lip · stay low';
   }
+  const line = choiceHint(run);
+  if (line) return line;
+  if (r.activeLine) return 'Hold your line · small steering taps';
   if (natural?.bigAir) {
     const jump = run.line.features.find(f => f.lip !== undefined && x >= f.x0 - 75 && x < f.lip);
     if (jump) {
