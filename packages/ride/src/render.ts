@@ -34,6 +34,7 @@ export interface View {
   slow?: boolean;
   cleanFilm?: boolean;
   objective?: string;
+  boardCue?: boolean;
   spectator?: boolean;
   assisted?: boolean;
   untimed?: boolean;
@@ -151,7 +152,7 @@ function racePanel(ctx: CanvasRenderingContext2D, left: number, right: number, s
 }
 
 /** Read the survey at the current position, including after rewinding or starting a section. */
-function drawHairpin({ ctx, W, run }: View, banner: boolean): void {
+function drawHairpin({ ctx, W, run, boardCue }: View, banner: boolean): void {
   const { turns } = run.course.plan;
   const x = run.bike.x;
   let lo = 0, hi = turns.length;
@@ -170,7 +171,7 @@ function drawHairpin({ ctx, W, run }: View, banner: boolean): void {
     const right = turn.to > turn.from;
     const width = Math.min(312, W - 24);
     const left = (W - width) / 2;
-    const top = left >= 188 ? 26 : banner ? 121 : 89;
+    const top = left >= 188 ? 26 : (banner ? 121 : 89) + (boardCue ? 26 : 0);
     ctx.save();
     ctx.fillStyle = '#151c30';
     ctx.fillRect(left, top, width, 40);
@@ -291,16 +292,17 @@ function drawRush(v: View): void {
     `${v.assisted ? 'ASSIST · ' : ''}${rush.skips ? `${rush.skips} HIGH · ` : ''}${distance}`, W - 22, 71, 124);
 
   const section = run.section === undefined ? undefined : run.course.stretches[0]!.sections[run.section];
-  const banner = section && !run.course.trail?.choice
+  const banner = section && !run.course.trail?.choice && !v.boardCue
     ? `${b.x < section.x0 ? 'Run-in' : 'Practice'} · ${section.label} · ${distance}`
     : v.objective;
   if (banner) {
+    const top = v.boardCue ? 115 : 89;
     ctx.textAlign = 'center';
     const width = Math.min(W - 30, ctx.measureText(banner).width + 24);
     ctx.fillStyle = ink;
-    ctx.fillRect((W - width) / 2, 89, width, 24);
+    ctx.fillRect((W - width) / 2, top, width, 24);
     ctx.fillStyle = '#fffdf4';
-    ctx.fillText(banner, W / 2, 105, width - 12);
+    ctx.fillText(banner, W / 2, top + 16, width - 12);
   }
   if (phase === 'run' && run.course.trail?.track?.natural && !rush.wipeout && !run.dead) drawHairpin(v, !!banner);
   const scale = (W - 48) / run.course.ground.length;

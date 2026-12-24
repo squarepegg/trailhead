@@ -13,6 +13,8 @@ can change the jumps but not the named places on the map. The `event-flow` desce
 riverside trail brings riders to the same Lift Plaza without changing their canyon result.
 From Lift Plaza, take the chair or roll down Main Street to the **Today on the Mountain** trail board. The board shows a jump tied
 to a recent merge, or a landmark worth riding when the repos are quiet. Both actions open the edition shown on the board.
+On a drop from the board, a gold diamond links the notice to a sign on the approach. Retry the named feature from the finish
+without changing the survey or the ranked result.
 
 The next decision needs people, not a feature count. Use the five-person playtest in `packages/ride/TESTING.md`.
 Measure dashboard comprehension separately from retry and return behavior. Don't infer retention from passing replays.

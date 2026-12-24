@@ -36,3 +36,6 @@ body:has(#thumbs:not([hidden])) #home { display: none; }
   padding: 4px 8px; border-color: #ffbc85; background: #573a30e8;
 }
 #thumbs button:is(.held, [aria-pressed="true"]) { background: #ff893c; color: #152e33; }
+@media (max-width: 400px) {
+  #thumbs nav [data-section-retry] { position: absolute; left: 0; bottom: 42px; width: max-content; }
+}

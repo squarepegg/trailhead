@@ -7,6 +7,7 @@ import { acceptRace, archiveTrail, invite, join, markFinish, personalGhost, race
 import { FEATURED, featuredCard, featuredTitle, type FeaturedAction, type FeaturedId, type FeaturedRepo } from './featured-flow.ts';
 import type { LivingTrail } from './living-data.ts';
 import { mountTodayBoard } from './today-board.ts';
+import { BOARD_DIAMOND, boardLandmark, followBoardLandmark, type BoardLandmark } from './board-landmark.ts';
 import { mountGameMode } from './game-mode.ts';
 import { choiceRetryLabel, mountThumbs, touchWords } from './thumbs.ts';
 import { Sound } from './audio.ts';
@@ -151,6 +152,10 @@ const camera = new Camera();
 const sound = new Sound(prefs.getItem(MUTE_KEY) === '1');
 const toasts: View['toasts'] = [];
 const view: View = { ctx, W: 0, H: 0, run: null as unknown as Run, best, status, toasts, phase, shakeX: 0, shakeY: 0, time: 0, fx: null as unknown as Fx };
+const landmarkCue = document.createElement('div');
+landmarkCue.dataset.boardLandmark = '';
+landmarkCue.hidden = true;
+document.body.append(landmarkCue);
 
 const tunableName = new Map<object, string>(Object.entries(TUNABLES).map(([name, t]) => [t, name]));
 if (params.has('tune')) {
@@ -422,8 +427,9 @@ function featuredRide(r: Run): FeaturedId | undefined {
 function featuredReceipt(id: FeaturedId) {
   const r = run!, a = r.activity, park = a ? undefined : result;
   const choice = choiceSection(r.course);
+  const landmark = boardLandmark(a);
   const focus = a ? lap?.report(r, null).focus : park?.focus;
-  const section = r.section ?? choice ?? focus ?? r.course.stretches[0]!.sections.findIndex(s => s.kind === 'send');
+  const section = r.section ?? landmark?.section ?? choice ?? focus ?? r.course.stretches[0]!.sections.findIndex(s => s.kind === 'send');
   const target = r.course.stretches[0]!.sections[section];
   const fullLap = r.over && !r.dead && !r.practice && tape?.run.at === 2;
   const lift = fullLap ? liftDestination(id) : undefined;
@@ -445,7 +451,10 @@ function featuredReceipt(id: FeaturedId) {
     }
   };
   const sectionLabel = choice === section ? r.course.trail?.choice?.line.name : target?.label;
-  const sectionAction: FeaturedAction = [sectionLabel ? choiceRetryLabel(sectionLabel) : 'Retry section', retry];
+  const sectionAction: FeaturedAction = [
+    landmark?.section === section ? `Retry ${landmark.name}` : sectionLabel ? choiceRetryLabel(sectionLabel) : 'Retry section',
+    retry,
+  ];
   const lapAction: FeaturedAction = [r.section !== undefined ? 'Full trail' : 'Ride again', again, outpost];
   const actions = r.section !== undefined ? [sectionAction, lapAction] : target ? [lapAction, sectionAction] : [lapAction];
   if (outpost) actions.unshift(['Ride to Lift Plaza', () => startCanyonReturn(r)]);
@@ -473,6 +482,7 @@ function featuredReceipt(id: FeaturedId) {
     park!.medal ? `${park!.medal[0]!.toUpperCase()}${park!.medal.slice(1)} medal${park!.mastered ? ' · Challenge complete' : ''}` : '',
   ];
   if (r.dead) detail.unshift(r.lastCrash ? CRASH_TEXT[r.lastCrash] : 'Try the approach again.');
+  if (landmark && target && r.bike.x >= target.x1) detail.unshift(`${BOARD_DIAMOND} ${landmark.name} · Landmark passed`);
   if (outpost) detail.unshift('Lap complete. The riverside return is untimed.');
   const trail = a?.living;
   desk.feature('result', featuredCard({ id, heading: outpost ? CANYON_OUTPOST : lift ? LIFT_PLAZA : 'Finish corral',
@@ -538,9 +548,9 @@ function villageRoll(back: () => void): FeaturedAction {
     desk.explore('base', {
       back,
       board: signal => mountTodayBoard(signal, {
-        ride(repo, survey, event) {
+        ride(repo, survey, landmark, event) {
           restoreCanyonResult();
-          openFeatured(repo, { via: 'board', survey, tap: featuredTap(event) });
+          openFeatured(repo, { via: 'board', survey, landmark, tap: featuredTap(event) });
         },
         report(survey, pr) {
           const { saved } = archiveTrail(storage(), survey.trail);
@@ -702,7 +712,7 @@ function dropIn(spaceHeld = false): void {
 
 type FeaturedTap = { x: number; y: number; until: number };
 type FeaturedArrival = { via: 'report'; frozen?: FeaturedSurvey } |
-  { via: 'board'; survey: FeaturedSurvey; tap?: FeaturedTap } |
+  { via: 'board'; survey: FeaturedSurvey; landmark: BoardLandmark; tap?: FeaturedTap } |
   { via: 'lift' | 'summit'; tap?: FeaturedTap };
 
 function featuredTap(event: MouseEvent): FeaturedTap | undefined {
@@ -757,6 +767,7 @@ function openFeatured(id: FeaturedId, arrival?: FeaturedArrival): void {
   }
   const store = storage();
   const surveyedOnBoard = arrival?.via === 'board' ? arrival.survey : undefined;
+  const landmark = arrival?.via === 'board' ? arrival.landmark : undefined;
   let selected = surveyedOnBoard ?? report?.frozen ?? featuredSurvey(id, store);
   const describe = (value: FeaturedSurvey, notice: string) => {
     const quiet = isQuiet(value.trail);
@@ -764,6 +775,7 @@ function openFeatured(id: FeaturedId, arrival?: FeaturedArrival): void {
     return {
       id, heading: heading('GitHub descent'), place, state: quiet ? 'Abandoned backcountry' : 'Groomed jump line',
       time: value.best, timeLabel: 'PB · this edition',
+      waypoint: landmark ? `${BOARD_DIAMOND} ${landmark.name} · Look for the gold diamond on the approach.` : undefined,
       detail: [value.note, value.comparison ?? '', goal, controls], notice,
     };
   };
@@ -781,7 +793,9 @@ function openFeatured(id: FeaturedId, arrival?: FeaturedArrival): void {
     if (saved) url.searchParams.set('edition', trailVersion(survey));
     history.replaceState(null, '', url);
     reportTrail = report ? survey : undefined;
-    desk.ride({ kind: 'living', trail: 'living', living: survey });
+    const activity: Activity = { kind: 'living', trail: 'living', living: survey };
+    if (landmark) followBoardLandmark(activity, landmark);
+    desk.ride(activity);
   }), [['Surveys & past editions', () => { leaveRepoReport(); desk.show('living'); }]], 'Trail details',
     report ? { action: [BACK_TO_REPORT, () => backToRepo(selected.trail)] } : undefined);
   const signal = desk.feature('drop', card.root);
@@ -1460,7 +1474,17 @@ function frame(now: number): void {
   const dt = Math.max(0, Math.min(0.1, (now - last) / 1000));
   last = now;
   const active = riding();
+  const guided = active && !stopped && !view.film ? boardLandmark(run!.activity) : undefined;
+  const target = guided && run!.course.stretches[0]!.sections[guided.section];
   const choice = active ? run!.course.trail?.choice : undefined;
+  const approach = target && choice && target.x0 <= choice.line.lip && choice.line.lip < target.x1 ? choice.approach : target?.x0;
+  const visibleCue = !!target && approach !== undefined && run!.bike.x >= approach - 60 && run!.bike.x <= target.x1;
+  landmarkCue.hidden = !visibleCue;
+  if (visibleCue && guided) {
+    const label = `${BOARD_DIAMOND} ${guided.name}`;
+    if (landmarkCue.textContent !== label) landmarkCue.textContent = label;
+  }
+  view.boardCue = visibleCue;
   const practisingChoice = !!choice && run!.section !== undefined;
   const retryChoice = choice && (practisingChoice ||
     run!.bike.x >= choice.approach - 20 && run!.bike.x <= choice.line.x1 + 12) ? choice.line.name : undefined;
@@ -1552,6 +1576,8 @@ function frame(now: number): void {
       }
       if (run.over || playback?.p.done) {
         phase = 'over';
+        landmarkCue.hidden = true;
+        view.boardCue = false;
         // A finish dialog can skip drawOverlay, leaving the prior frame's HUD behind it.
         if (rush) ctx.clearRect(0, 0, innerWidth, innerHeight);
         overAt = performance.now();

@@ -8,6 +8,13 @@
 }
 .today-board-notice h3 { margin: 4px 0; font-size: 1.2em; line-height: 1.2; }
 .today-board-notice p { margin: 0 0 4px; }
+.today-board-title { display: flex; align-items: baseline; gap: 8px; }
+.today-board-title > span { color: #966111; }
+[data-board-landmark] {
+  position: fixed; inset: 88px 0 auto; width: max-content; max-width: calc(100% - 24px); margin-inline: auto;
+  z-index: 2; pointer-events: none; text-align: center; border-radius: 4px; padding: 4px 12px;
+  color: #132d31; background: #ffda91; border: 1px solid #132d31; font: 800 13px/1.2 system-ui, sans-serif;
+}
 .today-board-notice [data-today-source] { color: #536565; }
 .today-board-actions { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 8px; }
 .today-board .today-board-actions button {

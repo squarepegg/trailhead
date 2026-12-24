@@ -18,6 +18,10 @@
 .desk .featured-clock small { color: #e4dcbf; font-size: 12px; }
 .desk .featured-loop [data-lift-map] { display: block; max-width: 100%; height: auto; margin: 8px auto 0; }
 .desk .featured-detail { margin: 10px 0; }
+.desk .featured-waypoint {
+  background: #ffda91; border-radius: 5px; color: #132d31; font-weight: 800; line-height: 1.3;
+  margin: 8px 0 0; padding: 6px 10px;
+}
 .desk .featured-detail p { margin: 4px 0; overflow-wrap: anywhere; }
 .desk .featured-detail p:first-child { font-weight: 800; }
 .desk .featured-source { color: var(--muted); margin: 6px 0 10px; }

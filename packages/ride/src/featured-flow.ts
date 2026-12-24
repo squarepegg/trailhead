@@ -22,6 +22,7 @@ interface Card {
   time?: number;
   timeLabel?: string;
   detail: readonly string[];
+  waypoint?: string;
   /** Status of a repo survey, independent of what changed on the trail. */
   notice?: string;
 }
@@ -61,6 +62,7 @@ export function featuredCard(initial: Card, actions: readonly FeaturedAction[], 
   }
   const back = report && node('button', 'featured-report', report.action[0]);
   root.append(top);
+  if (initial.waypoint) root.append(node('p', 'featured-waypoint', initial.waypoint));
   if (back && report) {
     back.onclick = report.action[1];
     (report.prominent ? root : row).append(back);
@@ -73,7 +75,7 @@ export function featuredCard(initial: Card, actions: readonly FeaturedAction[], 
     if (place === 'summit') root.append(notice);
     root.append(detail);
     if (place === 'plaza') root.append(notice);
-  } else if (report?.prominent) root.append(row, detail, notice);
+  } else if (report?.prominent || initial.waypoint) root.append(row, detail, notice);
   else root.append(detail, notice, row);
   if (more.length) {
     const extras = node('details', 'featured-more');
