@@ -25,3 +25,32 @@
 .today-board .today-board-actions .primary { background: #ffb859; }
 .today-board .today-board-actions button:hover { background: #9fe3c6; }
 .today-board .today-board-actions button:focus-visible { outline: 3px solid #228bd7; outline-offset: 1px; }
+
+.today-board-comparison {
+  margin-top: 10px;
+  padding: 8px;
+  border: 1px solid #b2c5bf;
+  border-radius: 5px;
+  background: #eef6ef;
+  overflow-wrap: anywhere;
+}
+.today-board .today-board-comparison h3 { margin: 0 0 3px; font-size: 1em; line-height: 1.2; }
+.today-board .today-board-comparison p { margin: 0; font-size: .88rem; line-height: 1.35; }
+.today-board-comparison .today-board-actions { margin-top: 6px; }
+.today-board-comparison small { display: block; margin-bottom: 3px; font-weight: 750; }
+.today-board-comparison small:empty { display: none; }
+@media (max-width: 360px) {
+  .desk.range-board:has([data-today-comparison]:not([hidden])) main { padding: 9px 12px; }
+  .today-board:has([data-today-comparison]:not([hidden])) .today-board-notice { padding: 8px; }
+}
+@media (max-height: 460px) and (min-width: 600px) {
+  .desk.range-board:has([data-today-comparison]:not([hidden])) { width: min(680px, 96vw); }
+  .today-board:has([data-today-comparison]:not([hidden])) {
+    display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: 10px;
+    align-items: start;
+  }
+  .today-board > h2 { grid-column: 1 / -1; }
+  .today-board > .today-board-notice { grid-column: 1; }
+  .today-board > .today-board-actions { grid-column: 1; }
+  .today-board-comparison { grid-column: 2; grid-row: 2 / span 2; margin-top: 0; }
+}
