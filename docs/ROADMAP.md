@@ -7,6 +7,9 @@ the shared drop preview and back to the same repo after the ride. The **Mountain
 prerequisite for reading a report. Report history opens frozen editions and ghosts; public repo health stays separate from ride
 results. A release Cup is the first observed survey, not a build of the release tag. Contributor riders are simulated opponents.
 
+`trailhead` and A-Line share a Summit and Lift Plaza. The lift opens the other Summit preview immediately; it never starts the lap
+on its own. Repo updates can change the jumps but not where the route starts and finishes on the map.
+
 The next decision needs people, not a feature count. Use the five-person playtest in `packages/ride/TESTING.md`.
 Measure dashboard comprehension separately from retry and return behavior. Don't infer retention from passing replays.
 

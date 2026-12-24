@@ -1,4 +1,4 @@
-import { appBase, Demo, durable, isFeaturedRepo, keepRideReceipt, keptNote, loadGithub, buildViews, repoReportQuery, sameRepos, type ProjectView, type RideReceipt, type StorageLike } from '@viz/core';
+import { appBase, Demo, durable, isFeaturedRepo, keepRideReceipt, keptNote, liftDestination, LIFT_PLAZA, LIFT_SUMMIT, loadGithub, buildViews, repoReportQuery, sameRepos, type ProjectView, type RideReceipt, type StorageLike } from '@viz/core';
 import { rideCue } from './coach.ts';
 import { journeyName, rememberJourney } from './journey.ts';
 import { featuredSurvey, frozenFeaturedSurvey, openTrail, refreshFeaturedSurvey, type FeaturedSurvey } from './living-panel.ts';
@@ -194,9 +194,10 @@ const BACK_TO_REPORT = 'Back to repo report';
 
 function backToRepo(trail: Pick<LivingTrail, 'owner' | 'repo'>, r?: Run): void {
   let version: string | undefined;
-  if (r?.over && r.section === undefined && r === run && !playback && phase === 'over' && reportTrail && r.activity?.living === reportTrail) {
-    version = trailVersion(reportTrail);
-    const key = { url: trailUrl(reportTrail), version };
+  const survey = r?.activity?.living;
+  if (r?.over && r.section === undefined && r === run && !playback && phase === 'over' && survey === trail) {
+    version = trailVersion(survey);
+    const key = { url: trailUrl(survey), version };
     const receipt: RideReceipt = r.dead ? { ...key, outcome: 'dnf' } :
       { ...key, outcome: 'finish', time: r.bike.time, record: reportRecord };
     let store: StorageLike | undefined;
@@ -412,6 +413,7 @@ function featuredReceipt(id: FeaturedId) {
   const focus = a ? lap?.report(r, null).focus : park?.focus;
   const section = r.section ?? choice ?? focus ?? r.course.stretches[0]!.sections.findIndex(s => s.kind === 'send');
   const target = r.course.stretches[0]!.sections[section];
+  const lift = r.over && !r.dead && !r.practice && tape?.run.at === 2 ? liftDestination(id) : undefined;
   const next = FEATURED[(FEATURED.indexOf(id) + 1) % FEATURED.length]!;
   const retry = () => {
     if (a) retrySection(a, section);
@@ -432,7 +434,10 @@ function featuredReceipt(id: FeaturedId) {
   const sectionAction: FeaturedAction = [sectionLabel ? choiceRetryLabel(sectionLabel) : 'Retry section', retry];
   const lapAction: FeaturedAction = [r.section !== undefined ? 'Full trail' : 'Ride again', again];
   const actions = r.section !== undefined ? [sectionAction, lapAction] : target ? [lapAction, sectionAction] : [lapAction];
-  actions.push([`Next trail: ${featuredTitle(next)}`, () => openFeatured(next)]);
+  actions.push(lift
+    ? [`Take the lift to ${featuredTitle(lift)}`, event => openFeatured(lift, { via: 'lift',
+      tap: event.detail ? { x: event.clientX, y: event.clientY, until: performance.now() + CARD_LOCK_MS } : undefined })]
+    : [`Next trail: ${featuredTitle(next)}`, () => openFeatured(next)]);
   const more: FeaturedAction[] = [];
   if (tape?.ticks) more.push(['Film replay', () => play(tape!, 'last lap')]);
   if (tape?.ticks && target && r.section === undefined) more.push(['Watch section', () => review(section)]);
@@ -454,13 +459,14 @@ function featuredReceipt(id: FeaturedId) {
   ];
   if (r.dead) detail.unshift(r.lastCrash ? CRASH_TEXT[r.lastCrash] : 'Try the approach again.');
   const trail = a?.living;
-  desk.feature('result', featuredCard({ id, heading: 'Finish corral',
+  desk.feature('result', featuredCard({ id, heading: lift ? LIFT_PLAZA : 'Finish corral',
+    place: lift ? 'plaza' : undefined,
     state: r.dead ? 'Did not finish' : r.practice ? 'Section complete · Unranked' :
       park?.personalBest ? 'Personal best!' : park?.exhibition || repoDetail[0]?.startsWith('Modified physics') ? 'Unranked lap' : 'Trail complete',
     time: r.dead ? undefined : park?.time ?? r.bike.time,
     timeLabel: r.section !== undefined ? 'Section time' : 'Lap time',
     detail,
-  }, actions, more, undefined, trail && trail === reportTrail ?
+  }, actions, more, undefined, trail && (trail === reportTrail || (id === 'trailhead' && lift)) ?
     { action: [BACK_TO_REPORT, () => backToRepo(trail, r)], prominent: true } : undefined).root);
 }
 
@@ -607,7 +613,11 @@ function dropIn(spaceHeld = false): void {
   start(true);
 }
 
-function openFeatured(id: FeaturedId, report?: { frozen?: FeaturedSurvey }): void {
+type FeaturedArrival = { via: 'report'; frozen?: FeaturedSurvey } |
+  { via: 'lift'; tap?: { x: number; y: number; until: number } };
+
+function openFeatured(id: FeaturedId, arrival?: FeaturedArrival): void {
+  const report = arrival?.via === 'report' ? arrival : undefined;
   if (!report) {
     leaveRepoReport();
     showMountainAddress();
@@ -615,14 +625,23 @@ function openFeatured(id: FeaturedId, report?: { frozen?: FeaturedSurvey }): voi
   lodge.hide();
   keys.clear();
   sound.update(null, 0, false);
+  const onLift = liftDestination(id) !== undefined;
+  const place = onLift ? 'summit' as const : undefined;
+  const fromLift = arrival?.via === 'lift';
+  const tap = fromLift ? arrival.tap : undefined;
+  // A repeated tap at the lift button's old position is not confirmation at the summit.
+  const confirmDrop = (event: MouseEvent) => !tap || !event.detail || performance.now() >= tap.until ||
+    Math.hypot(event.clientX - tap.x, event.clientY - tap.y) >= 24;
+  const heading = (kind: string) => fromLift ? `${LIFT_SUMMIT} · From ${LIFT_PLAZA}` : onLift ? `${LIFT_SUMMIT} · ${kind}` : kind;
   const controls = matchMedia('(any-pointer: coarse)').matches
     ? 'Steer with the stick. Hold Crouch, then release up the ramp to jump.'
     : 'Steer with A / D. Hold Space, then release up the ramp to jump.';
   if (id === 'a-line-rush') {
-    const card = featuredCard({ id, heading: 'Bike park benchmark', state: 'Groomed jump line',
+    const card = featuredCard({ id, heading: heading('Bike park benchmark'), place, state: 'Groomed jump line',
       time: passport.bestTime(id, featuredParkOptions()), timeLabel: 'Personal best',
       detail: ['The same line every lap. Learn the tables, then chase your time.', controls],
-    }, [['Drop in', () => {
+    }, [['Drop in', event => {
+      if (!confirmDrop(event)) return;
       desk.hide();
       home.href = mountain;
       entry = friend = festival = undefined;
@@ -643,13 +662,14 @@ function openFeatured(id: FeaturedId, report?: { frozen?: FeaturedSurvey }): voi
     const quiet = isQuiet(value.trail);
     const goal = !quiet && value.trail.prs?.length ? 'Land every merge clean' : raceGoal(value.trail).label;
     return {
-      id, heading: 'GitHub descent', state: quiet ? 'Abandoned backcountry' : 'Groomed jump line',
+      id, heading: heading('GitHub descent'), place, state: quiet ? 'Abandoned backcountry' : 'Groomed jump line',
       time: value.best, timeLabel: 'PB · this edition',
       detail: [value.note, value.comparison ?? '', goal, controls], notice,
     };
   };
   const source = () => selected.source === 'included' ? 'Included survey' : selected.source === 'saved' ? 'Saved survey' : 'Live survey';
-  const card = featuredCard(describe(selected, report?.frozen ? 'Frozen edition · Not live' : `${source()} · Checking GitHub…`), [['Drop in', () => {
+  const card = featuredCard(describe(selected, report?.frozen ? 'Frozen edition · Not live' : `${source()} · Checking GitHub…`), [['Drop in', event => {
+    if (!confirmDrop(event)) return;
     const survey = selected.trail;
     const { saved } = archiveTrail(store, survey);
     const url = new URL(location.href);
@@ -892,7 +912,7 @@ async function load(): Promise<void> {
     const id = repo.toLowerCase() as FeaturedRepo;
     const version = params.get('edition');
     const frozen = version === null ? undefined : frozenFeaturedSurvey(owner, repo, version, store);
-    if (version === null || frozen) openFeatured(id, { frozen });
+    if (version === null || frozen) openFeatured(id, { via: 'report', frozen });
     else await openTrail(params, desk, desk.station(), store, [BACK_TO_REPORT, () => backToRepo({ owner, repo })]);
     return;
   }

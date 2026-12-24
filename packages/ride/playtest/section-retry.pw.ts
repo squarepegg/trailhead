@@ -72,7 +72,7 @@ for (const [repo, name, width, height] of [
       const ranked = new Run(course);
       expect(await inspect()).toEqual({ x: 2, edition: expectedEdition, practice: false, section: null, finish: ranked.finishX, ticks: 0 });
       await rideTo(page, ranked, ranked.finishX, options);
-      await expect(results.getByRole('button').first()).toHaveAccessibleName('Ride again');
+      await expect(results.getByRole('button', { name: 'Ride again', exact: true })).toBeInViewport();
       await expect(results.getByRole('button', named)).toBeVisible();
       await expect(results).toContainText('Personal best');
       expect(await rankedBest()).not.toBeNull();

@@ -68,6 +68,7 @@ test('public home to a live merge jump, then back to the same report with the la
     api.publish();
     await page.goto('/?user=squarepegg');
     await expect(page.getByRole('heading', { name: 'Your Mountain' })).toBeVisible();
+    await expect(page.locator('#public-home [data-lift-map]')).toBeVisible();
     await expect(page.locator('#app canvas')).toHaveCount(0);
     const news = page.getByText('See what changed', { exact: true });
     await reachable(news);
@@ -96,6 +97,8 @@ test('public home to a live merge jump, then back to the same report with the la
     await rideTo(page, model, model.finishX, { ...DEFAULT_RIDE, landing: true });
     const finish = page.locator('dialog[data-room=result] .featured-card');
     await expect(finish.getByRole('heading', { name: 'trailhead', exact: true })).toBeVisible();
+    await expect(finish.getByText('Lift Plaza', { exact: true }).first()).toBeVisible();
+    await reachable(finish.getByRole('button', { name: 'Take the lift to A-Line', exact: true }));
     const time = (await finish.locator('time').innerText()).trim();
     expect(time).toMatch(/^\d+:\d\d\.\d\d$/);
     const back = page.getByRole('button', { name: 'Back to repo report', exact: true });

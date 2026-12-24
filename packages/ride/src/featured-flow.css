@@ -16,6 +16,7 @@
 .desk .featured-clock[hidden] { display: none; }
 .desk .featured-clock time { font-size: clamp(22px, 5vw, 30px); font-weight: 900; font-variant-numeric: tabular-nums; line-height: 1; }
 .desk .featured-clock small { color: #e4dcbf; font-size: 12px; }
+.desk .featured-loop [data-lift-map] { display: block; max-width: 100%; height: auto; margin: 8px auto 0; }
 .desk .featured-detail { margin: 10px 0; }
 .desk .featured-detail p { margin: 4px 0; overflow-wrap: anywhere; }
 .desk .featured-detail p:first-child { font-weight: 800; }

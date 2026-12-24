@@ -34,7 +34,10 @@ pnpm --filter @viz/ride dev        # http://localhost:5200
 
 - `/` opens **Your Mountain**: event-flow, trailhead and A-Line. Tap a card, then **Drop in**. A repo’s included or saved survey is
   playable while GitHub refreshes; the edition displayed when you drop in stays fixed for retries. The finish card offers **Ride
-  again**, **Retry section** and **Next trail**, with film and analysis under **More**.
+  again**, **Retry section** and the next ride, with film and analysis under **More**.
+- Finish `trailhead` or A-Line to arrive at **Lift Plaza**. **Take the lift** opens the other trail at **Summit**; tap **Drop in**
+  when ready. Check that the same orange station is visible just before both finishes. A crashed-out or practice run doesn't
+  show an arrival at the plaza.
 - **Bike Park** opens the authored trail board. It has **Long rides**, **Mountain singletrack** and **Short laps**. Number keys pick
   a trail in the group shown, Enter takes the lift and Space drops straight in. Conditions, assists and every control are under
   Ride setup. Section practice is unranked and Backspace rewinds three seconds.
@@ -75,7 +78,8 @@ With five first-time players, show only the dashboard. Ask which repository need
 Observe first ride, voluntary retries, what cost them time and whether they return another day without a reminder.
 Pass separately: four identify the condition in ten seconds, four start unaided, three voluntarily try a third run,
 three can explain a time loss, three return unprompted. Record device/input and any help given. Compare an early brake
-against a late pivot, check legibility on a phone and ask about sound, rumble and pacing on hardware.
+against a late pivot, check legibility on a phone and ask about sound, rumble and pacing on hardware. After a `trailhead`
+finish, ask where they arrived and how to get to A-Line without pointing at the map. Record whether they find the lift and drop unaided.
 
 ### Model playtest: feel and replayability
 

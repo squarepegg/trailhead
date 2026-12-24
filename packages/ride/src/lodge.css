@@ -321,7 +321,7 @@
   .lodge .primary .symbol { width: 19px; }
 }
 
-/* Your Mountain is a ride picker, not a second trail map. */
+/* Your Mountain ride picker */
 .lodge[data-page=mountain] {
   --mountain-width: 920px;
   --edge: clamp(11px, 3.2vw, 40px);
@@ -371,6 +371,7 @@
 .lodge .mountain-links { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 7px; }
 .lodge .mountain-links button { min-height: 44px; background: #e2eee1; font-size: 14px; gap: 5px; padding: 4px; }
 .lodge .mountain-links .symbol { width: 17px; }
+.lodge[data-page=mountain] [data-lift-map] { display: block; max-width: 100%; height: auto; margin: 9px auto 0; }
 @media (hover: hover) {
   .lodge .mountain-rides .mountain-ride:hover { color: var(--paper); background: #126159; }
 }

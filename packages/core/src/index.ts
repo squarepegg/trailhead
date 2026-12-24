@@ -8,3 +8,4 @@ export * from './links.ts';
 export * from './condition.ts';
 export * from './health.ts';
 export * from './logbook.ts';
+export * from './lift-loop.ts';

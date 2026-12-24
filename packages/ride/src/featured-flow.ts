@@ -1,3 +1,4 @@
+import { liftMap, type LiftPlace } from '@viz/core';
 import { raceClock } from './mountain.ts';
 import './featured-flow.css';
 
@@ -9,12 +10,13 @@ export function featuredTitle(id: FeaturedId): string {
   return id === 'a-line-rush' ? 'A-Line' : id;
 }
 
-export type FeaturedAction = readonly [label: string, activate: () => void];
+export type FeaturedAction = readonly [label: string, activate: (event: MouseEvent) => void];
 
 interface Card {
   id: FeaturedId;
   heading: string;
   state: string;
+  place?: LiftPlace;
   /** A lap time (finish) or the best time on the selected setup/edition (drop). */
   time?: number;
   timeLabel?: string;
@@ -56,13 +58,20 @@ export function featuredCard(initial: Card, actions: readonly FeaturedAction[], 
     row.append(button);
   }
   const back = report && node('button', 'featured-report', report.action[0]);
-  if (back && report) back.onclick = report.action[1];
-  if (back && report?.prominent) {
-    root.append(top, back, row, detail, notice);
-  } else {
-    if (back) row.append(back);
-    root.append(top, detail, notice, row);
+  root.append(top);
+  if (back && report) {
+    back.onclick = report.action[1];
+    (report.prominent ? root : row).append(back);
   }
+  const { id, place } = initial;
+  if (place) {
+    const loop = node('div', 'featured-loop');
+    loop.innerHTML = liftMap(place, id === 'event-flow' ? undefined : id);
+    if (place === 'summit') root.append(notice);
+    root.append(row, loop, detail);
+    if (place === 'plaza') root.append(notice);
+  } else if (report?.prominent) root.append(row, detail, notice);
+  else root.append(detail, notice, row);
   if (more.length) {
     const extras = node('details', 'featured-more');
     extras.append(node('summary', '', moreLabel));

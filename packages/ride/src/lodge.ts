@@ -1,3 +1,4 @@
+import { liftMap } from '@viz/core';
 import { CONDITIONS, DEFAULT_RIDE, DIFFICULTIES, raceClock, SKY, type Condition, type Difficulty, type Finish, type Gear, type LodgeActions, type LodgeState, type RideOptions, type TrailCard } from './mountain.ts';
 import { KITS } from './rider-kit.ts';
 import { needsHomeScreen } from './game-mode.ts';
@@ -122,6 +123,7 @@ function mountainBoard(cards: LodgeState['mountain']) {
         <button data-desk="hub">${icon('lift')} Village</button>
       </div>
     </div>
+    ${liftMap()}
     ${homeScreenNote}`;
 }
 function trailBoard(s: LodgeState, selected: TrailCard, rows: TrailCard[]) {

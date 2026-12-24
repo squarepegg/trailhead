@@ -8,7 +8,8 @@ import { rushBot } from '../src/rush.ts';
 import { sync } from './clock.ts';
 
 // Calculate the inputs on a separate bike. Only real browser key events drive the page.
-export async function rideTo(page: Page, model: Run, station: number, options: RideOptions) {
+export async function rideTo(page: Page, model: Run, station: number, options: RideOptions,
+    marker?: { x: number; observe: () => Promise<void> }) {
   const bot = rushBot(15), keys = new Keys();
   keys.steering = true;
   let tick = 0, sent = 0;
@@ -35,6 +36,11 @@ export async function rideTo(page: Page, model: Run, station: number, options: R
       for (const key of press) { keys.down(key); await page.keyboard.down(key); }
       model.step(assist(model, keys.take(), options));
       tick++;
+      if (marker && model.bike.x >= marker.x) {
+        await advance();
+        await marker.observe();
+        marker = undefined;
+      }
     }
     expect(model.bike.x).toBeGreaterThanOrEqual(station);
     await advance();

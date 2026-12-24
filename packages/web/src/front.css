@@ -92,6 +92,7 @@
 .site-story .site-action { width: fit-content; border-color: var(--site-line); background: #f3ead4; }
 .site-story .site-action:hover { background: #e9dbb8; }
 .site-story .site-action:focus-visible { outline-color: #166cc5; }
+.site-story [data-lift-map] { display: block; max-width: 100%; height: auto; margin-top: 10px; }
 .site-report { padding-block: clamp(10px, 2vw, 18px) 28px; }
 .overlook-home {
   position: fixed;
@@ -114,5 +115,6 @@
 }
 @media (max-height: 440px) {
   .site-mast { min-height: 48px; }
-  .site-home { padding-block: 22px; }
+  .site-home { align-items: start; padding-block: 18px; }
+  .site-hero h1 { font-size: clamp(42px, 7vw, 64px); }
 }
