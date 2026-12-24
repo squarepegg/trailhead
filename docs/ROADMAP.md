@@ -16,6 +16,8 @@ From Lift Plaza, take the chair or roll down Main Street to the **Today on the M
 to a recent merge, or a landmark worth riding when the repos are quiet. Both actions open the edition shown on the board.
 On a drop from the board, a gold diamond links the notice to a sign on the approach. Retry the named feature from the finish
 without changing the survey or the ranked result.
+The board also offers short unranked comparisons: try a physically changed jump beside the archived section you last rode,
+or compare clean exit speeds on both lines of the same quiet bridge. Neither comparison changes your time or ghost.
 
 The next decision needs people, not a feature count. Use the five-person playtest in `packages/ride/TESTING.md`.
 Measure dashboard comprehension separately from retry and return behavior. Don't infer retention from passing replays.

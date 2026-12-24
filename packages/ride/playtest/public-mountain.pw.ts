@@ -1,13 +1,15 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
-import { runIn } from '../src/agenda.ts';
+import { choiceSection, runIn } from '../src/agenda.ts';
+import { assist } from '../src/assist.ts';
 import { shippedSurvey } from '../src/descent-pair.ts';
-import { TUNING } from '../src/bike.ts';
+import { NO_INPUT, TUNING } from '../src/bike.ts';
 import { CANYON_RETURN_START } from '../src/canyon-return.ts';
 import { livingCourse, trailVersion } from '../src/living.ts';
 import { DEFAULT_RIDE } from '../src/mountain.ts';
 import { buildTrail } from '../src/park.ts';
 import { A_LINE_RUSH } from '../src/rush.ts';
 import { Run } from '../src/run.ts';
+import { wildControls } from '../src/wild.ts';
 import { idle, installClock, runTicks, sync } from './clock.ts';
 import { rideTo } from './ride-keys.ts';
 
@@ -159,14 +161,22 @@ async function followBoardLine(page: Page, survey: typeof included, section: num
   expect(await page.evaluate(storedStamps)).toEqual(saved); // The ranked time and its saved ghost survive the drill intact.
 }
 
-async function supplyGithub(page: Page, heldReport: Promise<void>) {
-  const pushed = Date.now() - 60_000;
+async function supplyGithub(page: Page, heldReport: Promise<void>, next?: typeof included) {
+  const now = next?.surveyed ?? Date.now();
+  const pushed = next?.pushed ?? now - 60_000;
   const date = new Date(pushed).toISOString();
-  const prs = Array.from({ length: 6 }, (_, i) => ({ number: freshMerge - 5 + i, merged: pushed - (5 - i) * 60_000 }));
-  const source = {
-    ...included, pushed, surveyed: Date.now(), commits: 1, merges: prs.length, contributors: ['squarepegg'],
+  const prs = next?.prs ?? Array.from({ length: 6 }, (_, i) => ({ number: freshMerge - 5 + i, merged: pushed - (5 - i) * 60_000 }));
+  const source = next ?? {
+    ...included, pushed, surveyed: now, commits: 1, merges: prs.length, contributors: ['squarepegg'],
     health: { pushedAt: pushed }, prs,
   };
+  // A full first search page sorted by update, with earlier merges below the six that shape the trail.
+  const older = Math.min(30, source.merges) - prs.length;
+  const search = Array.from({ length: older }, (_, i) => ({ number: i + 1, merged: prs[0]!.merged - (older - i) * 60_000 }))
+    .concat(prs).reverse().map(pr => {
+      const at = new Date(pr.merged).toISOString();
+      return { number: pr.number, updated_at: at, pull_request: { merged_at: at } };
+    });
   const end = {
     id: included.id, name: 'trailhead', owner: { login: 'squarepegg' }, html_url: githubUrl, fork: false, private: false,
     archived: false, created_at: new Date(included.created).toISOString(), pushed_at: date,
@@ -180,11 +190,12 @@ async function supplyGithub(page: Page, heldReport: Promise<void>) {
     const json = url.pathname === '/users/squarepegg/repos' ? [{ ...end, pushed_at: lastPush }] :
       url.pathname === '/users/squarepegg/events/public' ? [{ type: 'PushEvent', repo: { name: 'squarepegg/trailhead' }, created_at: lastPush }] :
       url.pathname === root ? end : url.pathname === `${root}/commits` ? [{ author: { login: 'squarepegg' }, parents: [] }] :
-      url.pathname === '/search/issues' ? {
-        total_count: prs.length, incomplete_results: false,
-        items: prs.map(pr => ({ number: pr.number, pull_request: { merged_at: new Date(pr.merged).toISOString() } })),
-      } : [];
-    await route.fulfill({ json }).catch(() => {}); // Navigation can cancel an outstanding survey.
+      url.pathname === '/search/issues' ?
+        { total_count: source.merges, incomplete_results: false, items: search } : [];
+    const headers = url.pathname === `${root}/commits` && source.commits > 1
+      ? { link: `<https://api.github.com${root}/commits?per_page=1&page=${source.commits}>; rel="last"` }
+      : undefined;
+    await route.fulfill({ json, headers }).catch(() => {}); // Navigation can cancel an outstanding survey.
   });
   return { source, publish: () => { updated = true; }, hold: () => { hold = true; } };
 }
@@ -346,7 +357,7 @@ test('a small phone can roll from canyon to the offline village board and keep t
   const saved = await receiptState();
   const { board, read, range } = await rollToVillageBoard(page, result,
     async name => { await page.screenshot({ path: info.outputPath(`${name}.png`) }); });
-  await expect(board.getByRole('heading', { level: 3 })).toHaveText('The broken bridge');
+  await expect(board.getByRole('heading', { name: 'The broken bridge', exact: true })).toBeVisible();
   await expect(board).not.toContainText(/PR #/);
   await reachable(board.getByRole('button', { name: 'Ride this line', exact: true }));
   await reachable(board.getByRole('button', { name: 'See the repo change', exact: true }));
@@ -369,7 +380,7 @@ test('a small phone can roll from canyon to the offline village board and keep t
   // Reopen the board via the short park line after proving the original canyon receipt survived.
   const offline = await rollToVillageBoard(page, await parkFinish(page));
   const name = 'The broken bridge';
-  await expect(offline.board.getByRole('heading', { level: 3 })).toHaveText(name);
+  await expect(offline.board.getByRole('heading', { name, exact: true })).toBeVisible();
   await offline.board.getByRole('button', { name: 'Ride this line', exact: true }).tap();
   const section = ride.course.stretches[0]!.sections.findIndex(part => part.label === 'The bridge that was');
   await followBoardLine(page, survey, section, name, async () => {
@@ -390,7 +401,7 @@ for (const next of ['Ride this line', 'See the repo change'] as const) {
     const label = course.stretches[0]!.sections[section]?.label;
     if (!label) throw new Error(`Missing jump label for PR #${freshMerge}`);
     expect(label).toMatch(new RegExp(`^PR #${freshMerge} · .+$`));
-    await expect(board.getByRole('heading', { level: 3 })).toHaveText(label);
+    await expect(board.getByRole('heading', { name: label, exact: true })).toBeVisible();
     await expect(board.locator('[data-today-source]')).toHaveText('Live GitHub survey');
     const target = board.getByRole('button', { name: next, exact: true });
     await reachable(target);
@@ -413,6 +424,217 @@ for (const next of ['Ride this line', 'See the repo change'] as const) {
     expect(new URL(page.url()).searchParams.get('edition')).toBe(trailVersion(github.source));
   });
 }
+
+const phoneRide = { ...DEFAULT_RIDE, landing: true };
+const portrait = { width: 320, height: 568 };
+const landscape = { width: 844, height: 390 };
+const stamps = (page: Page) => page.evaluate(() => localStorage.getItem('trailhead.stamps.v1'));
+
+function surveyCourse(survey: typeof included) {
+  return livingCourse({ kind: 'living', trail: 'living', living: survey });
+}
+
+async function earnIncludedStamp(page: Page, survey: typeof included) {
+  await page.goto(`/?user=squarepegg&report=repo&repo=${survey.repo}`);
+  await page.getByRole('link', { name: 'Ride this trail', exact: true }).tap();
+  const preview = page.locator('dialog[data-room=drop]');
+  await expect(preview.getByRole('status')).toContainText('Included survey');
+  await preview.getByRole('button', { name: 'Drop in', exact: true }).tap();
+  const full = new Run(surveyCourse(survey));
+  await rideTo(page, full, full.finishX, phoneRide);
+  await expect(page.locator('dialog[data-room=result] time')).toHaveText(/^\d+:\d\d\.\d\d$/);
+  const saved = await stamps(page);
+  expect(JSON.parse(saved ?? '[]')).toEqual([
+    expect.objectContaining({ version: trailVersion(survey), time: expect.any(Number), challenge: expect.stringMatching(/^#line=/) }),
+  ]);
+  return saved;
+}
+
+async function expectComparisonStart(page: Page, survey: typeof included, section: number) {
+  const course = surveyCourse(survey);
+  const state = await page.evaluate(() => {
+    const { run, ticks } = window.__ride;
+    return { survey: run?.activity?.living, x: run?.bike.x, practice: run?.practice,
+      section: run?.section, finish: run?.finishX, ticks };
+  });
+  const { survey: actual, ...start } = state;
+  expect(actual).toMatchObject({ surveyed: survey.surveyed, prs: survey.prs });
+  expect(trailVersion(actual!)).toBe(trailVersion(survey));
+  expect(start).toEqual({ x: runIn(course, section), practice: true, section,
+    finish: course.stretches[0]!.sections[section]!.x1, ticks: 0 });
+  await expect(page.locator('dialog[data-room=drop]')).toBeHidden();
+  await expect(page.getByRole('button', { name: 'Retry section: Inside transfer', exact: true })).toBeHidden();
+  return new Run(course, TUNING, start.x, 12, false, { ...phoneRide, practice: true, section });
+}
+
+async function usePhoneAction(scope: Locator, name: string) {
+  const action = scope.getByRole('button', { name, exact: true });
+  await reachable(action);
+  await action.tap();
+}
+
+test('the village compares the current trailhead jump with the section in a ridden archived edition', async ({ page }, info) => {
+  const nextPR = 46;
+  const surveyed = included.surveyed + 3_600_000;
+  const pushed = surveyed - 60_000;
+  const current = { ...included, surveyed, pushed, health: { pushedAt: pushed }, commits: included.commits + 1, merges: included.merges + 1,
+    prs: [...included.prs!.slice(1), { number: nextPR, merged: pushed }] };
+  await page.setViewportSize(landscape);
+  await page.route('https://api.github.com/**', route => route.abort());
+  await page.addInitScript(now => { Date.now = () => now; }, surveyed);
+  await installClock(page);
+  const saved = await earnIncludedStamp(page, included);
+  await page.unroute('https://api.github.com/**');
+  await supplyGithub(page, Promise.resolve(), current);
+  const { board } = await rollToVillageBoard(page, await parkFinish(page));
+  await expect(board.getByRole('heading', { name: new RegExp(`^PR #${nextPR} ·`) })).toBeVisible();
+  await expect(board.locator('[data-today-source]')).toHaveText('Live GitHub survey');
+  for (const name of ['Ride this line', 'See the repo change', 'Try this section', 'Ride the old section']) {
+    await reachable(board.getByRole('button', { name, exact: true }));
+  }
+  await expect(board.getByRole('button', { name: 'Try the bridge', exact: true })).toBeHidden();
+  await page.screenshot({ path: info.outputPath('matched-board-landscape.png') });
+
+  const currentIndex = surveyCourse(current).stretches[0]!.sections.findIndex(part => part.pullRequest === nextPR);
+  const oldIndex = surveyCourse(included).stretches[0]!.sections.findIndex(part => part.pullRequest === 38);
+  const result = page.locator('dialog[data-room=result]');
+  await usePhoneAction(board, 'Try this section');
+  const modern = await expectComparisonStart(page, current, currentIndex);
+  await rideTo(page, modern, modern.finishX, phoneRide);
+  await expect(result.getByRole('heading', { name: 'Ride what changed', exact: true })).toBeVisible();
+  await expect(result).toContainText(/Current edition/);
+  await expect(result.locator('time')).toHaveCount(0);
+  expect(await stamps(page)).toBe(saved);
+  await page.evaluate(async () => { if (document.fullscreenElement) await document.exitFullscreen(); });
+  await page.setViewportSize(portrait);
+  await idle(page);
+  await page.screenshot({ path: info.outputPath('current-section-portrait.png') });
+
+  await usePhoneAction(result, 'Ride the old section');
+  const legacy = await expectComparisonStart(page, included, oldIndex);
+  await rideTo(page, legacy, legacy.finishX, phoneRide);
+  await expect(result.getByRole('heading', { name: 'Ride what changed', exact: true })).toBeVisible();
+  await expect(result).toContainText(/Old edition/);
+  await expect(result.locator('time')).toHaveCount(0);
+  await reachable(result.getByRole('button', { name: 'Try this section', exact: true }));
+  await page.screenshot({ path: info.outputPath('archived-section-portrait.png') });
+  expect(await stamps(page)).toBe(saved);
+});
+
+async function steerBridge(page: Page, model: Run, timber: boolean) {
+  const stick = page.getByRole('group', { name: 'Steer and pitch' });
+  await idle(page);
+  await reachable(stick);
+  const box = (await stick.boundingBox())!;
+  const radius = box.width / 2, center = box.x + radius, y = box.y + box.height / 2;
+  const lane = timber ? model.course.trail!.choice!.line.d : 0;
+  const context = page.context();
+  const touch = context.browser()?.browserType().name() === 'chromium' ? await context.newCDPSession(page) : null;
+  let x = Math.round(center);
+  if (touch) await touch.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y }] });
+  else {
+    await page.mouse.move(x, y);
+    await page.mouse.down();
+  }
+  await sync(page);
+  try {
+    let sent = 0;
+    for (let i = 0; i < 240 && !model.over; i++) {
+      const aim = wildControls(model, 24, lane, timber).steer ?? 0;
+      // Convert steering force to the stick's progressive travel, then model integer screen pixels.
+      const travel = (Math.sqrt(.65 ** 2 + 1.4 * Math.abs(aim)) - .65) / .7;
+      const target = Math.round(center + Math.sign(aim) * (.12 + travel * .53) * radius);
+      if (target !== x) {
+        if (sent) await runTicks(page, sent);
+        if (touch) await touch.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: target, y }] });
+        else await page.mouse.move(target, y);
+        x = target;
+        sent = 0;
+      }
+      const displacement = (x - center) / radius;
+      const held = Math.min(1, Math.max(0, (Math.abs(displacement) - .12) / .53));
+      const steer = Math.sign(displacement) * held * (.65 + .35 * held);
+      for (let step = 0; step < 8 && !model.over; step++) {
+        model.step(assist(model, { ...NO_INPUT, pedal: true, steer }, phoneRide));
+        sent++;
+      }
+    }
+    if (sent) await runTicks(page, sent);
+    expect(model.over && !model.dead).toBe(true);
+  } finally {
+    if (touch) {
+      await touch.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+      await touch.detach();
+    } else await page.mouse.up();
+  }
+  // Screen-pixel quantization can leave the live bike a tyre short of the gate.
+  // Let it roll out under its own momentum; the assertions use its actual finish, not the model's.
+  await runTicks(page, 36, 2);
+}
+
+test('the stale offline village measures the real dirt and timber exits on the same bridge section', async ({ page }, info) => {
+  const survey = shippedSurvey('squarepegg', 'event-flow')!;
+  await page.setViewportSize(portrait);
+  await page.route('https://api.github.com/**', route => route.abort());
+  await page.addInitScript(now => { Date.now = () => now; }, included.surveyed + 8 * 86_400_000);
+  await installClock(page);
+  const saved = await earnIncludedStamp(page, survey);
+  const { board } = await rollToVillageBoard(page, await parkFinish(page));
+  await expect(board.getByRole('heading', { name: 'The broken bridge', exact: true })).toBeVisible();
+  await expect(board).not.toContainText(/PR #/);
+  for (const name of ['Ride this line', 'See the repo change', 'Try the bridge']) {
+    await reachable(board.getByRole('button', { name, exact: true }));
+  }
+  for (const name of ['Try this section', 'Ride the old section']) {
+    await expect(board.getByRole('button', { name, exact: true })).toBeHidden();
+  }
+  await page.screenshot({ path: info.outputPath('bridge-drill-board-portrait.png') });
+
+  const section = choiceSection(surveyCourse(survey))!;
+  const result = page.locator('dialog[data-room=result]');
+  const readExit = () => page.evaluate(() => {
+    const { run } = window.__ride;
+    return { speed: Math.round(run!.bike.speed * 3.6), crashes: run!.crashes,
+      finished: run!.over && !run!.dead && run!.bike.x >= run!.finishX,
+      line: run!.rush!.completedLine ?? null, missed: run!.rush!.failedLine ?? null };
+  });
+  const speeds = result.locator('.comparison-speeds');
+  await usePhoneAction(board, 'Try the bridge');
+  await steerBridge(page, await expectComparisonStart(page, survey, section), false);
+  const dirt = await readExit();
+  expect(dirt).toMatchObject({ finished: true, crashes: 0, line: null, missed: null });
+  expect(dirt.speed).toBeGreaterThan(0);
+  await expect(result.getByRole('heading', { name: 'Same bridge, two lines', exact: true })).toBeVisible();
+  await expect(speeds.locator('dt')).toHaveText(['Dirt roll', 'Broken timber']);
+  await expect(speeds.locator('dd')).toHaveText([`${dirt.speed} km/h`, 'No clean exit yet']);
+  await expect(result.locator('time')).toHaveCount(0);
+  expect(await stamps(page)).toBe(saved);
+
+  await page.evaluate(async () => { if (document.fullscreenElement) await document.exitFullscreen(); });
+  await page.setViewportSize(landscape);
+  await idle(page);
+  await usePhoneAction(result, 'Try Broken timber');
+  await steerBridge(page, await expectComparisonStart(page, survey, section), true);
+  const timber = await readExit();
+  expect(timber).toMatchObject({ finished: true, crashes: 0, line: 'Broken timber', missed: null });
+  expect(timber.speed).toBeGreaterThan(0);
+  await expect(speeds.locator('dd')).toHaveText([`${dirt.speed} km/h`, `${timber.speed} km/h`]);
+  await expect(result.locator('time')).toHaveCount(0);
+  await expect(result.getByRole('button', { name: 'Ride the old section', exact: true })).toBeHidden();
+  await reachable(result.getByRole('button', { name: 'Retry the bridge', exact: true }));
+  await page.screenshot({ path: info.outputPath('bridge-two-exits-landscape.png') });
+
+  await usePhoneAction(result, 'Your Mountain');
+  await page.locator('[data-featured="a-line-rush"]').tap();
+  await page.getByRole('button', { name: 'Drop in', exact: true }).tap();
+  await idle(page);
+  const menu = page.getByRole('navigation', { name: 'Ride menu' });
+  await expect(menu.getByRole('button', { name: 'Retry', exact: true })).toBeVisible();
+  await expect(menu.getByRole('button', { name: /Retry section:/ })).toBeHidden();
+  await expect(result).toBeHidden();
+  expect(await page.evaluate(() => window.__ride.run!.practice)).toBe(false);
+  expect(await stamps(page)).toBe(saved);
+});
 
 test('offline report practice never returns a lap, and the next preview clears the old edition', async ({ page }) => {
   await page.setViewportSize({ width: 844, height: 390 });

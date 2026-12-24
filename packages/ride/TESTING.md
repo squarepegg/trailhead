@@ -44,6 +44,9 @@ pnpm --filter @viz/ride dev        # http://localhost:5200
   Plaza** restores your previous result. Check portrait and landscape, with GitHub live and blocked.
 - Choose **Ride this line** from the Village board, then look for the matching gold diamond before the advertised landmark.
   At the finish, retry that feature; the practice uses the same edition and must not overwrite the lap or ghost.
+- On **Ride what changed**, try the current and old sections from the same jump slot. Check that a mere merge/label change
+  does not claim new terrain, and that the old button needs a ridden edition. On a quiet day, take Dirt roll and Broken timber
+  from the same bridge run-in. Compare clean speed at the shared exit; a crash or uncleared timber does not produce a reading.
 - **Bike Park** opens the authored trail board. It has **Long rides**, **Mountain singletrack** and **Short laps**. Number keys pick
   a trail in the group shown, Enter takes the lift and Space drops straight in. Conditions, assists and every control are under
   Ride setup. Section practice is unranked and Backspace rewinds three seconds.

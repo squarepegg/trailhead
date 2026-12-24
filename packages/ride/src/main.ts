@@ -7,6 +7,8 @@ import { acceptRace, archiveTrail, invite, join, markFinish, personalGhost, race
 import { FEATURED, featuredCard, featuredTitle, type FeaturedAction, type FeaturedId, type FeaturedRepo } from './featured-flow.ts';
 import type { LivingTrail } from './living-data.ts';
 import { mountTodayBoard } from './today-board.ts';
+import { BRIDGE_LINES, comparisonAttempts, comparisonReceipt, type BridgeLine, type ComparisonSession, type ComparisonSide } from './comparison-ride.ts';
+import { rememberComparisonRide } from './trail-comparison.ts';
 import { rideChair } from './ride-chair.ts';
 import { BOARD_DIAMOND, boardLandmark, followBoardLandmark, type BoardLandmark } from './board-landmark.ts';
 import { mountGameMode } from './game-mode.ts';
@@ -401,7 +403,9 @@ function finishActivity(r: Run, rec: Recording, a: Activity) {
             lineLink = invite(rec, journeyName());
             activityResult += '\nShared course · reply with your ghost · unranked';
           } else {
-            const mark = markFinish(storage(), rec, journeyName());
+            const store = storage();
+            const mark = markFinish(store, rec, journeyName());
+            if (mark.result !== 'unsaved') rememberComparisonRide(store, mark.stamp);
             reportRecord = mark.result === 'unsaved' ? 'unavailable' : mark.result;
             lineLink = mark.stamp.challenge;
             activityResult += `\n${mark.result === 'best' ? 'Personal best · ghost saved on the mountain' : mark.result === 'held' ? 'Best time stands' : 'Storage unavailable · result not saved'}`;
@@ -542,6 +546,16 @@ function canyonArrival(): void {
   }).root);
 }
 
+function rideComparison(session: ComparisonSession, side: ComparisonSide, goal?: BridgeLine): void {
+  const { offer } = session;
+  const variant = side === 'current' ? offer.current : offer.kind === 'edition' ? offer.previous : undefined;
+  if (!variant) return;
+  const activity: Activity = { kind: 'living', trail: 'living', living: variant.survey.trail };
+  followBoardLandmark(activity, variant.landmark);
+  comparisonAttempts.set(activity, { session, side, goal });
+  retrySection(activity, variant.landmark.section);
+}
+
 function villageRoll(back: () => void): FeaturedAction {
   return ['Roll into the Village', () => {
     desk.explore('base', {
@@ -554,6 +568,11 @@ function villageRoll(back: () => void): FeaturedAction {
         report(survey, pr) {
           const { saved } = archiveTrail(storage(), survey.trail);
           showRepoReport(survey.trail, saved ? trailVersion(survey.trail) : undefined, { pr });
+        },
+        compare(offer, side) {
+          restoreCanyonResult();
+          leaveRepoReport();
+          rideComparison({ offer, tried: new Set(), exits: {} }, side);
         },
       }),
     });
@@ -1503,6 +1522,7 @@ function frame(now: number): void {
   const dt = Math.max(0, Math.min(0.1, (now - last) / 1000));
   last = now;
   const active = riding();
+  const attempt = !playback && run?.activity ? comparisonAttempts.get(run.activity) : undefined;
   const guided = active && !stopped && !view.film ? boardLandmark(run!.activity) : undefined;
   const target = guided && run!.course.stretches[0]!.sections[guided.section];
   const choice = active ? run!.course.trail?.choice : undefined;
@@ -1510,13 +1530,16 @@ function frame(now: number): void {
   const visibleCue = !!target && approach !== undefined && run!.bike.x >= approach - 60 && run!.bike.x <= target.x1;
   landmarkCue.hidden = !visibleCue;
   if (visibleCue && guided) {
-    const label = `${BOARD_DIAMOND} ${guided.name}`;
+    const goal = attempt?.goal;
+    const label = `${BOARD_DIAMOND} ${goal ? `Aim for ${BRIDGE_LINES[goal]}` : guided.name}`;
     if (landmarkCue.textContent !== label) landmarkCue.textContent = label;
   }
   view.boardCue = visibleCue;
-  const practisingChoice = !!choice && run!.section !== undefined;
-  const retryChoice = choice && (practisingChoice ||
-    run!.bike.x >= choice.approach - 20 && run!.bike.x <= choice.line.x1 + 12) ? choice.line.name : undefined;
+  view.comparing = !!attempt;
+  const ownSection = active ? run!.section : undefined;
+  const practisingChoice = !!choice && ownSection !== undefined && ownSection === choiceSection(run!.course);
+  const retryChoice = choice && (practisingChoice || (ownSection === undefined &&
+    run!.bike.x >= choice.approach - 20 && run!.bike.x <= choice.line.x1 + 12)) ? choice.line.name : undefined;
   thumbs.show(active, !!run && !run.bike.grounded && run.bike.airTime >= TRICK.minAir, helmet,
     !!run?.course.trail?.track?.natural?.relief, retryChoice, practisingChoice);
   if (run && !inPhoto && !lodge.visible && !desk.visible) {
@@ -1619,6 +1642,13 @@ function frame(now: number): void {
           if (liveRoom) {
             roomFinish(run);
             leaveHeat();
+            requestAnimationFrame(frame);
+            return;
+          }
+          if (attempt) {
+            keys.clear();
+            sound.update(null, 0, false);
+            desk.feature('result', comparisonReceipt(run, attempt, (side, goal) => rideComparison(attempt.session, side, goal)));
             requestAnimationFrame(frame);
             return;
           }

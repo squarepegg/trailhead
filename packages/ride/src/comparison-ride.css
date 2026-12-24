@@ -1,0 +1,19 @@
+.desk:has(.comparison-receipt) { width: min(490px, 96vw); }
+.desk:has(.comparison-receipt) main { padding: clamp(12px, 3vw, 20px); }
+.desk:has(.comparison-receipt) header button { min-height: 44px; }
+.comparison-receipt h2 { margin: 3px 0 8px; }
+.comparison-receipt p { margin: 7px 0; }
+.comparison-kicker { font-weight: 850; letter-spacing: .09em; text-transform: uppercase; color: #456268; }
+.comparison-speeds {
+  margin: 10px 0 0; padding: 8px 10px; display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 6px 8px;
+  border: 1px solid #d4b46e; border-radius: 5px; background: #fff0c8;
+}
+.comparison-speeds dt { font-weight: 800; }
+.comparison-speeds dd { margin: 0; text-align: right; font-weight: 750; font-variant-numeric: tabular-nums; }
+.comparison-actions { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+.desk .comparison-actions button {
+  flex: 1 1 max-content; min-height: 44px; min-width: 44px; max-width: 100%; margin: 0; padding: 6px 10px;
+}
+@media (max-height: 430px) {
+  .desk:has(.comparison-receipt) header, .desk:has(.comparison-receipt) main { padding-block: 8px; }
+}

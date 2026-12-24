@@ -35,6 +35,7 @@ export interface View {
   cleanFilm?: boolean;
   objective?: string;
   boardCue?: boolean;
+  comparing?: boolean;
   spectator?: boolean;
   assisted?: boolean;
   untimed?: boolean;
@@ -280,7 +281,7 @@ function drawRush(v: View): void {
   const free = kind === 'freeride' || kind === 'custom';
   const heat = run.activity?.league;
   const transfer = heat?.format === 'enduro' && heat.round % 2 === 1;
-  ctx.fillText(transfer ? 'TRANSFER' : free ? kind === 'custom' ? 'TEST RIDE' : 'FREERIDE' :
+  ctx.fillText(v.comparing ? 'SECTION' : transfer ? 'TRANSFER' : free ? kind === 'custom' ? 'TEST RIDE' : 'FREERIDE' :
     style ? `${run.freestyle.total} style` : raceClock(b.time), W - 22, 36, 124);
   ctx.font = 'bold 12px system-ui';
   ctx.fillText(free ? 'Enter · stop / ride' : style ? 'Mix tricks · ride out' : run.practice ? 'Practice · ∞ retries' : run.party ? 'Party lap · ∞ retries' :
