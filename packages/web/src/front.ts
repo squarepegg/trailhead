@@ -1,4 +1,4 @@
-import { appBase, sameRepos } from '@viz/core';
+import { appBase, liftMap, sameRepos } from '@viz/core';
 import './front.css';
 
 const DEFAULT_USER = 'squarepegg';
@@ -36,5 +36,6 @@ if (!params.has('report') && OVERLOOK_PARAMS.some(key => params.has(key))) {
   } else {
     (document.getElementById('site-ride') as HTMLAnchorElement).href = ride;
     if (scope) (document.getElementById('site-news') as HTMLAnchorElement).href = `?report=changes&${scope.slice(1)}`;
+    document.getElementById('site-lift-map')!.innerHTML = liftMap(undefined, 'trailhead');
   }
 }

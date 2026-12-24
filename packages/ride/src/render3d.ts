@@ -14,6 +14,7 @@ import { setWaterView } from './effects.ts';
 import type { Condition } from './mountain.ts';
 import { localName } from './locals.ts';
 import { raceVillage } from './landmarks.ts';
+import { liftScenery } from './lift-scenery.ts';
 import { mountCustomScenery } from './blueprint-scenery.ts';
 import { traverseScenery } from './traverse-scenery.ts';
 import { survey, type Site } from './high-country.ts';
@@ -1918,17 +1919,18 @@ class Group3D {
       map: course.trail?.downhill ? this.#dirtMap() : null, vertexColors: true, roughness: 1, flatShading: true, side: THREE.DoubleSide,
     });
     this.#barren = ['underground', 'quarry', 'avalanche', 'last-light'].includes(course.trail?.id ?? '');
+    if (wild && course.trail?.track?.natural) {
+      this.#reach = mountainBounds(course);
+      this.group.add(mountainValley(course));
+    }
+    const metres = (x: number, d: number) => this.#atMetres(x, d, course.plan.turn(x));
+    liftScenery(course, metres, textPlane, this.group);
     if (wild) {
       // Race village, random stones and decorative near trunks occupy the
       // shoulders on the short courses. Here every close trunk is physical.
       this.#crowds = [];
       this.#sites = [];
       for (const o of wild.obstacles) if (o.kind === 'tree') this.rushTrees.push(o);
-      const metres = (x: number, d: number) => this.#atMetres(x, d, course.plan.turn(x));
-      if (course.trail?.track?.natural) {
-        this.#reach = mountainBounds(course);
-        this.group.add(mountainValley(course));
-      }
       const update = wildScenery(course, this.group, metres, material, (a, b) => this.#terrain([], a, b), this.#reach);
       const wood = this.#deadwood([]);
       this.group.add(wood, ...this.#signs());
@@ -1957,7 +1959,6 @@ class Group3D {
     if (!course.trail) conditionScenery(this.group, course, (x, d) => V(...this.at(x, d)), textPlane);
     if (air) {
       const at = this.at.bind(this);
-      const metres = (x: number, d: number) => this.#atMetres(x, d, course.plan.turn(x));
       if (lines.length) this.group.add(lineScenery(course, lines, metres));
       if (course.activity?.kind === 'freeride') traverseScenery(course, metres, textPlane, this.group);
       if (course.activity?.blueprint) mountCustomScenery(this.group, course, metres);

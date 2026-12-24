@@ -13,7 +13,7 @@ Your GitHub repos as a bike park. **Your Mountain** (`/`) opens the trail report
 1. From **Your Mountain**, choose **See what changed**. Open the `trailhead` report to see activity, checks, open PRs and releases. Calendar shows release dates. Unknown is not a passing check.
 2. Tap **Ride this trail** and **Drop in**. Up to six recent merged PRs shape jumps on the `trailhead` line. If GitHub is slow, a saved or included survey is playable immediately and the edition stays fixed once you drop.
 3. Use the stick and **Crouch** on a phone, or A/D, S and Space on a keyboard. Release on a downslope to pump or on a lip to jump. Practice a problem section or ride again against your best.
-4. **Back to repo report** shows your lap and the saved edition's history. Only comparable ranked laps can set a PB. A release Cup freezes the first survey seen for that release, not a reconstruction of its tag.
+4. At **Lift Plaza**, take the lift to A-Line, ride again, or use **Back to repo report** to see your lap and saved edition. A-Line finishes at the same plaza and the lift takes you back to the `trailhead` gate. Only comparable ranked laps can set a PB.
 
 **Share challenge** sends the survey, your rider name and your button presses in a link. The game checks the finish by replaying the run; neither the identity nor the GitHub data in the link is authenticated. Accept a race to add it to your local board. Shared races, practice and playback don't earn personal records. The report also offers a playable README badge.
 

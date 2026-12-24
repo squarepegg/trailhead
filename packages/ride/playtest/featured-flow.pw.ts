@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test';
+import { expect, test, type Locator } from '@playwright/test';
 import { TUNING } from '../src/bike.ts';
 import { shippedSurvey } from '../src/descent-pair.ts';
 import { livingCourse, trailVersion } from '../src/living.ts';
@@ -12,7 +12,7 @@ import { rideTo } from './ride-keys.ts';
 test.describe('Your Mountain on a phone', () => {
   test.use({ hasTouch: true, viewport: { width: 390, height: 720 } });
 
-  test('all three trails share drop, results, section retry and next trail', async ({ page }, info) => {
+  test('both lifts connect at Lift Plaza without touching the third trail or practice', async ({ page }, info) => {
     const errors: string[] = [];
     page.on('pageerror', e => errors.push(e.message));
     await page.route('https://api.github.com/**', route => route.abort());
@@ -22,6 +22,7 @@ test.describe('Your Mountain on a phone', () => {
     const result = page.locator('dialog[data-room=result] .featured-card');
     const card = (name: string) => page.locator(`[data-repo="${name}"]`);
     const start = drop.getByRole('button', { name: 'Drop in', exact: true });
+    const map = '[data-lift-map]';
     const bike = () => page.evaluate(() => {
       const { run, ticks } = window.__ride;
       return { name: run?.activity?.living?.repo ?? run?.course.trail?.id, x: run?.bike.x, practice: run?.practice, section: run?.section, ticks };
@@ -29,17 +30,34 @@ test.describe('Your Mountain on a phone', () => {
     await expect(page.getByRole('heading', { name: 'Your Mountain' })).toBeInViewport();
     await expect(card('event-flow')).toBeInViewport();
     await expect(page.locator('[data-featured="a-line-rush"]')).toBeInViewport();
+    await expect(page.locator(`.lodge ${map}`)).toBeVisible();
     await page.screenshot({ path: info.outputPath('your-mountain.png') });
     await card('event-flow').tap();
 
-    for (const [name, next] of [['event-flow', 'trailhead'], ['trailhead', 'A-Line'], ['A-Line', 'event-flow']] as const) {
+    async function takeLift(button: Locator) {
+      const bounds = (await button.boundingBox())!;
+      const x = bounds.x + bounds.width / 2, y = bounds.y + bounds.height / 2;
+      await page.touchscreen.tap(x, y);
+      await page.touchscreen.tap(x, y);
+      await expect(drop).toBeVisible();
+    }
+
+    for (const [name, next] of [['event-flow', 'trailhead'], ['trailhead', 'A-Line'], ['A-Line', 'trailhead']] as const) {
+      const linked = name !== 'event-flow';
       if (name === 'A-Line') {
         await page.evaluate(async () => { if (document.fullscreenElement) await document.exitFullscreen(); });
         await page.setViewportSize({ width: 844, height: 390 });
       }
       await expect(drop.getByRole('heading', { name, exact: true })).toBeVisible();
       await expect(start).toBeInViewport({ ratio: .99 });
-      if (name === 'event-flow') await page.screenshot({ path: info.outputPath('repo-drop.png') });
+      if (linked) {
+        await expect(drop).toContainText('Summit');
+        await expect(drop.locator(map)).toHaveAttribute('data-lift-place', 'summit');
+      } else await expect(drop.locator(map)).toHaveCount(0);
+      if (name === 'A-Line') {
+        await expect(drop).toContainText('Summit · From Lift Plaza');
+        await page.screenshot({ path: info.outputPath('summit-from-lift.png') });
+      }
       const survey = name === 'A-Line' ? undefined : shippedSurvey('squarepegg', name)!;
       const course = survey ? livingCourse({ kind: 'living', trail: 'living', living: survey }) : buildTrail(A_LINE_RUSH);
       const courseName = survey?.repo ?? A_LINE_RUSH.id;
@@ -47,20 +65,32 @@ test.describe('Your Mountain on a phone', () => {
       const model = new Run(course);
       await start.tap();
       expect(await bike()).toMatchObject({ name: courseName, x: 2, practice: false });
-      await rideTo(page, model, model.finishX, options);
+      await rideTo(page, model, model.finishX, options, linked ? {
+        x: model.finishX - 28,
+        observe: async () => { await page.screenshot({ path: info.outputPath(`${courseName}-station.png`) }); },
+      } : undefined);
       await expect(result.getByRole('heading', { name, exact: true })).toBeVisible();
+      if (linked) {
+        await expect(result).toContainText('Lift Plaza');
+        await expect(result.locator(map)).toHaveAttribute('data-lift-place', 'plaza');
+        await expect(result.locator(map)).toHaveAttribute('data-lift-trail', courseName);
+      } else await expect(result.locator(map)).toHaveCount(0);
       const again = result.getByRole('button', { name: 'Ride again', exact: true });
       const section = result.getByRole('button', { name: /^Retry section:/ });
-      const onward = result.getByRole('button', { name: `Next trail: ${next}`, exact: true });
+      const onward = result.getByRole('button', { name: linked ? `Take the lift to ${next}` : `Next trail: ${next}`, exact: true });
       for (const action of [again, section, onward]) {
         await expect(action).toBeInViewport({ ratio: .99 });
         expect((await action.boundingBox())!.height).toBeGreaterThanOrEqual(44);
       }
-      if (name !== 'trailhead') await page.screenshot({ path: info.outputPath(`${courseName}-finish.png`) });
+      if (linked) await page.screenshot({ path: info.outputPath(`${courseName}-finish.png`) });
       if (survey) {
         const saved = await page.evaluate(() => JSON.parse(localStorage.getItem('trailhead.stamps.v1') ?? '[]') as { version: string }[]);
         expect(saved.some(s => s.version === trailVersion(survey))).toBe(true);
-        await onward.tap();
+        if (linked) await expect(result.getByRole('button', { name: 'Back to repo report' })).toBeInViewport({ ratio: .99 });
+        const finished = await bike();
+        if (linked) await takeLift(onward);
+        else await onward.tap();
+        expect(await bike()).toEqual(finished);
       } else {
         await expect(result).toContainText('Personal best!');
         await section.tap();
@@ -69,8 +99,21 @@ test.describe('Your Mountain on a phone', () => {
         const practice = new Run(course, TUNING, drill.x, 12, false, { ...options, practice: true, section: drill.section });
         await rideTo(page, practice, practice.finishX, options);
         await expect(result).toContainText('Unranked');
+        await expect(result.locator(map)).toHaveCount(0);
+        await expect(onward).toHaveCount(0);
         await result.getByRole('button', { name: 'Full trail', exact: true }).tap();
         expect(await bike()).toMatchObject({ name: courseName, x: 2, practice: false, ticks: 0 });
+        await rideTo(page, new Run(course), model.finishX, options);
+        const finished = await bike();
+        await takeLift(onward);
+        await expect(drop.getByRole('heading', { name: 'trailhead', exact: true })).toBeVisible();
+        await expect(drop).toContainText('Summit · From Lift Plaza');
+        await expect(start).toBeInViewport({ ratio: .99 });
+        expect(await bike()).toEqual(finished);
+        await runTicks(page, 44);
+        expect(await bike()).toEqual(finished);
+        await start.tap();
+        expect(await bike()).toMatchObject({ name: 'trailhead', x: 2, practice: false, ticks: 0 });
         await idle(page);
         await page.getByRole('button', { name: 'Leave ride' }).tap();
         await expect(page.locator('[data-featured="a-line-rush"] time')).toContainText('PB');
@@ -104,6 +147,31 @@ test.describe('Your Mountain on a phone', () => {
     expect(snapshot).toEqual({ repo: 'event-flow', ticks: 24 });
     expect(new URL(page.url()).searchParams.get('edition')).toBe(trailVersion(shippedSurvey('squarepegg', 'event-flow')!));
     await expect(page.locator('dialog[open][data-room=drop]')).toHaveCount(0);
+  });
+
+  test('shows a fast drop from Summit on a small portrait phone', async ({ page }) => {
+    await page.setViewportSize({ width: 320, height: 568 });
+    await page.route('https://api.github.com/**', route => route.abort());
+    await page.goto('/');
+    await page.locator('[data-repo="trailhead"]').tap();
+    const preview = page.locator('dialog[data-room=drop]');
+    await expect(preview.getByText('Summit · GitHub descent', { exact: true })).toBeVisible();
+    await expect(preview.locator('[data-lift-map]')).toBeVisible();
+    await expect(preview.getByRole('button', { name: 'Drop in', exact: true })).toBeInViewport({ ratio: .99 });
+  });
+
+  test('a late A-Line start does not count as a full lift lap', async ({ page }) => {
+    await installClock(page);
+    const finish = new Run(buildTrail(A_LINE_RUSH)).finishX;
+    await page.goto(`/?trail=a-line-rush&at=${finish - 11}`);
+    await page.keyboard.press('Enter');
+    await sync(page);
+    await runTicks(page, 240);
+    const receipt = page.locator('dialog[data-room=result]');
+    await expect(receipt).toContainText('Unranked lap');
+    await expect(receipt.getByRole('button', { name: 'Ride again' })).toBeVisible();
+    await expect(receipt.getByRole('button', { name: /Take the lift/ })).toHaveCount(0);
+    await expect(receipt.locator('[data-lift-map]')).toHaveCount(0);
   });
 
   test('keeps the authored catalogue one tap away', async ({ page }) => {

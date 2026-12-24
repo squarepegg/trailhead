@@ -1,4 +1,6 @@
+import { LIFT_PLAZA } from '@viz/core';
 import * as THREE from 'three';
+import { hasLiftPlaza } from './lift-scenery.ts';
 import type { Course } from './course.ts';
 import { highCountry, type Site } from './high-country.ts';
 import { localName } from './locals.ts';
@@ -18,6 +20,7 @@ export function raceVillage(course: Course, at: (x: number, d: number) => Point,
   const { box, rail, bike, wheel, draw } = batch;
   const terrain = highCountry(world, course, at, sites, batch);
   const classic = course.trail?.id === A_LINE_RUSH.id;
+  const plaza = hasLiftPlaza(course);
   const point = (x: number, d: number, up: number) => {
     const p = new THREE.Vector3(...at(x, d));
     p.y += up;
@@ -99,9 +102,11 @@ export function raceVillage(course: Course, at: (x: number, d: number) => Point,
     for (const s of [-1, 1]) rail(shop(-2.12, .83), shop(-2.67, .44, s * .47), .09, steel);
     bike(shop(-2.51, .82), stand, red);
     bike(shop(-2.42, .51, 2), stand, gold, -.27);
-    const club = cabin(ground.length - 20, 1, 'CLUBHOUSE', red);
-    const h = plan.at(ground.length - 20).h;
-    for (let i = -2; i <= 2; i++) box(club(-2.82, 3.11, i * .99), .18, .55, .4, i % 2 ? red : white, h);
+    if (!plaza) {
+      const club = cabin(ground.length - 20, 1, 'CLUBHOUSE', red);
+      const h = plan.at(ground.length - 20).h;
+      for (let i = -2; i <= 2; i++) box(club(-2.82, 3.11, i * .99), .18, .55, .4, i % 2 ? red : white, h);
+    }
     const press = cabin(ground.length - 9, -1, 'TRAIL PHOTOS', gold);
     const camera = plan.at(ground.length - 9).h;
     for (let i = 0; i < 3; i++) {
@@ -263,7 +268,7 @@ export function raceVillage(course: Course, at: (x: number, d: number) => Point,
   for (const s of [-1, 1]) box(point(finish, s * 2.7, 2.6), 0.75, 6.7, 0.75, red, plan.at(finish).h);
   const gantry = span(finish, 2.7) + 0.9;
   box(point(finish, 0, 5.3), 0.8, 1.6, gantry, red, plan.at(finish).h);
-  sign(finish - 0.44, 0, 5.3, Math.min(6, gantry - 0.3), 'FINISH');
+  sign(finish - 0.44, 0, 5.3, Math.min(6, gantry - 0.3), plaza ? LIFT_PLAZA.toUpperCase() : 'FINISH');
   draw(world);
   const people = motion.draw(world);
   people.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
