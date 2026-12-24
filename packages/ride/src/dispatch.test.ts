@@ -56,10 +56,10 @@ it('awards only stock, complete rides and preserves a compatible ghost on retrie
   expect(personalGhost(storage, trail)?.ticks).toBe(tape.ticks);
   expect(personalGhost(storage, { ...trail, commits: 28 })).toBeUndefined();
 });
-it('keeps pre-sprint Cup geometry playable without carrying over its ghosts', () => {
+it.each([7, 8])('keeps physics %s Cup geometry playable without carrying over its ghosts', physics => {
   const storage = memoryStorage(), url = trailUrl(trail);
   const cup = { ...trail, race: true };
-  const version = trailVersion(cup).replace(/^l2-\d+-/, 'l2-7-');
+  const version = trailVersion(cup).replace(/^l2-\d+-/, `l2-${physics}-`);
   archiveEdition(storage, { url, version, at, label: 'Cup', merges: cup.merges, snapshot: cup });
   expect(edition(storage, url, version)).toEqual(cup);
   expect(archiveTrail(storage, { ...trail, commits: 40 }).cup).toEqual(cup);

@@ -32,6 +32,34 @@
 .desk .featured-more summary { cursor: pointer; display: list-item; padding: 9px 0; min-height: 44px; color: var(--muted); }
 .desk .featured-tools { display: flex; gap: 6px; flex-wrap: wrap; }
 .desk .featured-card .featured-tools button { margin: 0; min-height: 44px; }
+/* Keep Summit actions anchored even when a survey changes the ticket contents. */
+.desk:has(.featured-summit) {
+  --summit-top: max(3dvh, (100dvh - 500px) / 2);
+  margin-block: var(--summit-top) auto;
+  max-height: calc(100dvh - 2 * var(--summit-top));
+}
+.desk:has(.featured-summit) main { scrollbar-gutter: stable; }
+.desk .featured-summit .featured-ticket {
+  display: grid;
+  grid-template: auto minmax(calc(clamp(22px, 5vw, 30px) + 16px), auto) auto / minmax(0, 1fr) auto;
+  align-items: center;
+  column-gap: 8px;
+}
+.desk .featured-summit .featured-kicker { grid-area: 1 / 1 / 2 / -1; }
+.desk .featured-summit .featured-ticket h2 { grid-area: 2 / 1; }
+.desk .featured-summit .featured-state { grid-area: 3 / 1 / 4 / -1; }
+.desk .featured-summit .featured-status { display: contents; }
+.desk .featured-summit .featured-clock { grid-area: 2 / 2; flex-direction: column; align-items: end; gap: 0; }
+.desk .featured-summit .featured-clock small { line-height: 16px; }
+.desk .featured-summit .featured-actions {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+.desk .featured-summit .featured-actions .featured-report { grid-column: 1 / -1; }
+@media (min-width: 500px) {
+  .desk .featured-summit .featured-actions:has(.featured-report) { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .desk .featured-summit .featured-actions .featured-report { grid-column: auto; }
+}
 @media (max-width: 420px) {
   .desk .featured-actions .primary { flex-basis: 100%; }
 }

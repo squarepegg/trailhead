@@ -131,6 +131,7 @@ export const STEP = 1 / 120;
 /** Extra angular damping (N m per rad/s) while a manual is held, so it settles on its balance point instead of swinging past it. */
 const MANUAL_DAMPING = 300;
 const SUBSTEPS = 4;
+const LANDING_CONFIRM_TIME = .4;
 const TAU = Math.PI * 2;
 export const wrap = (a: number): number => a - TAU * Math.round(a / TAU);
 
@@ -176,8 +177,21 @@ export interface Landing {
   height: number;
   /** Where the wheels touched down. */
   x: number;
+  /** The authored downhill lip and line that led to this contact, if any. */
+  takeoff?: { lip: number; line: 'ROLL' | 'SCRUB' | 'PUMP' | 'POP' | 'PRE-JUMP' };
   /** Touched down on a table's deck, short of the knuckle: never clean, however square the bike was. */
   cased?: boolean;
+}
+
+export interface Touchdown {
+  /** Metres per second into the surface, not speed along the trail. */
+  impact: number;
+  /** Signed pitch error relative to the slope. */
+  pitch: number;
+  /** Residual yaw from an air trick. */
+  cross: number;
+  /** A tap trick that was not back on the bars at contact. */
+  lateTrick: boolean;
 }
 
 export const NO_INPUT: Controls = { pedal: false, brake: false, pump: false, lean: 0, stroke: 0, tricks: NO_TRICKS };
@@ -235,8 +249,8 @@ export class Bike {
    * and bouncing off them is a mistake the trail already punishes, not a trick. Derived from the course, so not hashed.
    */
   pays: (x: number) => boolean = () => true;
-  /** Optional course-specific landing window, checked before scoring. */
-  cleanAt?: (x: number) => boolean;
+  /** Optional course verdict, read once at first contact, before the ride-away. */
+  cleanAt?: (x: number, touch: Touchdown) => boolean;
   totalAir = 0;
   /** Normal speed (m/s) of the last touchdown, and a counter so audio and effects notice a new one. Every touchdown counts, hops included. */
   impact = 0;
@@ -248,7 +262,7 @@ export class Bike {
   #wasHeld = false;
   #strokeLeft = 0;
   #strokeAmp = 0;
-  #pending: { at: number; landing: Landing } | null = null;
+  #pending: { at: number; landing: Landing; rebounded?: true } | null = null;
   #wasAir = false;
   #peak = 0;
   #approach = 0;
@@ -352,7 +366,7 @@ export class Bike {
   /** First-contact verdict, before the 400 ms ride-away confirms points. */
   get cleanTouchdown(): boolean {
     const l = this.#pending?.landing;
-    return !this.crashed && !!l?.clean && (this.cleanAt?.(l.x) ?? true);
+    return !this.crashed && !!l?.clean;
   }
 
   get grounded(): boolean {
@@ -383,7 +397,7 @@ export class Bike {
     b.#strokeLeft = this.#strokeLeft;
     b.#strokeAmp = this.#strokeAmp;
     // Its own copy: a pending landing is still marked (cased, points) before it counts.
-    b.#pending = this.#pending && { at: this.#pending.at, landing: { ...this.#pending.landing } };
+    b.#pending = this.#pending && { ...this.#pending, landing: { ...this.#pending.landing } };
     b.#wasAir = this.#wasAir;
     b.#peak = this.#peak;
     b.#approach = this.#approach;
@@ -450,7 +464,7 @@ export class Bike {
   }
 
   step(c: Controls, contact?: { brakeBite: number; planted: boolean; checkGap?: (x: number) => boolean; gradeShort?: boolean; bodyY?: number; pedalDrive?: number;
-    tuck?: number; stance?: number; wild?: { ground?: Ground; surface?: 'wood' | 'rock' } }): void {
+    tuck?: number; stance?: number; wild?: { ground?: Ground; surface?: 'wood' | 'rock' } }, stationScale = 1, stationStart = this.x): void {
     this.#tuck = contact?.tuck ?? 0;
     if (!this.handling) this.pedalSpeed = this.tuning.pedalSpeed;
     this.#contactSurface = contact?.wild?.surface;
@@ -499,7 +513,7 @@ export class Bike {
       this.crashed = true;
       this.crashCause = 'bars';
     }
-    this.#grade(contact?.gradeShort || this.jumpTricks.hopping);
+    this.#grade(contact?.gradeShort || this.jumpTricks.hopping, stationStart, stationScale);
   }
 
   /** Rider extension, rate limited: hold to load, release to push up by what you loaded, then settle back to neutral.
@@ -715,7 +729,7 @@ export class Bike {
     if (airborne) this.airRot += this.w * dt;
   }
 
-  #grade(gradeShort = false): void {
+  #grade(gradeShort: boolean, start: number, stationScale: number): void {
     const t = this.tuning;
     if (!this.grounded) {
       this.airTime += STEP;
@@ -724,7 +738,11 @@ export class Bike {
       // A wheel that only grazed something and left again in this step did not land: keep only the touches of the step that lands.
       this.#touch = [];
       this.#down = [false, false];
-      this.#resolve();
+      if (!this.cleanAt) this.confirmLanding();
+      else {
+        this.#approach = 0;
+        if (this.#pending) this.#pending.rebounded = true;
+      }
       return;
     }
     if (this.#wasAir) {
@@ -742,41 +760,47 @@ export class Bike {
         this.crashed = true;
         this.crashCause = 'trick';
       }
-      // Low wooden drops and roller doubles are intentional jumps even
-      // when they don't have the airtime of a full tabletop.
-      if (this.airTime >= t.minAir || (gradeShort && this.airTime >= 0.1)) {
+      // A rebound is still part of the same ride-away, not another verdict.
+      if (!(this.cleanAt && this.#pending) && (this.airTime >= t.minAir || (gradeShort && this.airTime >= 0.1))) {
+        // Low wooden drops and roller doubles need less airtime than tabletops.
         this.touchdownPitch = wrap(this.angle - atan(this.ground.slope(this.x)));
         const misalign = Math.abs(this.touchdownPitch);
         const flips = Math.floor(Math.abs(this.airRot) / TAU + 0.2);
+        const x = stationScale === 1 ? this.x : start + (this.x - start) / stationScale;
         // Cased if any wheel that touched down came down on a deck.
         const cased = this.#touch.some((x) => this.ground.casedAt(x));
-        const clean = misalign < (this.handling?.cleanAngle ?? t.cleanAngle) && trick.botched !== 'tap' && !cased;
-        this.#pending = { at: this.time + 0.4, landing: { clean, misalign, airTime: this.airTime, flips, points: 0, tricks: trick.names,
-          trickPoints: trick.points, ...(trick.style && { style: trick.style }), height: this.#peak, x: this.x, ...(cased ? { cased } : {}) } };
+        const lateTrick = trick.botched === 'tap';
+        const accepted = this.cleanAt?.(x, { impact: this.impact, pitch: this.touchdownPitch, cross: this.jumpTricks.crossed, lateTrick }) ?? true;
+        const clean = accepted && misalign < (this.handling?.cleanAngle ?? t.cleanAngle) && !lateTrick && !cased;
+        this.#pending = { at: this.time + LANDING_CONFIRM_TIME, landing: { clean, misalign, airTime: this.airTime, flips, points: 0, tricks: trick.names,
+          trickPoints: trick.points, ...(trick.style && { style: trick.style }), height: this.#peak, x, ...(cased ? { cased } : {}) } };
       }
       this.airTime = 0;
       this.airRot = 0;
       this.#peak = 0;
     } else {
       this.#approach = 0;
-      // The second wheel of a landing still waiting to count comes down on a deck: that cases it too.
-      const l = this.#pending?.landing;
-      if (l && !l.cased && this.#touch.some((x) => this.ground.casedAt(x))) {
-        l.cased = true;
-        l.clean = false;
-      }
+      this.#checkCase();
     }
     this.#touch = [];
-    this.#resolve();
+    if (!this.cleanAt) this.confirmLanding();
   }
 
-  /** A landing counts once it has had 0.4 s to prove itself (a bounce or a crash inside that window cancels or voids it). */
-  #resolve(): void {
+  /** A second wheel touching the deck also cases the landing. */
+  #checkCase(): void {
+    const p = this.#pending;
+    if (p && !p.rebounded && !p.landing.cased && this.#touch.some((x) => this.ground.casedAt(x))) {
+      p.landing.cased = true;
+      p.landing.clean = false;
+    }
+  }
+
+  /** Rush confirms after its own terrain and collision checks. */
+  confirmLanding(): void {
     const p = this.#pending;
     if (p && this.time >= p.at) {
       this.#pending = null;
       const l = p.landing;
-      if (this.cleanAt && !this.cleanAt(l.x)) l.clean = false;
       this.totalAir += l.airTime;
       if (l.clean && !this.pays(l.x)) {
         this.clean++;

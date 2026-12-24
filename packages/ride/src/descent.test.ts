@@ -124,12 +124,16 @@ it('asks for a clean canyon lap, not PR landings, after a jump line goes quiet',
   expect(raceGoal(t).passed(r)).toBe(true);
 });
 
-it('pays the merge goal on every jump that carries a pull request', () => {
-  const t = repo('goal', 0, 8);
-  const { r } = lap(course(t), rushBot(15));
+it('pays the merge goal for clean catches, not merely staying upright', () => {
+  const t = repo('goal', 0, 8), c = course(t);
+  const { r } = lap(c, rushBot(14));
   expect(r.crashes).toBe(0);
   expect([...r.cleanMerges!].sort((a, b) => a - b)).toEqual(t.prs!.map(p => p.number));
   expect(raceGoal(t).passed(r)).toBe(true);
+  const fast = lap(c, rushBot(15)).r;
+  expect(fast.crashes).toBe(0);
+  expect(fast.cleanMerges?.has(8)).toBe(false);
+  expect(raceGoal(t).passed(fast)).toBe(false);
 });
 
 function rideChoice(c: Course, lane: 'safe' | 'fast' | 'brake' | 'late') {

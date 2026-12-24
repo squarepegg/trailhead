@@ -112,7 +112,7 @@ function recordLine(run: Run, inputs: Recording['inputs'], rec?: Recording): Tra
       // Use the graded landing's exact x to find the original wheel strike.
       const contact = frames.findLast(f => f.leg === leg && f.impact !== undefined && f.x === bike.last!.x)!;
       const title = rush.lastMiss ?? 'SKETCHY LANDING';
-      const advice = bike.last!.cased ? tips.cased : title.startsWith('LANDED LONG') ? tips.overshot :
+      const advice = bike.last!.cased ? tips.cased : title.startsWith('LANDED FLAT') ? tips.landing :
         title === 'NOSE HIGH' ? 'Lean forward sooner to bring the nose down.' :
         title === 'NOSE LOW' ? 'Lean back a little earlier to raise the nose.' :
         'Straighten the bars and line both wheels up with the landing.';

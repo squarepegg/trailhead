@@ -19,7 +19,7 @@ export interface View {
   run: Run;
   best: number;
   status: string;
-  toasts: { text: string; age: number; color: string }[];
+  toasts: { text: string; age: number; color: string; landing?: 'flat' | 'send' }[];
   phase: 'ready' | 'run' | 'over';
   /** Screen shake offset (px) and a clock (s), both presentation only. */
   shakeX: number;
@@ -344,11 +344,24 @@ function drawRush(v: View): void {
   const x = W / 2;
   ctx.textAlign = 'center';
   if (phase === 'run') {
-    const toast = v.toasts.at(-1);
+    // Keep the centre of the trail clear on a phone; leave room for the hairpin sign on narrow natural rides.
+    const landing = rush.wipeout ? undefined : v.toasts.findLast(t => t.landing && t.age < 1.1);
+    const landingTop = run.course.trail?.track?.natural && W < 688 ? 166 : banner ? 119 : 89;
+    if (landing) {
+      ctx.font = 'italic 900 16px system-ui';
+      const width = Math.min(W - 24, ctx.measureText(landing.text).width + 24);
+      ctx.fillStyle = landing.landing === 'flat' ? '#b73126' : ink;
+      ctx.fillRect(x - width / 2, landingTop, width, 28);
+      ctx.fillStyle = landing.landing === 'flat' ? '#fffdf4' : orange;
+      ctx.fillText(landing.text, x, landingTop + 19, width - 16);
+    }
+    const toast = v.toasts.findLast(t => !t.landing);
     const action = b.landingPending ? null : rush.takeoff;
     const sliding = b.grounded && rush.slip > 0.2;
     const brakeTurn = rush.brakeTurn;
-    let text = run.freestyle.hud || rush.handling.label || action || (toast && toast.age < 1.1 ? toast.text : null);
+    const handling = rush.handling.label;
+    const handlingCue = landing?.landing === 'send' && handling === 'BOTTOM OUT' ? null : handling;
+    let text = run.freestyle.hud || handlingCue || action || (toast && toast.age < 1.1 ? toast.text : null);
     if (b.manualing || rush.handling.balance) {
       const balance = rush.handling.balance;
       ctx.fillStyle = ink;
@@ -374,21 +387,24 @@ function drawRush(v: View): void {
       const warning = sliding || rush.wipeout > 0 || text === 'BUCKED';
       const success = action ? action !== 'ROLL' : toast?.color === '#2a7a3b';
       const left = x - width / 2, right = x + width / 2;
+      // On narrow phones, keep the accompanying control cue with the
+      // landing result instead of leaving it behind the thumbs.
+      const top = landing && W <= 420 ? landingTop + 34 : H - 86;
       ctx.fillStyle = ink;
-      ctx.fillRect(left - 3, H - 82, width + 6, 29);
+      ctx.fillRect(left - 3, top + 4, width + 6, 29);
       ctx.fillStyle = brakeTurn ? '#4af7ff' : warning ? '#b73126' : success ? orange : ink;
       ctx.beginPath();
-      ctx.moveTo(left + 1, H - 86);
-      ctx.lineTo(right + 9, H - 86);
-      ctx.lineTo(right - 1, H - 56);
-      ctx.lineTo(left - 9, H - 56);
+      ctx.moveTo(left + 1, top);
+      ctx.lineTo(right + 9, top);
+      ctx.lineTo(right - 1, top + 30);
+      ctx.lineTo(left - 9, top + 30);
       ctx.closePath();
       ctx.fill();
       ctx.fillStyle = brakeTurn || (!warning && success) ? ink : '#fff';
-      ctx.fillText(text, x, H - 64, width - 16);
+      ctx.fillText(text, x, top + 22, width - 16);
       if (sliding && !rush.wipeout) {
         ctx.fillStyle = orange;
-        ctx.fillRect(x - width / 2, H - 59, width * rush.slip, 3);
+        ctx.fillRect(x - width / 2, top + 27, width * rush.slip, 3);
       }
     }
     return;

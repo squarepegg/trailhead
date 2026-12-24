@@ -1,7 +1,7 @@
 import { STEP } from './bike.ts';
 import type { Digest } from './digest.ts';
 import type { Run } from './run.ts';
-import { RUSH, type Rush } from './rush.ts';
+import { RUSH } from './rush.ts';
 
 /** Downhill momentum is earned in Rush. Observe it here, never push the bike a second time. */
 export class Flow {
@@ -11,7 +11,6 @@ export class Flow {
 
   readonly #paid = new Set<number>();
   #landings = 0;
-  #takeoff: Rush['takeoff'] = null;
   #drive = 0;
   #ext = 0;
   #held = 0;
@@ -22,7 +21,6 @@ export class Flow {
   reset(): void {
     this.links = 0;
     this.last = '';
-    this.#takeoff = null;
     this.#drive = this.#ext = this.#held = this.#loadedAt = 0;
     this.#loadedX = -1;
   }
@@ -45,13 +43,11 @@ export class Flow {
       return;
     }
 
-    // Rush clears the line on the grading tick. Use the last committed line,
-    // not the pose at the lip (a late release can turn a scrub into a pop).
-    if (landing && this.#takeoff) {
-      const i = course.features.findIndex(f => f.lip !== undefined && landing.x >= f.lip && landing.x <= f.x1);
-      if (i >= 0) this.#link(i, this.#takeoff === 'SCRUB' || this.#takeoff === 'PUMP' ? this.#takeoff : 'CLEAN');
+    if (landing?.takeoff) {
+      const { lip, line } = landing.takeoff;
+      const i = course.features.findIndex(f => f.lip === lip);
+      if (i >= 0) this.#link(i, line === 'SCRUB' || line === 'PUMP' ? line : 'CLEAN');
     }
-    this.#takeoff = r.takeoff;
 
     // Remember where the legs started extending. A roller press can meet
     // dirt several metres later. Rapid taps while unweighted can accumulate
@@ -78,7 +74,7 @@ export class Flow {
   }
 
   digest(d: Digest): void {
-    d.num(this.links).str(this.last).num(this.#landings).str(this.#takeoff);
+    d.num(this.links).str(this.last).num(this.#landings);
     d.num(this.#drive).num(this.#ext).num(this.#held).num(this.#loadedX).num(this.#loadedAt).num(this.#paid.size);
     for (const i of this.#paid) d.num(i);
   }

@@ -1,4 +1,4 @@
-import { liftMap, type LiftPlace } from '@viz/core';
+import { liftMap, LIFT_TRAIL_NAMES, type LiftPlace } from '@viz/core';
 import { raceClock } from './mountain.ts';
 import './featured-flow.css';
 
@@ -7,7 +7,7 @@ export type FeaturedId = typeof FEATURED[number];
 export type FeaturedRepo = Exclude<FeaturedId, 'a-line-rush'>;
 
 export function featuredTitle(id: FeaturedId): string {
-  return id === 'a-line-rush' ? 'A-Line' : id;
+  return id === 'event-flow' ? id : LIFT_TRAIL_NAMES[id];
 }
 
 export type FeaturedAction = readonly [label: string, activate: (event: MouseEvent) => void];
@@ -35,7 +35,7 @@ function node<K extends keyof HTMLElementTagNameMap>(tag: K, className: string, 
 /** Updates the snapshot copy without replacing the focused Drop in button. */
 export function featuredCard(initial: Card, actions: readonly FeaturedAction[], more: readonly FeaturedAction[] = [],
     moreLabel = 'Film, analysis & more', report?: { action: FeaturedAction; prominent?: boolean }) {
-  const root = node('section', 'receipt featured-card');
+  const root = node('section', initial.place === 'summit' ? 'receipt featured-card featured-summit' : 'receipt featured-card');
   const top = node('div', 'featured-ticket');
   const heading = node('small', 'featured-kicker');
   const title = node('h2', '', featuredTitle(initial.id));
@@ -67,8 +67,9 @@ export function featuredCard(initial: Card, actions: readonly FeaturedAction[], 
   if (place) {
     const loop = node('div', 'featured-loop');
     loop.innerHTML = liftMap(place, id === 'event-flow' ? undefined : id);
+    root.append(row, loop);
     if (place === 'summit') root.append(notice);
-    root.append(row, loop, detail);
+    root.append(detail);
     if (place === 'plaza') root.append(notice);
   } else if (report?.prominent) root.append(row, detail, notice);
   else root.append(detail, notice, row);
