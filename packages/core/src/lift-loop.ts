@@ -1,6 +1,7 @@
 export const LIFT_SUMMIT = 'Summit';
 export const LIFT_PLAZA = 'Lift Plaza';
 export const CANYON_OUTPOST = 'Canyon Outpost';
+export const MOUNTAIN_VILLAGE = 'Village';
 export const LIFT_ORANGE = '#ff893c';
 const EVENT_FLOW_COLOR = '#ffd787';
 const CANYON_RETURN_COLOR = '#a3dedf';
@@ -32,7 +33,7 @@ export function liftMap(place?: LiftPlace, trail?: LiftTrailId | 'event-flow'): 
   const repoName = LIFT_TRAIL_NAMES.trailhead, parkName = LIFT_TRAIL_NAMES['a-line-rush'];
   const flags = LIFT_LANDMARKS.trailhead, table = LIFT_LANDMARKS['a-line-rush'];
   return `<svg xmlns="http://www.w3.org/2000/svg" data-lift-map${place ? ` data-lift-place="${place}"` : ''}${trail ? ` data-lift-trail="${trail}"` : ''}
-  width="320" height="138" viewBox="0 0 320 138" role="img" aria-label="${repoName} passes ${flags.name} and ${parkName} passes ${table.name}. Both trails descend from ${LIFT_SUMMIT} to ${LIFT_PLAZA}. The event-flow descent ends at ${CANYON_OUTPOST}. The untimed riverside return goes from ${CANYON_OUTPOST} to ${LIFT_PLAZA}. The lift returns from ${LIFT_PLAZA} to ${LIFT_SUMMIT}.${here ? ` You are at ${here}.` : ''}${selected ? ` Selected trail: ${selected}.` : ''}">
+  width="320" height="138" viewBox="0 0 320 138" role="img" aria-label="${repoName} passes ${flags.name} and ${parkName} passes ${table.name}. Both trails descend from ${LIFT_SUMMIT} to ${LIFT_PLAZA}. The event-flow descent ends at ${CANYON_OUTPOST}. The untimed riverside return goes from ${CANYON_OUTPOST} to ${LIFT_PLAZA}. The ${MOUNTAIN_VILLAGE} branches off ${LIFT_PLAZA}. The lift returns from ${LIFT_PLAZA} to ${LIFT_SUMMIT}.${here ? ` You are at ${here}.` : ''}${selected ? ` Selected trail: ${selected}.` : ''}">
   <rect width="320" height="138" rx="8" fill="#15363b"/>
   <g fill="none" stroke-linecap="round" stroke-linejoin="round">
     <path d="M281 55Q311 55 311 80V104Q311 130 289 130H31Q9 130 9 104V80Q9 55 39 55M225 126l-5 4 5 4" stroke="${LIFT_ORANGE}" stroke-width="2.5"/>
@@ -41,12 +42,14 @@ export function liftMap(place?: LiftPlace, trail?: LiftTrailId | 'event-flow'): 
     <path d="M28 82C47 82 51 101 69 101H95M74 97l5 4-5 4" stroke="${EVENT_FLOW_COLOR}" stroke-width="${eventFlow ? 4 : 2.5}"/>
     <path d="M95 101H205M223 101C258 101 251 55 281 55" stroke="${CANYON_RETURN_COLOR}" stroke-width="2.5" stroke-dasharray="0 6"/>
     <path d="m212 97 5 4-5 4" stroke="${CANYON_RETURN_COLOR}" stroke-width="2.5"/>
+    <path d="M281 55Q299 70 290 99" stroke="#ffda91" stroke-width="2" stroke-dasharray="0 5"/>
   </g>
   <path d="M146 36h28M146 64h28" stroke="#15363b" stroke-width="5"/>
   <path d="M151 43V31l7 2.5-5.5 2.5v7zm10 0V31l8 2.5-6.5 2.5v7z" fill="${flags.color}"/>
   <path d="M149 68l6-9h10l6 9z" fill="${table.color}"/>
   <circle cx="39" cy="55" r="${summit ? 7 : 4}" fill="${summit ? LIFT_ORANGE : '#fffbed'}" stroke="#15363b" stroke-width="2"/>
   <circle cx="281" cy="55" r="${plaza ? 7 : 4}" fill="${plaza ? LIFT_ORANGE : '#fffbed'}" stroke="#15363b" stroke-width="2"/>
+  <circle cx="290" cy="101" r="3.5" fill="#ffda91" stroke="#15363b" stroke-width="1.5"/>
   <circle cx="28" cy="82" r="3" fill="#15363b" stroke="${EVENT_FLOW_COLOR}" stroke-width="2"/>
   <circle cx="95" cy="101" r="${outpost ? 7 : 4}" fill="${outpost ? LIFT_ORANGE : '#fffbed'}" stroke="#15363b" stroke-width="2"/>
   <g text-anchor="middle" font-family="system-ui, sans-serif" font-size="16" font-weight="750">
@@ -57,7 +60,8 @@ export function liftMap(place?: LiftPlace, trail?: LiftTrailId | 'event-flow'): 
     <text x="70" y="78" fill="${EVENT_FLOW_COLOR}" font-weight="${eventFlow ? 900 : 650}">event-flow</text>
     <text x="184" y="91" fill="${CANYON_RETURN_COLOR}" font-weight="650">Untimed return</text>
     <text x="95" y="123" fill="${outpost ? LIFT_ORANGE : '#fffbed'}">${CANYON_OUTPOST}</text>
-    <text x="244" y="123" fill="${LIFT_ORANGE}">Lift</text>
+    <text x="213" y="123" fill="${LIFT_ORANGE}">Lift</text>
+    <text x="297" y="118" text-anchor="end" fill="#ffda91" font-size="13">${MOUNTAIN_VILLAGE}</text>
   </g>
 </svg>`;
 }

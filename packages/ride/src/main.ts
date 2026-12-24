@@ -6,6 +6,7 @@ import { featuredSurvey, frozenFeaturedSurvey, openTrail, refreshFeaturedSurvey,
 import { acceptRace, archiveTrail, invite, join, markFinish, personalGhost, raceGoal, trailUrl, type LineMatch } from './dispatch.ts';
 import { FEATURED, featuredCard, featuredTitle, type FeaturedAction, type FeaturedId, type FeaturedRepo } from './featured-flow.ts';
 import type { LivingTrail } from './living-data.ts';
+import { mountTodayBoard } from './today-board.ts';
 import { mountGameMode } from './game-mode.ts';
 import { choiceRetryLabel, mountThumbs, touchWords } from './thumbs.ts';
 import { Sound } from './audio.ts';
@@ -206,7 +207,16 @@ function backToRepo(trail: Pick<LivingTrail, 'owner' | 'repo'>, r?: Run): void {
     try { store = sessionStorage; } catch { /* Navigation still works without storage. */ }
     keepRideReceipt(store, receipt);
   }
-  location.assign(new URL(mountain + repoReportQuery(trail, version), location.href));
+  showRepoReport(trail, version);
+}
+
+function showRepoReport(trail: Pick<LivingTrail, 'owner' | 'repo'>, version?: string, board?: { pr?: number }): void {
+  const url = new URL(mountain + repoReportQuery(trail, version), location.href);
+  if (board) {
+    url.searchParams.set('from', 'board');
+    if (board.pr !== undefined) url.searchParams.set('pr', String(board.pr));
+  }
+  location.assign(url);
 }
 
 function leaveRepoReport(): void {
@@ -442,6 +452,7 @@ function featuredReceipt(id: FeaturedId) {
   else actions.push(lift
     ? [`Take the lift to ${featuredTitle(lift)}`, event => openFeatured(lift, { via: 'lift', tap: featuredTap(event) })]
     : [`Next trail: ${featuredTitle(next)}`, () => openFeatured(next)]);
+  if (lift) actions.push(villageRoll(() => featuredReceipt(id)));
   const more: FeaturedAction[] = [];
   if (tape?.ticks) more.push(['Film replay', () => play(tape!, 'last lap')]);
   if (tape?.ticks && target && r.section === undefined) more.push(['Watch section', () => review(section)]);
@@ -516,9 +527,28 @@ function canyonArrival(): void {
       openFeatured('a-line-rush', { via: 'lift', tap: featuredTap(event) });
     }],
     ['Canyon results', () => { restoreCanyonResult(); featuredReceipt('event-flow'); }],
+    villageRoll(canyonArrival),
   ], [], undefined, {
     action: [BACK_TO_REPORT, () => backToRepo(trail, restoreCanyonResult())],
   }).root);
+}
+
+function villageRoll(back: () => void): FeaturedAction {
+  return ['Roll into the Village', () => {
+    desk.explore('base', {
+      back,
+      board: signal => mountTodayBoard(signal, {
+        ride(repo, survey, event) {
+          restoreCanyonResult();
+          openFeatured(repo, { via: 'board', survey, tap: featuredTap(event) });
+        },
+        report(survey, pr) {
+          const { saved } = archiveTrail(storage(), survey.trail);
+          showRepoReport(survey.trail, saved ? trailVersion(survey.trail) : undefined, { pr });
+        },
+      }),
+    });
+  }];
 }
 
 function exitCanyonReturn(): boolean {
@@ -672,6 +702,7 @@ function dropIn(spaceHeld = false): void {
 
 type FeaturedTap = { x: number; y: number; until: number };
 type FeaturedArrival = { via: 'report'; frozen?: FeaturedSurvey } |
+  { via: 'board'; survey: FeaturedSurvey; tap?: FeaturedTap } |
   { via: 'lift' | 'summit'; tap?: FeaturedTap };
 
 function featuredTap(event: MouseEvent): FeaturedTap | undefined {
@@ -725,7 +756,8 @@ function openFeatured(id: FeaturedId, arrival?: FeaturedArrival): void {
     return;
   }
   const store = storage();
-  let selected = report?.frozen ?? featuredSurvey(id, store);
+  const surveyedOnBoard = arrival?.via === 'board' ? arrival.survey : undefined;
+  let selected = surveyedOnBoard ?? report?.frozen ?? featuredSurvey(id, store);
   const describe = (value: FeaturedSurvey, notice: string) => {
     const quiet = isQuiet(value.trail);
     const goal = !quiet && value.trail.prs?.length ? 'Land every merge clean' : raceGoal(value.trail).label;
@@ -736,7 +768,9 @@ function openFeatured(id: FeaturedId, arrival?: FeaturedArrival): void {
     };
   };
   const source = () => selected.source === 'included' ? 'Included survey' : selected.source === 'saved' ? 'Saved survey' : 'Live survey';
-  const card = featuredCard(describe(selected, report?.frozen ? 'Frozen edition · Not live' : `${source()} · Checking GitHub…`), summitActions(() => {
+  const notice = surveyedOnBoard ? `${source()} · Edition from the village board` :
+    report?.frozen ? 'Frozen edition · Not live' : `${source()} · Checking GitHub…`;
+  const card = featuredCard(describe(selected, notice), summitActions(() => {
     const survey = selected.trail;
     const { saved } = archiveTrail(store, survey);
     const url = new URL(location.href);
@@ -751,7 +785,7 @@ function openFeatured(id: FeaturedId, arrival?: FeaturedArrival): void {
   }), [['Surveys & past editions', () => { leaveRepoReport(); desk.show('living'); }]], 'Trail details',
     report ? { action: [BACK_TO_REPORT, () => backToRepo(selected.trail)] } : undefined);
   const signal = desk.feature('drop', card.root);
-  if (report?.frozen) return;
+  if (surveyedOnBoard || report?.frozen) return;
   void refreshFeaturedSurvey(selected.trail, store, AbortSignal.any([signal, AbortSignal.timeout(6000)])).then(latest => {
     if (signal.aborted) return;
     selected = latest;
@@ -1274,10 +1308,6 @@ addEventListener('keydown', (e) => {
       if (run.practice && run.section !== undefined) retrySection(run.activity, run.section);
       else desk.ride(run.activity);
       return;
-    }
-    if (desk.exploring && e.code === 'Escape') {
-      e.preventDefault();
-      desk.show('hub');
     }
     return;
   }

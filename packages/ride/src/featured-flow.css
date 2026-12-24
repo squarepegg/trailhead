@@ -68,4 +68,13 @@
   .desk:has(.featured-card) main { padding-block: 10px; }
   .desk .featured-ticket { padding-block: 8px; }
   .desk .featured-detail { margin-block: 6px; font-size: 14px; }
+  .desk .featured-card:has([data-lift-place="plaza"]) {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, .9fr);
+    align-items: start;
+    column-gap: 12px;
+  }
+  .desk .featured-card:has([data-lift-place="plaza"]) > * { grid-column: 1 / -1; }
+  .desk .featured-card:has([data-lift-place="plaza"]) > :is(.featured-report, .featured-actions) { grid-column: 1; }
+  .desk .featured-card:has([data-lift-place="plaza"]) > .featured-loop { grid-column: 2; grid-row: 2 / span 2; }
 }

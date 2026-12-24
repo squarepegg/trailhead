@@ -7,6 +7,8 @@ import type { Recording } from './replay.ts';
 const V = THREE.Vector3;
 const teal = 0x24cfa6, clay = 0xb06c40, apricot = 0xd9a066;
 
+export const todayBoard = { x: -10, z: 13.5, radius: 7.5, label: 'Read Today on the Mountain' };
+
 /** Sample only the developed plots, not a second full valley. Use a finer step
  * along the direction of travel so the kickers keep their sharp breakover. */
 function ridingSurface(world: THREE.Group) {
@@ -101,7 +103,7 @@ function lettering() {
   return { sign, draw };
 }
 
-export function villageScenery(scene: THREE.Scene, rec: Recording | undefined, sessions: BaseSessions) {
+export function villageScenery(scene: THREE.Scene, rec: Recording | undefined, sessions: BaseSessions, plaza = false) {
   const world = new THREE.Group();
   scene.add(world);
   ridingSurface(world);
@@ -119,7 +121,23 @@ export function villageScenery(scene: THREE.Scene, rec: Recording | undefined, s
     }
   }
   // A gravel high street and timber shop bays you can ride into from either end.
-  box(new V(0, -.035, 24), 16, .1, 32, 0xb8a380);
+  box(new V(0, -.035, plaza ? 20 : 24), 16, .1, plaza ? 40 : 32, 0xb8a380);
+  if (plaza) {
+    const { x, z } = todayBoard;
+    box(new V(x, -.015, z - 1.55), 4.8, .045, 3.8, 0xc29868);
+    for (const side of [-1, 1]) box(new V(x + side * 1.95, 1.51, z), .22, 3.02, .24, cedar);
+    box(new V(x, 1.9, z), 4.35, 2.15, .21, timber);
+    box(new V(x, 3.02, z), 4.65, .15, .68, gold);
+    sign(x, 2.52, z - .12, 4.1, 'TODAY ON THE MOUNTAIN', gold);
+    box(new V(x, 1.54, z - .12), 3.97, .82, .035, 0xffe2ac);
+    for (const side of [-1, 1]) {
+      box(new V(x + side * .95, 1.69, z - .15), 1.48, .08, .035, teal);
+      box(new V(x + side * .95, 1.45, z - .15), 1.48, .08, .035, cedar);
+    }
+    for (let i = 0; i < 5; i++) {
+      box(new V(-6.18 - i * .23, .025, 7.3 + i * .98), .23, .018, .53, gold);
+    }
+  }
   box(new V(0, -.025, 43), 184, .1, 6, 0xc29868);
   for (const [x, z, label, trim] of [
     [13, 20, 'BIKE SHOP', teal], [-13, 20, 'LAST LAP PUB', gold],

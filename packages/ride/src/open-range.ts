@@ -9,10 +9,12 @@ import { makeScenery } from './range-scenery.ts';
 import { Hillside, RangeRide, SUMMIT, bridgeAt, clamp, grade, inGlade, lineAt, lines, marked, onSlab, startPose, type Drive } from './range-world.ts';
 import './range-ui.css';
 
-function district(ride: RangeRide, notes: FieldNotes) {
+export type PlazaVisit = { board: (signal: AbortSignal) => HTMLElement; back: () => void };
+
+function district(ride: RangeRide, notes: FieldNotes, plaza: boolean) {
   const { x, y, z } = ride;
   if (ride.lift) return `Chair 01 · ${Math.ceil(z - SUMMIT)} m to go`;
-  if (ride.canBoard) return 'Lower station';
+  if (ride.canBoard) return plaza ? 'Lift Plaza' : 'Lower station';
   if (z >= 0) return z < 44 ? 'Main Street' : 'Village park';
   if (z < -402) return 'Summit';
   if (bridgeAt(x, z)) return grade(z) - y > 2 ? 'Underpass' : 'Trestle';
@@ -42,16 +44,21 @@ function disposeScene(scene: THREE.Scene, renderer: THREE.WebGLRenderer) {
   renderer.forceContextLoss();
 }
 
-export function openRange(parent: HTMLElement, start: 'base' | 'summit', desk: Desk): () => void {
-  const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+export function openRange(parent: HTMLElement, start: 'base' | 'summit', desk: Desk, visit?: PlazaVisit): () => void {
+  const plaza = !!visit, coarse = matchMedia('(pointer: coarse)').matches;
+  const lowCost = plaza && coarse;
+  const renderer = new THREE.WebGLRenderer({ antialias: !lowCost, powerPreference: 'high-performance' });
   const scene = new THREE.Scene(), camera = new THREE.PerspectiveCamera(60, 1, .08, 430);
-  const hill = new Hillside(), scenery = makeScenery(scene, hill), park = buildBase(scene, desk);
+  const hill = new Hillside(), scenery = makeScenery(scene, hill, plaza), park = buildBase(scene, desk, visit && openBoard);
   const ride = new RangeRide(hill, park, start, scenery.tree), pose = makeRider(scene), locals = makeLocals(scene, hill);
+  const origin = visit ? { x: -5.8, y: 0, z: 3.8, yaw: 0, speed: 0 } : startPose(start);
+  if (visit) ride.restore(origin);
   const ui = document.createElement('div');
-  ui.className = 'range-ui';
+  ui.className = plaza ? 'range-ui range-plaza' : 'range-ui';
   ui.innerHTML = `
-    <header><div><small>TRAILHEAD &nbsp; / &nbsp; OPEN RANGE</small><strong></strong><output></output></div>
-      <button data-key="Escape">Esc · Lodge</button></header>
+    <header><div><small>TRAILHEAD &nbsp; / &nbsp; ${plaza ? 'VILLAGE' : 'OPEN RANGE'}</small><strong></strong><output></output></div>
+      ${plaza ? '' : '<button data-key="Escape">Esc · Lodge</button>'}</header>
+    ${plaza ? '<button class="range-back" data-key="Escape">Back to Lift Plaza</button>' : ''}
     <aside><button data-key="KeyM" aria-label="Toggle personal trail map"><canvas aria-label="Personal trail map"></canvas><span>M · Map</span></button>
       <section><h2>Field notes</h2><p class="range-legend"></p><p class="range-found"></p>
         <p>White tracks are yours. Follow the creek under the bridges. Two old lines lie beyond the marked routes.</p>
@@ -73,8 +80,9 @@ export function openRange(parent: HTMLElement, start: 'base' | 'summit', desk: D
   const resize = () => {
     const width = ui.clientWidth, height = ui.clientHeight;
     camera.aspect = width / Math.max(height, 1);
+    camera.fov = plaza && camera.aspect < 1 ? 68 : 60;
     camera.updateProjectionMatrix();
-    renderer.setPixelRatio(Math.min(devicePixelRatio, 1.5));
+    renderer.setPixelRatio(Math.min(devicePixelRatio, lowCost ? 1 : 1.5));
     renderer.setSize(width, height, false);
   };
   resize();
@@ -82,13 +90,65 @@ export function openRange(parent: HTMLElement, start: 'base' | 'summit', desk: D
   observer.observe(ui);
   const keys = new Set<string>(), touchKeys = new Set<string>();
   const controls: Drive = { turn: 0, pedal: 0, brake: 0, push: false, jump: false, trick: false };
-  let large = false, live = true, seconds = 0, gamepad = false, previousButtons = 0;
+  let large = false, live = true, seconds = 0, gamepad = false, previousButtons = 0, padNeedsRelease = false;
   let frame = 0, last = performance.now(), remainder = 0, cameraYaw = 0, cameraPitch = 0;
+  let boardPanel: { dialog: HTMLDialogElement; lifetime: AbortController } | undefined;
   const events = new AbortController(), { signal } = events;
   const clearTouch = bindHoldButtons(ui, (code, held) => {
     if (held) touchKeys.add(code);
     else touchKeys.delete(code);
   }, signal);
+  function clearInputs() {
+    keys.clear();
+    clearTouch();
+    controls.jump = false;
+  }
+  function backToPlaza() {
+    if (!visit || !live) return;
+    dispose();
+    visit.back();
+  }
+  function closeBoard() {
+    if (!boardPanel) return;
+    const { dialog, lifetime } = boardPanel;
+    boardPanel = undefined;
+    lifetime.abort();
+    dialog.close();
+    dialog.remove();
+    if (!live) return;
+    clearInputs();
+    action.focus({ preventScroll: true });
+    last = performance.now();
+    frame = requestAnimationFrame(tick);
+  }
+  function openBoard() {
+    if (!visit || boardPanel) return;
+    clearInputs();
+    padNeedsRelease = true;
+    previousButtons = 0;
+    ride.speed = 0;
+    ride.moving = ride.pushing = false;
+    remainder = 0;
+    cancelAnimationFrame(frame);
+    const dialog = document.createElement('dialog');
+    const lifetime = new AbortController();
+    dialog.className = 'desk range-board';
+    dialog.setAttribute('aria-label', 'Today on the Mountain');
+    dialog.innerHTML = `<header>
+      <button type="button" autofocus>Close board</button><button type="button">Back to Lift Plaza</button>
+    </header><main></main>`;
+    const [close, back] = dialog.querySelectorAll('button');
+    close!.onclick = closeBoard;
+    back!.onclick = backToPlaza;
+    dialog.oncancel = event => {
+      event.preventDefault();
+      closeBoard();
+    };
+    boardPanel = { dialog, lifetime };
+    dialog.querySelector('main')!.append(visit.board(lifetime.signal));
+    parent.append(dialog);
+    dialog.showModal();
+  }
   function toggleMap() {
     large = !large;
     ui.classList.toggle('range-open', large);
@@ -117,20 +177,26 @@ export function openRange(parent: HTMLElement, start: 'base' | 'summit', desk: D
     if (ride.lift || !ride.ground) return;
     return park.actions.find(a => Math.hypot(a.x - ride.x, a.z - ride.z) <= a.radius);
   }
-  function press(code: string, pin = 0) {
-    if (code === 'Escape') return desk.show('hub');
+  function press(code: string, pin?: number) {
+    if (code === 'Escape') {
+      if (boardPanel) return closeBoard();
+      if (visit) return backToPlaza();
+      return desk.show('hub');
+    }
+    if (boardPanel) return;
     if (code === 'KeyM') return toggleMap();
     if (code === 'KeyR' || code === 'Home') {
-      const target = code === 'KeyR' ? notes.pins[pin] : undefined;
-      ride.restore(target ?? startPose(start));
+      const index = pin ?? 0;
+      const target = code === 'KeyR' && (!visit || pin !== undefined) ? notes.pins[index] : undefined;
+      ride.restore(target ?? origin);
       cameraYaw = ride.yaw;
-      ride.message(target ? `Pin ${pin + 1}  /  go again` : 'Back at the start');
+      ride.message(target ? `Pin ${index + 1}  /  go again` : 'Back at the start');
       if (large) toggleMap();
       return;
     }
     if (large) return;
     if (code === 'KeyE') {
-      if (ride.canBoard) ride.board();
+      if (!visit && ride.canBoard) ride.board();
       else nearby()?.use();
     } else if (code === 'KeyP') {
       if (!ride.ground || ride.grinding) return ride.message('Pin on solid ground');
@@ -139,13 +205,21 @@ export function openRange(parent: HTMLElement, start: 'base' | 'summit', desk: D
     } else if (code === 'Space') controls.jump = true;
   }
   window.addEventListener('keydown', event => {
-    if (event.metaKey || event.altKey || event.ctrlKey || event.code === 'Escape') return;
+    if (event.metaKey || event.altKey || event.ctrlKey) return;
+    if (event.code === 'Escape') {
+      event.preventDefault();
+      event.stopImmediatePropagation();
+      if (!event.repeat) press(event.code);
+      return;
+    }
+    if (boardPanel || (event.code === 'Space' && event.target instanceof HTMLButtonElement)) return;
     if (event.code.startsWith('Arrow') || event.code === 'Space' || event.code === 'Home') event.preventDefault();
+    if (event.repeat && !keys.has(event.code)) return;
     keys.add(event.code);
     if (!event.repeat) press(event.code);
-  }, { signal });
+  }, { capture: true, signal });
   window.addEventListener('keyup', event => keys.delete(event.code), { signal });
-  window.addEventListener('blur', () => { keys.clear(); controls.jump = false; }, { signal });
+  window.addEventListener('blur', clearInputs, { signal });
   ui.addEventListener('click', event => {
     const data = (event.target as Element).closest('button')?.dataset;
     if (data?.key) press(data.key);
@@ -161,20 +235,25 @@ export function openRange(parent: HTMLElement, start: 'base' | 'summit', desk: D
       gamepad = !!pad;
       keysHelp.textContent = gamepad ? 'Stick steer · RT ride · LT brake · LB push · A jump · RB style · X use · Y pin · B retry · View map' : keyboard;
     }
+    if (padNeedsRelease) {
+      padNeedsRelease = !!pad && (Math.abs(pad.axes[0] ?? 0) > .12 || pad.buttons.some(b => b.pressed || b.value > .12));
+    }
+    const active = padNeedsRelease ? null : pad;
     let bits = 0;
-    if (pad) for (let i = 0; i < buttons.length; i++) {
-      if (!pad.buttons[i]?.pressed) continue;
+    if (active) for (let i = 0; i < buttons.length; i++) {
+      if (!active.buttons[i]?.pressed) continue;
       bits |= 1 << i;
       if (!(previousButtons & (1 << i))) press(buttons[i]!);
+      if (!live || boardPanel) return;
     }
     previousButtons = bits;
-    const axis = pad?.axes[0] ?? 0;
+    const axis = active?.axes[0] ?? 0;
     controls.turn = clamp(Number(held('KeyA') || held('ArrowLeft')) - Number(held('KeyD') || held('ArrowRight'))
       - (Math.abs(axis) > .12 ? axis : 0), -1, 1);
-    controls.pedal = held('KeyW') || held('ArrowUp') ? 1 : pad?.buttons[7]?.value ?? 0;
-    controls.brake = held('KeyS') || held('ArrowDown') ? 1 : pad?.buttons[6]?.value ?? 0;
-    controls.push = held('ShiftLeft') || held('ShiftRight') || !!pad?.buttons[4]?.pressed;
-    controls.trick = held('KeyF') || !!pad?.buttons[5]?.pressed;
+    controls.pedal = held('KeyW') || held('ArrowUp') ? 1 : active?.buttons[7]?.value ?? 0;
+    controls.brake = held('KeyS') || held('ArrowDown') ? 1 : active?.buttons[6]?.value ?? 0;
+    controls.push = held('ShiftLeft') || held('ShiftRight') || !!active?.buttons[4]?.pressed;
+    controls.trick = held('KeyF') || !!active?.buttons[5]?.pressed;
   }
   function chase(dt: number) {
     const { x, y, z, yaw } = ride;
@@ -203,20 +282,26 @@ export function openRange(parent: HTMLElement, start: 'base' | 'summit', desk: D
     let cy = Math.max(ground + 1.42, y + 1.72 + distance * (.27 - .67 * cameraPitch));
     if (bridgeAt(cx, cz) && grade(cz) - y > 2.4) cy = Math.min(cy, grade(cz) - .82);
     camera.position.set(cx, cy, cz);
-    camera.lookAt(x + dx * 2.6, y + 1.03 + cameraPitch * 1.4, z + dz * 2.6);
+    // Keep the board on the right visible in portrait while the rider points straight down Main Street.
+    const lookRight = plaza && camera.aspect < 1 && z >= 0 && z < 16
+      ? clamp(1 - (z - 8) / 8, 0, 1) * 1.1 * Math.max(0, dz) : 0;
+    camera.lookAt(x + dx * 2.6 - lookRight, y + 1.03 + cameraPitch * 1.4, z + dz * 2.6);
   }
   function updateHud() {
-    const text = district(ride, notes);
+    const text = district(ride, notes, plaza);
     if (title.textContent !== text) title.textContent = text;
+    if (plaza) ui.classList.toggle('range-main-street', ride.z >= 0 && ride.z < 44);
     const status = ride.lift ? 'W / RT fast lift' : ride.pushing ? 'Pushing' : ride.grinding ? 'Grind' : ride.trick > .45 ? 'Tabletop' : !ride.ground ? 'Air' : `${Math.round(ride.speed * 3.6)} km/h`;
     const output = `${status}   /   ${Math.round(ride.y)} m`;
     if (stats.textContent !== output) stats.textContent = output;
-    const target = ride.canBoard ? 'Board chairlift' : nearby()?.label;
+    const target = !visit && ride.canBoard ? 'Board chairlift' : nearby()?.label;
     action.hidden = !target;
-    const label = target ? `${gamepad ? 'X' : 'E'} · ${target}` : '';
+    const label = !target ? '' : gamepad ? `X · ${target}` : coarse ? target : `E · ${target}`;
     if (action.textContent !== label) action.textContent = label;
     const parkHint = park.tick(seconds, ride.x, ride.z, ride.ground, ride.speed, ride.grinding);
-    const help = ride.lift ? 'Watch the lines below · Hold Ride for express' : parkHint || (ride.z < -397 ? 'S-bends left · High wire straight · Slab city right' : '');
+    const help = visit ? (target ? 'Stop and read the board.' : ride.z > 20 ? 'Missed the board? Retry to return to Main Street.'
+      : `Hold ${gamepad ? 'RT' : coarse ? 'Ride' : 'W'} straight to the board on your right.`)
+      : ride.lift ? 'Watch the lines below · Hold Ride for express' : parkHint || (ride.z < -397 ? 'S-bends left · High wire straight · Slab city right' : '');
     if (hint.textContent !== help) hint.textContent = help;
     const note = ride.noteTime > 0 ? ride.note : '';
     if (notice.textContent !== note) notice.textContent = note;
@@ -225,7 +310,7 @@ export function openRange(parent: HTMLElement, start: 'base' | 'summit', desk: D
     const dt = clamp((time - last) / 1000, 0, .08);
     last = time;
     input();
-    if (!live) return;
+    if (!live || boardPanel) return;
     if (!large) {
       remainder += dt;
       const step = 1 / 90;
@@ -250,14 +335,17 @@ export function openRange(parent: HTMLElement, start: 'base' | 'summit', desk: D
     frame = requestAnimationFrame(tick);
   };
   frame = requestAnimationFrame(tick);
-  return () => {
+  function dispose() {
+    if (!live) return;
     live = false;
     cancelAnimationFrame(frame);
+    closeBoard();
     events.abort();
     observer.disconnect();
     park.dispose?.();
     disposeScene(scene, renderer);
     ui.remove();
     notes.save();
-  };
+  }
+  return dispose;
 }

@@ -9,6 +9,10 @@
   font: inherit; padding: 7px 12px; border-radius: 6px;
 }
 .range-ui button { cursor: pointer; }
+.range-plaza button { min-width: 44px; min-height: 44px; }
+.range-plaza .range-back {
+  position: absolute; z-index: 1; top: 14px; right: 14px;
+}
 .range-ui button:is(:active, :focus-visible, .held, .range-action) { background: var(--sun); color: var(--ink); }
 @media (hover: hover) {
   .range-ui button:hover { background: var(--sun); color: var(--ink); }
@@ -35,6 +39,12 @@
 .range-ui.range-open aside { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; gap: clamp(8px, 3vw, 32px); padding: 10px; background: #0f2428ea; }
 .range-ui.range-open aside canvas { width: auto; height: min(91dvh, 115vw); }
 .range-ui.range-open aside section { display: block; width: min(46vw, 300px); max-height: 90dvh; overflow: auto; touch-action: pan-y; }
+.range-plaza.range-open aside { padding-top: 64px; }
+.range-plaza.range-open aside canvas { max-height: calc(100dvh - 74px); }
+.range-plaza.range-open aside section { max-height: calc(100dvh - 74px); }
+.desk.range-board { width: min(540px, 96vw); }
+.desk.range-board header { gap: 8px; flex-wrap: wrap; }
+.desk.range-board header button { min-height: 44px; min-width: 44px; }
 .range-ui :is(h2, h3) { margin: 0 0 8px; }
 .range-ui h3 { font-size: 1.2em; }
 .range-ui .range-legend { display: grid; }
@@ -43,12 +53,25 @@
   .range-ui nav span { display: none; }
   .range-ui .range-touch { width: 100%; display: flex; justify-content: space-between; }
   .range-ui .range-touch button { padding: 12px 7px; }
+  .range-plaza .range-touch { flex-wrap: wrap; gap: 4px; }
+  .range-plaza .range-touch button { padding-inline: 4px; }
 }
 @media (max-height: 540px), (max-width: 560px) {
   .range-ui aside { top: 54px; }
   .range-ui aside canvas { width: 82px; }
   .range-ui header div { max-width: 53vw; }
+  .range-plaza header div { max-width: calc(100vw - 168px); }
+  .range-plaza aside { top: 66px; }
+  .range-plaza:not(.range-open) aside canvas { display: none; }
+  .range-plaza:not(.range-open) aside > button { padding-inline: 8px; }
   .range-ui nav span { max-width: 52vw; font-size: 10px; }
   .range-ui .range-hint { font-size: 11px; padding: 3px 6px; }
   .range-ui footer { gap: 5px; }
+}
+@media (max-width: 360px) and (pointer: coarse) {
+  .range-plaza.range-main-street .range-touch :is([data-hold="ShiftLeft"], [data-hold="KeyF"], [data-key="Space"]) {
+    display: none;
+  }
+  .desk.range-board header { flex-wrap: nowrap; }
+  .desk.range-board header button { padding-inline: 7px; font-size: 13px; }
 }

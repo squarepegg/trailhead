@@ -142,8 +142,9 @@ export function mountReport(opts: { ride: string; inspect?: (v: ProjectView) => 
   let routeActive = standalone && params.get('report') === 'repo';
   const route = routeActive ? reportRoute(params) : undefined;
   const edition = params.get('edition');
+  const boardLink = params.get('from') === 'board';
   let receipt: RideReceipt | undefined;
-  if (route && edition) {
+  if (route && edition && !boardLink) {
     try { receipt = takeRideReceipt(window.sessionStorage, route.url, edition); } catch { /* No access to this tab's receipt. */ }
   }
   let storage: StorageLike | undefined;
@@ -293,7 +294,15 @@ export function mountReport(opts: { ride: string; inspect?: (v: ProjectView) => 
     const lead = node('div', '', 'mr-lead');
     lead.append(node('h2', name));
     if (identity) lead.append(node('small', identity, 'mr-identity'));
-    lead.append(destinations(links, featured));
+    const fromBoard = routeActive && route?.featured && boardLink;
+    const pinned = fromBoard && edition && route && readEditions(storage, route.url).some(e => e.version === edition);
+    const actions = destinations(pinned && links.ride
+      ? { ...links, ride: `${links.ride}&edition=${encodeURIComponent(edition)}` } : links, featured);
+    const pr = fromBoard && params.get('pr');
+    if (route && pr && /^[1-9][0-9]{0,14}$/.test(pr)) {
+      actions.append(link(`View PR #${pr}`, `${route.url}/pull/${pr}`));
+    }
+    lead.append(actions);
     if (routeActive && receipt) lead.append(rideResult(receipt, personal));
     return lead;
   }
