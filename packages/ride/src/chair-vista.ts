@@ -2,11 +2,17 @@ import { LIFT_LANDMARKS, LIFT_ORANGE, LIFT_SUMMIT } from '@viz/core';
 import * as THREE from 'three';
 import { chairSag } from './chair-motion.ts';
 import type { Course } from './course.ts';
-import { bigTable, bigTableAnchor, liftPlaza, mergeFlags, mergeFlagsAnchor, plazaGrip, summitAnchor, summitHut, type LiftAnchor } from './lift-scenery.ts';
+import { bigTable, bigTableAnchor, liftPlaza, mergeFlags, mergeFlagsAnchor, plazaGrip, summitHut, type LiftAnchor } from './lift-scenery.ts';
 import { props, steel, timber, white } from './park-life.ts';
+import { FORK_BOUNDS, FORK_GATES, FORK_HUT, FORK_START, type ForkPose } from './summit-fork-layout.ts';
 
 export interface ChairVista {
   render(progress: number): void;
+  dispose(): void;
+}
+
+export interface SummitVista {
+  render(pose: ForkPose): void;
   dispose(): void;
 }
 
@@ -142,11 +148,11 @@ function terrain(hill: Hillside) {
       lerp(l.x + shoulder, hill.edge, .24), lerp(l.x + shoulder, hill.edge, .60), hill.edge];
     return columns.map(x => [x, hill.surface(x, z, row), z] as const);
   }
-  let upper = slice(-54);
-  const rows = new Set([...hill.left.breaks, ...hill.right.breaks]);
+  const rows = new Set([-54, ...hill.left.breaks, ...hill.right.breaks]);
   for (let z = -52; z <= RUN + 54; z += 2) rows.add(z);
-  for (const z of [...rows].sort((a, b) => a - b)) {
-    const lower = slice(z);
+  const stations = [...rows].sort((a, b) => a - b), slices = stations.map(slice);
+  for (let i = 1; i < slices.length; i++) {
+    const z = stations[i]!, upper = slices[i - 1]!, lower = slices[i]!;
     for (let j = 0; j < upper.length - 1; j++) {
       const a = upper[j]!, b = upper[j + 1]!, c = lower[j]!, d = lower[j + 1]!;
       const dirt = z > 0 && z <= RUN;
@@ -159,13 +165,36 @@ function terrain(hill: Hillside) {
       positions.push(...a, ...c, ...b, ...b, ...c, ...d);
       for (let i = 0; i < 6; i++) colors.push(tint.r, tint.g, tint.b);
     }
-    upper = lower;
   }
   const ground = new THREE.BufferGeometry();
   ground.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
   ground.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
   ground.computeVertexNormals();
-  return new THREE.Mesh(ground, new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true }));
+  const mesh = new THREE.Mesh(ground, new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true }));
+  // Match the rendered triangles, not the finer mathematical surface between the sample columns.
+  function heightAt(x: number, z: number) {
+    let lo = 0, hi = stations.length - 1;
+    while (hi - lo > 1) {
+      const mid = (lo + hi) >> 1;
+      if (stations[mid]! <= z) lo = mid;
+      else hi = mid;
+    }
+    const upper = slices[lo]!, lower = slices[hi]!;
+    const t = (z - stations[lo]!) / (stations[hi]! - stations[lo]!);
+    for (let j = 0; j < upper.length - 1; j++) {
+      const a = upper[j]!, b = upper[j + 1]!, c = lower[j]!, d = lower[j + 1]!;
+      const right = lerp(b[0], d[0], t);
+      if (x >= right) continue;
+      const diagonal = lerp(b[0], c[0], t), y = lerp(b[1], c[1], t);
+      if (x < diagonal) {
+        const left = lerp(a[0], c[0], t);
+        return lerp(lerp(a[1], c[1], t), y, (x - left) / (diagonal - left));
+      }
+      return lerp(y, lerp(b[1], d[1], t), (x - diagonal) / (right - diagonal));
+    }
+    return lerp(upper.at(-1)![1], lower.at(-1)![1], t);
+  }
+  return { mesh, heightAt };
 }
 
 function skyline(scene: THREE.Scene, hill: Hillside) {
@@ -202,7 +231,7 @@ function skyline(scene: THREE.Scene, hill: Hillside) {
     const side = i % 2 ? 1 : -1, backdrop = i >= 34;
     const z = backdrop ? lerp(RUN + 94, RUN + 144, random()) : lerp(-126, RUN + 160, random());
     const x = backdrop ? (i - 38.5) * 42 : side * lerp(hill.edge + 53, hill.edge + 210, random());
-    const h = backdrop ? lerp(56, 119, random()) : lerp(77, 171, random());
+    const h = backdrop ? lerp(105, 175, random()) : lerp(77, 171, random());
     const y = backdrop ? -25 : grade(z) - 62, yaw = random() * 2;
     const w = h * lerp(.64, .95, random()), d = h * lerp(.54, .83, random());
     peaks(x, y + h / 2, z, w, h, d, i % 3 ? 0x587982 : 0x749798, yaw);
@@ -221,7 +250,7 @@ function board(w: number, h: number, paint: (ctx: CanvasRenderingContext2D, w: n
   return new THREE.Mesh(new THREE.PlaneGeometry(w, h), new THREE.MeshBasicMaterial({ map }));
 }
 
-function lift(scene: THREE.Scene) {
+function lift(scene: THREE.Scene, occupied: boolean) {
   const { box, rail, draw } = props();
   for (let z = 0; z < RUN; z += 3) for (const x of [-CHAIR_X, CHAIR_X]) {
     rail(point(x, cable(z), z), point(x, cable(z + 3), z + 3), .075, steel);
@@ -249,17 +278,19 @@ function lift(scene: THREE.Scene) {
   seat.rail(point(-1, -1.88, -.43), point(1, -1.88, -.43), .079, steel);
   seat.draw(chair);
   const passing = Array.from({ length: 9 }, () => chair.clone());
-  // One occupied chair ties the moving camera to the player; the returning chairs stay empty.
-  const rider = props();
-  rider.box(point(.16, -1.86, .12), .47, .56, .32, 0xc76543);
-  rider.box(point(.16, -1.43, .08), .34, .28, .33, 0x28636c);
-  rider.box(point(.16, -1.47, -.10), .31, .09, .05, 0xf0e8d0);
-  for (const x of [.02, .30]) {
-    rider.box(point(x, -2.13, -.13), .19, .18, .56, 0x192232);
-    rider.box(point(x, -2.37, -.36), .16, .42, .14, 0x263944);
-    rider.box(point(x, -2.56, -.45), .19, .14, .29, steel);
+  if (occupied) {
+    // One occupied chair ties the moving camera to the player; the returning chairs stay empty.
+    const rider = props();
+    rider.box(point(.16, -1.86, .12), .47, .56, .32, 0xc76543);
+    rider.box(point(.16, -1.43, .08), .34, .28, .33, 0x28636c);
+    rider.box(point(.16, -1.47, -.10), .31, .09, .05, 0xf0e8d0);
+    for (const x of [.02, .30]) {
+      rider.box(point(x, -2.13, -.13), .19, .18, .56, 0x192232);
+      rider.box(point(x, -2.37, -.36), .16, .42, .14, 0x263944);
+      rider.box(point(x, -2.56, -.45), .19, .14, .29, steel);
+    }
+    rider.draw(chair);
   }
-  rider.draw(chair);
   scene.add(chair, ...passing);
   return (z: number) => {
     chair.position.set(CHAIR_X, cable(z), z);
@@ -290,9 +321,43 @@ function release(scene: THREE.Scene) {
   }
 }
 
-export function mountChairVista(host: HTMLElement, park: Park): ChairVista {
+type HeightAt = (x: number, z: number) => number;
+type VistaSlope = { summit: THREE.Group; flags: THREE.Group; model: THREE.Group; heightAt: HeightAt };
+
+function mountain(scene: THREE.Scene, park: Park): VistaSlope {
   const table = bigTableAnchor(park.aLine);
   if (!table) throw new Error('A-Line survey is missing Big Table.');
+  scene.background = new THREE.Color(0xb7e1e8);
+  scene.fog = new THREE.Fog(0xb7e1e8, 128, 570);
+  const sun = new THREE.DirectionalLight(0xffeed3, 1.9);
+  sun.position.set(-42, 67, -14);
+  scene.add(new THREE.HemisphereLight(0xfffbee, 0x9dada7, 1.85), sun);
+  const hill = hillside(park), { mesh, heightAt } = terrain(hill);
+  scene.add(mesh);
+  skyline(scene, hill);
+  const terminal = new THREE.Group();
+  terminal.position.set(CHAIR_X + plazaGrip.z, 0, RUN - plazaGrip.x);
+  terminal.rotation.y = -Math.PI / 2;
+  const summit = new THREE.Group();
+  summit.position.set(FORK_HUT.x, heightAt(FORK_HUT.x, FORK_HUT.z), FORK_HUT.z);
+  summit.rotation.y = -Math.PI / 2;
+  summit.name = LIFT_SUMMIT;
+  const flags = hill.landmark(hill.left, mergeFlagsAnchor);
+  flags.name = LIFT_LANDMARKS.trailhead.name;
+  const model = hill.landmark(hill.right, table);
+  model.name = LIFT_LANDMARKS['a-line-rush'].name;
+  scene.add(terminal, summit, flags, model);
+  liftPlaza(terminal, board, false);
+  summitHut(summit, board);
+  mergeFlags(flags, board);
+  bigTable(model, board);
+  return { summit, flags, model, heightAt };
+}
+
+function mountVista<T>(
+  host: HTMLElement, park: Park, initial: T, wideFov: number, narrowFov: number,
+  build: (scene: THREE.Scene, camera: THREE.PerspectiveCamera, slope: VistaSlope) => (value: T, narrow: number) => void,
+) {
   const coarse = matchMedia('(pointer: coarse)').matches;
   const renderer = new THREE.WebGLRenderer({ antialias: !coarse, powerPreference: 'low-power' });
   const scene = new THREE.Scene();
@@ -308,28 +373,42 @@ export function mountChairVista(host: HTMLElement, park: Park): ChairVista {
     renderer.domElement.remove();
   }
   try {
-    scene.background = new THREE.Color(0xb7e1e8);
-    scene.fog = new THREE.Fog(0xb7e1e8, 128, 570);
-    const sun = new THREE.DirectionalLight(0xffeed3, 1.9);
-    sun.position.set(-42, 67, -14);
-    scene.add(new THREE.HemisphereLight(0xfffbee, 0x9dada7, 1.85), sun);
-    const hill = hillside(park);
-    scene.add(terrain(hill));
-    skyline(scene, hill);
-    const terminal = new THREE.Group();
-    terminal.position.set(CHAIR_X + plazaGrip.z, 0, RUN - plazaGrip.x);
-    terminal.rotation.y = -Math.PI / 2;
-    const summit = hill.landmark(hill.left, summitAnchor);
-    summit.name = LIFT_SUMMIT;
-    const flags = hill.landmark(hill.left, mergeFlagsAnchor);
-    flags.name = LIFT_LANDMARKS.trailhead.name;
-    const model = hill.landmark(hill.right, table);
-    model.name = LIFT_LANDMARKS['a-line-rush'].name;
-    scene.add(terminal, summit, flags, model);
-    liftPlaza(terminal, board, false);
-    summitHut(summit, board);
-    mergeFlags(flags, board);
-    bigTable(model, board);
+    const camera = new THREE.PerspectiveCamera(wideFov, 1, .15, 590);
+    const frame = build(scene, camera, mountain(scene, park));
+    const canvas = renderer.domElement;
+    canvas.setAttribute('aria-hidden', 'true');
+    canvas.style.cssText = 'display:block;width:100%;height:100%';
+    host.append(canvas);
+    let current = initial, narrow = 0;
+    function render(value: T) {
+      if (disposed) return;
+      current = value;
+      frame(value, narrow);
+      renderer.render(scene, camera);
+    }
+    function resize() {
+      if (disposed) return;
+      const width = Math.max(1, host.clientWidth), height = Math.max(1, host.clientHeight);
+      camera.aspect = width / height;
+      narrow = 1 - smoothstep(camera.aspect, .5, 1.25);
+      camera.fov = lerp(wideFov, narrowFov, narrow);
+      camera.updateProjectionMatrix();
+      renderer.setPixelRatio(Math.min(devicePixelRatio, coarse ? 1 : 1.5));
+      renderer.setSize(width, height, false);
+      render(current);
+    }
+    resize();
+    observer = new ResizeObserver(resize);
+    observer.observe(host);
+    return { render, dispose };
+  } catch (error) {
+    dispose();
+    throw error;
+  }
+}
+
+export function mountChairVista(host: HTMLElement, park: Park): ChairVista {
+  return mountVista(host, park, 0, 53, 72, (scene, camera, { summit, flags, model }) => {
     const pointers = [flags, model].map((anchor, i) => {
       const color = i === 0 ? LIFT_LANDMARKS.trailhead.color : LIFT_LANDMARKS['a-line-rush'].color;
       const marker = board(5.4, 5.4, (ctx, w, h) => {
@@ -360,16 +439,9 @@ export function mountChairVista(host: HTMLElement, park: Park): ChairVista {
     const lookoutZ = (flags.position.z + model.position.z) / 2;
     const lookoutTop = Math.max(flags.position.y, model.position.y);
     const lookoutBottom = Math.min(flags.position.y, model.position.y);
-    const carry = lift(scene);
-    const camera = new THREE.PerspectiveCamera(53, 1, .15, 590), aim = new THREE.Vector3();
-    const canvas = renderer.domElement;
-    canvas.setAttribute('aria-hidden', 'true');
-    canvas.style.cssText = 'display:block;width:100%;height:100%';
-    host.append(canvas);
-    let progress = 0, narrow = 0;
-    function render(p: number) {
-      if (disposed) return;
-      progress = clamp(p, 0, 1);
+    const carry = lift(scene, true), aim = new THREE.Vector3();
+    return (p, narrow) => {
+      const progress = clamp(p, 0, 1);
       const z = RUN * (1 - smoothstep(progress, 0, 1)), y = cable(z);
       carry(z);
       // Follow beside the loading bay, then drift out above the summit ridge for a downhill reveal.
@@ -395,25 +467,159 @@ export function mountChairVista(host: HTMLElement, park: Park): ChairVista {
         marker.visible = progress >= CHAIR_LOOKOUT.start && progress < CHAIR_LOOKOUT.end;
         if (marker.visible) marker.quaternion.copy(camera.quaternion);
       }
-      renderer.render(scene, camera);
+    };
+  });
+}
+
+function forkTread(scene: THREE.Scene, heightAt: HeightAt) {
+  const positions: number[] = [], colors: number[] = [];
+  const tint = new THREE.Color();
+  const split = -17, start = FORK_START.z - 4;
+  // Ease the branches apart from one common tread, then square them up to the signposts.
+  const center = (x: number, z: number) => x * smoothstep(z, -22, FORK_GATES[0].z);
+  const half = center(FORK_GATES[0].x, split);
+  const fractions = [0, .14, .5, .86, 1];
+  function strip(z0: number, z1: number, edges: (z: number) => [number, number], dirt: number) {
+    function row(z: number) {
+      const [a, b] = edges(z);
+      return fractions.map(fraction => {
+        const x = lerp(a, b, fraction);
+        return [x, heightAt(x, z) + .055, z] as const;
+      });
     }
-    function resize() {
-      if (disposed) return;
-      const width = Math.max(1, host.clientWidth), height = Math.max(1, host.clientHeight);
-      camera.aspect = width / height;
-      narrow = 1 - smoothstep(camera.aspect, .5, 1.25);
-      camera.fov = lerp(53, 72, narrow);
-      camera.updateProjectionMatrix();
-      renderer.setPixelRatio(Math.min(devicePixelRatio, coarse ? 1 : 1.5));
-      renderer.setSize(width, height, false);
-      render(progress);
+    let upper = row(z0);
+    const steps = Math.ceil((z1 - z0) * 2);
+    for (let i = 1; i <= steps; i++) {
+      const z = lerp(z0, z1, i / steps), lower = row(z);
+      for (let j = 0; j < fractions.length - 1; j++) {
+        const a = upper[j]!, b = upper[j + 1]!, c = lower[j]!, d = lower[j + 1]!;
+        positions.push(...a, ...c, ...b, ...b, ...c, ...d);
+        tint.setHex(j === 0 || j === 3 ? 0xae956e : dirt).multiplyScalar(1 + .04 * Math.sin(i * .9 + j));
+        for (let k = 0; k < 6; k++) colors.push(tint.r, tint.g, tint.b);
+      }
+      upper = lower;
     }
-    resize();
-    observer = new ResizeObserver(resize);
-    observer.observe(host);
-    return { render, dispose };
-  } catch (error) {
-    dispose();
-    throw error;
   }
+  strip(start, split, z => {
+    const w = lerp(.6, half, smoothstep(z, start, FORK_START.z)) + center(FORK_GATES[0].x, z);
+    return [-w, w];
+  }, 0xd5b584);
+  for (const gate of FORK_GATES) {
+    strip(split, gate.z + 1.25, z => {
+      const mid = center(gate.x, z), w = half - .5 * smoothstep(z, gate.z, gate.z + 1.25);
+      return [mid - w, mid + w];
+    }, gate.id === 'trailhead' ? 0xdcbc8c : 0xd7a771);
+  }
+  const geometry = new THREE.BufferGeometry();
+  geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+  geometry.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
+  geometry.computeVertexNormals();
+  scene.add(new THREE.Mesh(geometry, new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true })));
+}
+
+function forkSigns(scene: THREE.Scene, heightAt: HeightAt) {
+  for (const { id, x, z, name, landmark, color } of FORK_GATES) {
+    const gate = new THREE.Group();
+    gate.name = `${name} · ${landmark}`;
+    gate.position.set(x, heightAt(x, z), z);
+    gate.rotation.y = Math.atan2(FORK_START.x - x, FORK_START.z - z);
+    scene.add(gate);
+    const frame = props();
+    for (const side of [-1, 1]) {
+      frame.box(point(side * 2.13, 1.86, -.15), .24, 3.82, .29, timber);
+      frame.box(point(side * 2.13, .42, -.15), .29, .22, .33, orange);
+    }
+    frame.box(point(0, 3.53, -.15), 4.96, 2.92, .24, timber);
+    frame.draw(gate);
+
+    const panel = board(4.85, 2.78, (ctx, w, h) => {
+      ctx.fillStyle = '#15363b';
+      ctx.fillRect(0, 0, w, h);
+      ctx.fillStyle = color;
+      ctx.fillRect(0, 0, w, h * .045);
+      if (id === 'trailhead') {
+        for (const f of [.36, .54]) {
+          ctx.fillRect(f * w, .14 * h, .028 * w, .40 * h);
+          ctx.beginPath();
+          ctx.moveTo((f + .028) * w, .14 * h);
+          ctx.lineTo((f + .15) * w, .22 * h);
+          ctx.lineTo((f + .118) * w, .25 * h);
+          ctx.lineTo((f + .15) * w, .31 * h);
+          ctx.lineTo((f + .028) * w, .28 * h);
+          ctx.closePath();
+          ctx.fill();
+        }
+      } else {
+        ctx.beginPath();
+        ctx.moveTo(.24 * w, .51 * h);
+        ctx.lineTo(.40 * w, .20 * h);
+        ctx.lineTo(.60 * w, .20 * h);
+        ctx.lineTo(.76 * w, .51 * h);
+        ctx.closePath();
+        ctx.fill();
+        ctx.fillStyle = '#91aabd';
+        ctx.fillRect(.40 * w, .37 * h, .20 * w, .14 * h);
+      }
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillStyle = color;
+      ctx.font = `900 ${h * .25}px system-ui`;
+      ctx.fillText(name.toUpperCase(), w / 2, h * .66, w * .94);
+      ctx.fillStyle = '#fff3d2';
+      ctx.font = `750 ${h * .18}px system-ui`;
+      ctx.fillText(landmark, w / 2, h * .87, w * .94);
+    });
+    panel.position.set(0, 3.53, -.02);
+    gate.add(panel);
+  }
+
+  const railing = props(), edge = FORK_BOUNDS.zMax + 1.2;
+  const posts = [FORK_BOUNDS.xMin - .55, -9, -3, 3, 9, FORK_BOUNDS.xMax + .55];
+  for (let i = 0; i < posts.length; i++) {
+    const x = posts[i]!, y = heightAt(x, edge);
+    railing.box(point(x, y + .48, edge), .28, 1.21, .30, timber);
+    if (i === 0) continue;
+    const x0 = posts[i - 1]!, y0 = heightAt(x0, edge);
+    for (const h of [.41, .88]) railing.rail(point(x0, y0 + h, edge), point(x, y + h, edge), .17, timber);
+  }
+  const overlook = new THREE.Group();
+  railing.draw(overlook);
+  scene.add(overlook);
+}
+
+function forkRider(scene: THREE.Scene) {
+  const rider = new THREE.Group(), bike = new THREE.Group(), kit = props();
+  bike.rotation.y = -Math.PI / 2;
+  kit.bike(point(0, 0, 0), 0, 0x29cfb1);
+  kit.rail(point(-.21, 1.02, 0), point(.13, 1.46, 0), .32, 0xc76543);
+  kit.box(point(.22, 1.57, 0), .36, .27, .34, 0x28636c);
+  kit.box(point(.38, 1.54, 0), .17, .09, .31, white);
+  for (const side of [-1, 1]) {
+    const foot = point(-.08 + side * .13, .36, side * .13);
+    const knee = point(.06, .74 + side * .08, side * .16);
+    kit.rail(point(-.21, 1.07, side * .12), knee, .16, 0x263944);
+    kit.rail(knee, foot, .13, 0x263944);
+    kit.box(foot, .25, .12, .14, steel);
+    kit.rail(point(.07, 1.4, side * .14), point(.38, .98, side * .26), .13, 0xc76543);
+  }
+  kit.draw(bike);
+  rider.add(bike);
+  scene.add(rider);
+  return rider;
+}
+
+export function mountSummitVista(host: HTMLElement, park: Park): SummitVista {
+  return mountVista<ForkPose>(host, park, FORK_START, 55, 82, (scene, camera, { heightAt }) => {
+    forkTread(scene, heightAt);
+    forkSigns(scene, heightAt);
+    const rider = forkRider(scene);
+    lift(scene, false)(0);
+    return ({ x, z, yaw, roll }) => {
+      const y = heightAt(x, z), dx = Math.sin(yaw), dz = Math.cos(yaw);
+      rider.position.set(x, y, z);
+      rider.rotation.set(0, yaw, -roll, 'YXZ');
+      camera.position.set(x - dx * 7.6, y + 5.1, z - dz * 7.6);
+      camera.lookAt(x + dx * 14, y - .6, z + dz * 14);
+    };
+  });
 }

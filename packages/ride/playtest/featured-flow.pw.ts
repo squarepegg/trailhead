@@ -187,7 +187,13 @@ test.describe('Your Mountain on a phone', () => {
           await expect(drop).toBeHidden();
           await page.screenshot({ path: info.outputPath('chair-summit-approach.png') });
 
-          await runTicks(page, 7); // Just past ten seconds: preview only, no automatic drop.
+          await runTicks(page, 7); // Just past ten seconds: the untimed fork, not a drop.
+          const fork = page.getByRole('dialog', { name: 'Summit fork', exact: true });
+          await expect(chair).toBeHidden();
+          await expect(fork).toBeVisible();
+          await expect(drop).toBeHidden();
+          await original.check();
+          await fork.getByRole('button', { name: 'Trail shortcuts', exact: true }).tap();
           await summit(next);
           await expect(drop.getByRole('button', { name: 'Switch to trailhead', exact: true })).toBeEnabled();
           await expect(drop).toContainText('trailhead · Merge Flags');

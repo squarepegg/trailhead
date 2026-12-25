@@ -1,0 +1,63 @@
+.summit-fork {
+  position: fixed; inset: 0; box-sizing: border-box; margin: 0; padding: 0; border: 0;
+  width: 100%; height: 100%; height: 100dvh; max-width: none; max-height: none; overflow: hidden;
+  background: #163438; color: #fffae8; font: 700 14px/1.2 system-ui, sans-serif;
+  touch-action: none; overscroll-behavior: none;
+}
+.summit-fork-vista { position: absolute; inset: 0; }
+.summit-fork-vista canvas { display: block; width: 100%; height: 100%; }
+.summit-fork [hidden] { display: none; }
+.summit-fork-hud, .summit-fork-deck {
+  position: absolute; display: grid; gap: 6px; pointer-events: none;
+  left: max(8px, env(safe-area-inset-left)); right: max(8px, env(safe-area-inset-right));
+}
+.summit-fork-hud {
+  top: max(8px, env(safe-area-inset-top)); align-items: start;
+  grid-template-columns: 1fr auto; grid-template-areas: 'title shortcuts' 'signs signs';
+}
+.summit-fork-title {
+  grid-area: title; width: fit-content; padding: 5px 9px 6px;
+  border-left: 4px solid #ff893c; border-radius: 5px; background: #132c33ee; box-shadow: 0 2px #10293074;
+}
+.summit-fork-title small { color: #ffba88; font-size: 10px; letter-spacing: .11em; text-transform: uppercase; }
+.summit-fork-title h2 { margin: 0; font: italic 950 clamp(20px, 3vw, 28px)/1.05 system-ui, sans-serif; }
+.summit-fork-title h2:focus { outline: none; }
+.summit-fork-signs { grid-area: signs; display: flex; justify-content: space-between; gap: 5px; }
+.summit-fork-signs p {
+  margin: 0; display: grid; align-content: center; gap: 2px; padding: 4px 8px;
+  background: #132c33ec; border-top: 2px solid var(--sign-color); border-radius: 4px;
+  font-size: 11px;
+}
+.summit-fork-signs strong { color: var(--sign-color); font-size: 12px; }
+.summit-fork button {
+  box-sizing: border-box; pointer-events: auto; touch-action: manipulation;
+  min-width: 44px; min-height: 44px; padding: 4px 8px;
+  background: #132c33f5; color: inherit; border: 2px solid #fff4d7; border-radius: 7px;
+  font: inherit; cursor: pointer;
+  -webkit-touch-callout: none; user-select: none;
+}
+.summit-fork button:focus-visible { outline: 2px solid #fff4d7; outline-offset: 2px; }
+.summit-fork [data-fork-shortcuts] { grid-area: shortcuts; }
+.summit-fork-deck {
+  bottom: max(8px, env(safe-area-inset-bottom));
+  width: auto; max-width: 490px; margin-inline: auto;
+}
+.summit-fork-actions { display: flex; gap: 6px; justify-content: space-between; align-items: end; }
+.summit-fork-actions p:not(.summit-fork-sr) {
+  margin: 0; min-width: 0; padding: 6px 8px; background: #132c33ee;
+  border-radius: 5px; font-size: 12px;
+}
+.summit-fork-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+.summit-fork [data-fork-turn] { flex: none; }
+.summit-fork-holds { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; }
+.summit-fork [data-hold] { touch-action: none; }
+.summit-fork [data-hold='ride'], .summit-fork [data-fork-gate] { background: #ffb477; border-color: #132c33; color: #132c33; }
+.summit-fork [data-hold].held { background: #a4ead7; border-color: #132c33; color: #132c33; }
+.summit-fork-holds kbd { display: none; margin-left: 2px; font: inherit; font-size: 11px; opacity: .75; }
+@media (any-hover: hover) and (any-pointer: fine) {
+  .summit-fork-holds kbd { display: inline; }
+}
+@media (min-width: 550px) {
+  .summit-fork-hud { grid-template-columns: 1fr auto 1fr; grid-template-areas: 'title signs shortcuts'; }
+  .summit-fork [data-fork-shortcuts] { justify-self: end; }
+}
