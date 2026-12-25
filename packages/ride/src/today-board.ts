@@ -1,12 +1,13 @@
-import { DAY_MS } from '@viz/core';
+import { DAY_MS, rememberVillageVisit, type StorageLike } from '@viz/core';
 import { choiceSection } from './agenda.ts';
 import { BOARD_DIAMOND, type BoardLandmark } from './board-landmark.ts';
-import { BRIDGE_LINES, type ComparisonSession } from './comparison-ride.ts';
+import { readBridgeMemory } from './bridge-memory.ts';
+import { BRIDGE_LINES, type BridgeLine, type ComparisonSession } from './comparison-ride.ts';
 import type { Course } from './course.ts';
 import { isQuiet } from './descent.ts';
 import type { FeaturedRepo } from './featured-flow.ts';
 import { featuredSurvey, refreshFeaturedSurvey, type FeaturedSurvey } from './living-panel.ts';
-import { livingCourse } from './living.ts';
+import { livingCourse, trailVersion } from './living.ts';
 import { trailComparison, type TrailComparison } from './trail-comparison.ts';
 import './today-board.css';
 
@@ -57,8 +58,8 @@ export interface TodayBoardVisit {
 export function mountTodayBoard(visit: TodayBoardVisit, signal: AbortSignal, actions: {
   ride: (repo: FeaturedRepo, survey: FeaturedSurvey, landmark: BoardLandmark, event: MouseEvent) => void;
   report: (recommendation: Recommendation) => void;
-  compare: (offer: TrailComparison, variant: 'current' | 'previous') => void;
-}): HTMLElement {
+  compare: (offer: TrailComparison, variant: 'current' | 'previous', goal?: BridgeLine, exits?: ComparisonSession['exits']) => void;
+}, bridgeStore: StorageLike | undefined): HTMLElement {
   let store: Storage | undefined;
   try { store = localStorage; } catch { /* The included surveys also work without storage. */ }
   const surveys = visit.frozen ? undefined : {
@@ -70,6 +71,8 @@ export function mountTodayBoard(visit: TodayBoardVisit, signal: AbortSignal, act
   }
   let current = visit.current!;
   let offer = visit.offer;
+  let bridgeGoal: BridgeLine | undefined;
+  let bridgeExits: ComparisonSession['exits'] | undefined;
 
   const root = document.createElement('section');
   root.className = 'today-board';
@@ -114,29 +117,48 @@ export function mountTodayBoard(visit: TodayBoardVisit, signal: AbortSignal, act
     source.textContent = SOURCE[survey.source];
   };
   const displayComparison = (next: TrailComparison | undefined) => {
+    bridgeGoal = bridgeExits = undefined;
     if (!next && comparison.contains(root.ownerDocument.activeElement)) ride.focus();
     comparison.hidden = !next;
     if (!next) return;
-    comparisonName.textContent = next.kind === 'edition' ? `trailhead · ${next.current.landmark.name}` : '';
-    comparisonDetail.textContent = next.kind === 'edition' ? next.detail :
-      'Same bridge. Compare Dirt roll and Broken timber at the exit.';
-    compareCurrent.textContent = next.kind === 'edition' ? 'Try this section' : 'Try the bridge';
-    if (root.ownerDocument.activeElement === comparePrevious && !(next.kind === 'edition' && next.previous)) compareCurrent.focus();
-    comparePrevious.hidden = !(next.kind === 'edition' && next.previous);
-    const session = visit.comparison;
-    if (session?.offer === next) {
-      progress.textContent = next.kind === 'edition'
+    const session = visit.comparison?.offer === next ? visit.comparison : undefined;
+    const previous = next.kind === 'edition' ? next.previous : undefined;
+    if (root.ownerDocument.activeElement === comparePrevious && !previous) compareCurrent.focus();
+    comparePrevious.hidden = !previous;
+    if (next.kind === 'edition') {
+      comparisonName.textContent = next.current.survey.trail === current.survey.trail && next.current.landmark.section === current.landmark.section
+        ? '' : `trailhead · ${next.current.landmark.name}`;
+      comparisonDetail.textContent = previous
+        ? `You rode ${previous.landmark.name} on your last ranked trailhead lap. ${next.detail}` : next.detail;
+      compareCurrent.textContent = 'Try this section';
+      progress.textContent = session
         ? (['current', 'previous'] as const).filter(side => session.tried.has(side))
-          .map(side => side === 'current' ? 'Current section ridden' : 'Old section ridden').join(' · ')
-        : (['dirt', 'timber'] as const).filter(line => session.exits[line] !== undefined)
-          .map(line => `${BRIDGE_LINES[line]} · ${session.exits[line]} km/h`).join(' / ');
+          .map(side => side === 'current' ? 'Current section ridden' : 'Old section ridden').join(' · ') : '';
+      return;
     }
+    const memory = readBridgeMemory(bridgeStore, trailVersion(next.current.survey.trail));
+    bridgeExits = session?.exits ?? memory?.exits;
+    const other = (line: BridgeLine): BridgeLine => line === 'dirt' ? 'timber' : 'dirt';
+    const lines: readonly BridgeLine[] = memory ? [memory.last, other(memory.last)] : ['dirt', 'timber'];
+    const measured = lines.filter(line => bridgeExits?.[line] !== undefined);
+    if (measured.length === 1) bridgeGoal = other(measured[0]!);
+    comparisonName.textContent = '';
+    comparisonDetail.textContent = bridgeGoal ? 'Same start. Try the other line.'
+      : measured.length ? '' : 'Same bridge. Compare Dirt roll and Broken timber at the exit.';
+    compareCurrent.textContent = bridgeGoal ? `Try ${BRIDGE_LINES[bridgeGoal]}` : 'Try the bridge';
+    const readings = measured.map(line => `${BRIDGE_LINES[line]} · ${bridgeExits![line]} km/h`).join(' / ');
+    progress.textContent = bridgeGoal ? `Last clean exit: ${readings}` : readings;
   };
   display(current);
   displayComparison(offer);
   ride.addEventListener('click', event => actions.ride(current.repo, current.survey, current.landmark, event), { signal });
   report.addEventListener('click', () => { visit.frozen = true; actions.report(current); }, { signal });
-  compareCurrent.addEventListener('click', () => { if (offer) { visit.frozen = true; actions.compare(offer, 'current'); } }, { signal });
+  compareCurrent.addEventListener('click', () => {
+    if (offer) {
+      visit.frozen = true;
+      actions.compare(offer, 'current', bridgeGoal, bridgeExits);
+    }
+  }, { signal });
   comparePrevious.addEventListener('click', () => {
     if (offer?.kind === 'edition' && offer.previous) {
       visit.frozen = true;
@@ -158,5 +180,6 @@ export function mountTodayBoard(visit: TodayBoardVisit, signal: AbortSignal, act
       displayComparison(offer);
     }, () => { /* Keep the displayed local recommendation if GitHub is unavailable. */ });
   }
+  rememberVillageVisit(store);
   return root;
 }

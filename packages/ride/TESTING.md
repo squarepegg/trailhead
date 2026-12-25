@@ -96,6 +96,9 @@ finish it, and can choose the chair or Village from Lift Plaza without prompting
 before the receipt and whether the roller cue helps without distracting them.
 On the Village board, open the repo report and ask the rider to get back to the notice without replaying Main Street. Check
 that the next ride starts on the same survey and that opening the report between bridge attempts keeps the first exit speed.
+On a second visit in the same phone browser, check that **Back to the Village** opens the board without starting a run.
+If the rider already measured one bridge line, see whether they choose the other without prompting. A different layout
+must not show those old speeds; the first-visit home should not show the return shortcut.
 
 ### Model playtest: feel and replayability
 
