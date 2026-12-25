@@ -5,15 +5,17 @@ import './featured-flow.css';
 export const FEATURED = ['event-flow', 'trailhead', 'a-line-rush'] as const;
 export type FeaturedId = typeof FEATURED[number];
 export type FeaturedRepo = Exclude<FeaturedId, 'a-line-rush'>;
+export type FeaturedReceiptId = FeaturedId | 'meadow-run';
 
-export function featuredTitle(id: FeaturedId): string {
+export function featuredTitle(id: FeaturedReceiptId): string {
+  if (id === 'meadow-run') return 'Meadow Run';
   return id === 'event-flow' ? id : LIFT_TRAIL_NAMES[id];
 }
 
 export type FeaturedAction = readonly [label: string, activate: (event: MouseEvent) => void, retry?: boolean];
 
 interface Card {
-  id: FeaturedId;
+  id: FeaturedReceiptId;
   title?: string;
   heading: string;
   state: string;

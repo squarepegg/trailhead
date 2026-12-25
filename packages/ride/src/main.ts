@@ -4,7 +4,8 @@ import { rideCue } from './coach.ts';
 import { journeyName, rememberJourney } from './journey.ts';
 import { featuredSurvey, frozenFeaturedSurvey, openTrail, refreshFeaturedSurvey, type FeaturedSurvey } from './living-panel.ts';
 import { acceptRace, archiveTrail, invite, join, markFinish, personalGhost, raceGoal, trailUrl, type LineMatch } from './dispatch.ts';
-import { FEATURED, featuredCard, featuredTitle, type FeaturedAction, type FeaturedId, type FeaturedRepo } from './featured-flow.ts';
+import { FEATURED, featuredCard, featuredTitle, type FeaturedAction, type FeaturedId, type FeaturedReceiptId, type FeaturedRepo } from './featured-flow.ts';
+import { MEADOW_RUN } from './downhill.ts';
 import type { LivingTrail } from './living-data.ts';
 import { mountTodayBoard } from './today-board.ts';
 import { BRIDGE_LINES, comparisonAttempts, comparisonReceipt, type BridgeLine, type ComparisonSession, type ComparisonSide } from './comparison-ride.ts';
@@ -420,17 +421,19 @@ function finishActivity(r: Run, rec: Recording, a: Activity) {
   activityReceipt(a);
 }
 
-/** The guided route connects these three rides; challenge links, Cups and events keep their own results. */
-function featuredRide(r: Run): FeaturedId | undefined {
+/** The guided routes share mountain receipts; challenge links, Cups and events keep their own results. */
+function featuredRide(r: Run): FeaturedReceiptId | undefined {
   const t = r.activity?.living;
   if (t?.descent && !t.race && !lineMatch && t.owner.toLowerCase() === 'squarepegg') {
     const name = t.repo.toLowerCase();
     if (name === 'event-flow' || name === 'trailhead') return name;
   }
-  if (r.course.trail?.id === A_LINE_RUSH.id && !r.activity && !entry && !friend && !r.party && !params.has('tune')) return 'a-line-rush';
+  if (r.activity || entry || friend || r.party || params.has('tune')) return;
+  if (r.course.trail?.id === A_LINE_RUSH.id) return 'a-line-rush';
+  if (r.course.trail?.id === MEADOW_RUN.id && !r.practice && tape?.run.at === 2) return 'meadow-run';
 }
 
-function featuredReceipt(id: FeaturedId) {
+function featuredReceipt(id: FeaturedReceiptId) {
   const r = run!, a = r.activity, park = a ? undefined : result;
   const choice = choiceSection(r.course);
   const landmark = boardLandmark(a);
@@ -438,9 +441,9 @@ function featuredReceipt(id: FeaturedId) {
   const section = r.section ?? landmark?.section ?? choice ?? focus ?? r.course.stretches[0]!.sections.findIndex(s => s.kind === 'send');
   const target = r.course.stretches[0]!.sections[section];
   const fullLap = r.over && !r.dead && !r.practice && tape?.run.at === 2;
-  const lift = fullLap ? liftDestination(id) : undefined;
+  const meadow = id === 'meadow-run';
+  const lift = fullLap ? (meadow ? 'a-line-rush' : liftDestination(id)) : undefined;
   const outpost = fullLap && id === 'event-flow';
-  const next = FEATURED[(FEATURED.indexOf(id) + 1) % FEATURED.length]!;
   const retry = () => {
     if (a) retrySection(a, section);
     else practiceParkSection(section);
@@ -461,13 +464,18 @@ function featuredReceipt(id: FeaturedId) {
     landmark?.section === section ? `Retry ${landmark.name}` : sectionLabel ? choiceRetryLabel(sectionLabel) : 'Retry section',
     retry,
   ];
-  const lapAction: FeaturedAction = [r.section !== undefined ? 'Full trail' : 'Ride again', again, outpost];
+  const lapAction: FeaturedAction = [r.section !== undefined ? 'Full trail' : 'Ride again', again, outpost || meadow];
   const actions = r.section !== undefined ? [sectionAction, lapAction] : target ? [lapAction, sectionAction] : [lapAction];
   if (outpost) actions.unshift(['Ride to Lift Plaza', () => startCanyonReturn(r)]);
-  else actions.push(lift
-    ? [`Take the lift to ${featuredTitle(lift)}`, event => takeChair(lift, r, event)]
-    : [`Next trail: ${featuredTitle(next)}`, () => openFeatured(next)]);
-  if (lift) actions.push(villageRoll(() => featuredReceipt(id)));
+  else if (lift) {
+    const chair: FeaturedAction = [`Take the lift to ${featuredTitle(lift)}`, event => takeChair(lift, r, event)];
+    const village = villageRoll(() => featuredReceipt(id));
+    if (meadow) actions.unshift(chair, village);
+    else actions.push(chair, village);
+  } else if (!meadow) {
+    const next = FEATURED[(FEATURED.indexOf(id) + 1) % FEATURED.length]!;
+    actions.push([`Next trail: ${featuredTitle(next)}`, () => openFeatured(next)]);
+  }
   const more: FeaturedAction[] = [];
   if (tape?.ticks) more.push(['Film replay', () => play(tape!, 'last lap')]);
   if (tape?.ticks && target && r.section === undefined) more.push(['Watch section', () => review(section)]);
@@ -585,7 +593,7 @@ function exitCanyonReturn(): boolean {
   return true;
 }
 
-function shareFeaturedPark(id: FeaturedId) {
+function shareFeaturedPark(id: FeaturedReceiptId) {
   if (!tape) return;
   const back = () => featuredReceipt(id);
   let url: string;
@@ -726,6 +734,18 @@ function dropIn(spaceHeld = false): void {
   // The lodge consumed the keydown. Carry the hold, not a tap, into the run.
   if (spaceHeld) keys.down('Space');
   start(true);
+}
+
+function firstRide(): void {
+  if (params.has('first')) {
+    params.delete('first');
+    showMountainAddress();
+  }
+  params.delete('at');
+  options = { ...normalOptions, practice: false, party: false, friend: false };
+  drill = undefined;
+  if (built?.trail !== MEADOW_RUN.id || needsDifficultyChange()) pickTrail(MEADOW_RUN);
+  dropIn();
 }
 
 type FeaturedTap = { x: number; y: number; until: number };
@@ -869,6 +889,7 @@ function practiceParkSection(index: number) {
 const lodge = new Lodge({
   desk: openDesk,
   featured: openFeatured,
+  firstRide,
   share,
   select(id, settings) {
     result = tape = undefined;
@@ -924,7 +945,7 @@ function resetEntry(): LodgeState {
 /** A park preview isn't a link back to whatever ride was open before it. Keep display settings. */
 function showMountainAddress(): void {
   const url = new URL(location.href);
-  for (const key of ['trail', 'repo', 'user', 'demo', 'edition', 'at', 'replay', 'challenge']) url.searchParams.delete(key);
+  for (const key of ['trail', 'repo', 'user', 'demo', 'edition', 'at', 'replay', 'challenge', 'first']) url.searchParams.delete(key);
   if (url.href !== location.href) history.replaceState(null, '', url);
 }
 
@@ -1083,6 +1104,10 @@ async function load(): Promise<void> {
   // A direct trail link keeps its selection. Repos and classic park links
   // bypass the lodge, as do tuning and jump-to-distance tools.
   if (!params.has('demo') && !params.has('user') && !params.has('repo')) {
+    if (params.get('first') === 'meadow' && !['at', 'tune', 'replay', 'challenge'].some(key => params.has(key))) {
+      firstRide();
+      return;
+    }
     const trail = trailById(params.get('trail')) ?? boardTrail;
     pickTrail(trail);
     if (sharedRide()) return;

@@ -93,6 +93,7 @@ export interface LodgeState {
 export interface LodgeActions {
   desk(page: string): void;
   featured(id: FeaturedId): void;
+  firstRide(): void;
   share(button: HTMLButtonElement): void;
   select(id: string, options: RideOptions): LodgeState;
   wear(gear: Gear): void;

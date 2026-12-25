@@ -44,7 +44,7 @@
 .site-wordmark svg { width: clamp(30px, 5vw, 40px); height: auto; flex: none; }
 .site-overlook { padding: 0 4px; color: #c2e6de; font-size: 14px; font-weight: 700; text-align: right; }
 .site-overlook:hover { color: var(--site-orange); }
-.site-home { display: grid; align-items: center; gap: clamp(24px, 5vw, 66px); padding-block: clamp(24px, 6vw, 74px); }
+.site-home { display: grid; grid-template-columns: minmax(0, 1fr); align-items: center; gap: clamp(24px, 5vw, 66px); padding-block: clamp(24px, 6vw, 74px); }
 .site-hero h1, .site-story h2 {
   margin: 0;
   font-family: var(--site-title);
@@ -73,6 +73,8 @@
   font-weight: 800;
 }
 .site-action:hover { background: #fffbed1a; }
+.site-action-first { border-color: transparent; background: #a1e975; color: var(--site-ink); }
+.site-action-first:hover { background: #c2f5a5; }
 .site-action-primary { min-width: 76px; border-color: transparent; background: var(--site-orange); color: var(--site-ink); }
 .site-action-primary:hover { background: #ffb579; }
 .site-story {

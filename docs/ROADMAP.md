@@ -7,6 +7,9 @@ the shared drop preview and back to the same repo after the ride. The **Mountain
 prerequisite for reading a report. Report history opens frozen editions and ghosts; public repo health stays separate from ride
 results. A release Cup is the first observed survey, not a build of the release tag. Contributor riders are simulated opponents.
 
+**First ride · Meadow Run** is a green quick drop from the front door. It ends at the orange chair in the same Lift Plaza, with
+the same choice of riding the chair or rolling into the Village. No tutorial gate or required race time.
+
 `trailhead` and A-Line share a Summit hut and Lift Plaza. Choose either exit from Summit and look across the valley for the
 other line’s landmark: Big Table or Merge Flags. From Lift Plaza, the chair rides above both courses before offering the Summit
 exits. **Skip to Summit** is always available, and getting off the chair never starts a lap. Repo updates

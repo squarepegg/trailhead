@@ -255,7 +255,7 @@ export class Lodge {
         this.hide();
         return this.#actions.review(Number(button.dataset.review));
       }
-      if (button.dataset.meadow !== undefined) return this.#quickDrop('meadow-run');
+      if (button.dataset.meadow !== undefined) return this.#actions.firstRide();
       const ride = repo ?? featured;
       if (ride) return this.#actions.featured(ride as FeaturedId);
       if (button.dataset.resume !== undefined) {
@@ -305,11 +305,6 @@ export class Lodge {
   hide() {
     window.clearTimeout(this.#lift);
     this.#root.close();
-  }
-
-  #quickDrop(id: string) {
-    this.#actions.select(id, this.#state.options);
-    this.#leave('start');
   }
 
   #leave(action: 'start' | 'classic' | 'replay' | 'retry', spaceHeld = false) {

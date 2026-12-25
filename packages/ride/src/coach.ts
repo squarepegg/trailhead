@@ -77,10 +77,10 @@ export function rideCue(run: Run, ghost: Run | undefined): string | undefined {
     const d = x - start;
     if (d < -12) break;
     if (d >= 12) continue;
-    if (d < 0 || d % 6 < 2.75) return 'Hold crouch · pump the downslope';
-    if (d % 6 < 5.85) return 'Release on the downslope for speed';
+    if (d < 0 || d % 6 < 2.75) return r.trail.id === 'meadow-run' ? 'Hold Crouch' : 'Hold crouch · pump the downslope';
+    if (d % 6 < 5.85) return r.trail.id === 'meadow-run' ? 'Release Crouch into the downslope' : 'Release on the downslope for speed';
   }
   if (r.takeoff && !relief) return 'Release to jump · hold to stay low';
   if (ghost && !ghost.over && ghost.bike.x > x + 3) return 'Chase the ghost · pedal on clear dirt';
-  if (x < 16 && r.trail.id === 'meadow-run') return 'Steer gently · stay on the wide dirt';
+  if (x < 16 && r.trail.id === 'meadow-run') return 'Steer gently';
 }

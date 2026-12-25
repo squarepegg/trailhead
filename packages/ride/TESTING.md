@@ -91,6 +91,9 @@ against a late pivot, check legibility on a phone and ask about sound, rumble an
 finish, ask where they arrived and how to get to A-Line without pointing at the map. Record whether they find the lift and drop
 unaided. After both rides, ask what they recognized from the other trail. Don't name Big Table or Merge Flags before they answer.
 After `event-flow`, see whether they find the riverside return, recognize the orange chair, and voluntarily drop into a park trail.
+For the green route, start five riders at the public home without naming the trail. Pass if four find **First ride · Meadow Run**,
+finish it, and can choose the chair or Village from Lift Plaza without prompting. Note whether they recognize the orange chair
+before the receipt and whether the roller cue helps without distracting them.
 
 ### Model playtest: feel and replayability
 

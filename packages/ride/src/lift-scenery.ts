@@ -3,6 +3,7 @@ import * as THREE from 'three';
 import { CANYON_CREEK, CANYON_OUTPOST_X, CANYON_RETURN } from './canyon-return.ts';
 import type { Course } from './course.ts';
 import { riverRibbon } from './descent-scenery.ts';
+import { MEADOW_RUN } from './downhill.ts';
 import { cedar, gold, props, steel, timber, white } from './park-life.ts';
 import { A_LINE_RUSH } from './rush.ts';
 
@@ -183,10 +184,14 @@ export function bigTable(group: THREE.Group, board: Board, remote = false) {
   }
 }
 
-export function hasLiftPlaza(course: Course): boolean {
+export function hasLiftSummit(course: Course): boolean {
   const survey = course.activity?.kind === 'living' ? course.activity.living : undefined;
   return course.trail?.id === A_LINE_RUSH.id || !!(survey?.descent &&
     survey.owner.toLowerCase() === 'squarepegg' && survey.repo.toLowerCase() === 'trailhead');
+}
+
+export function hasLiftPlaza(course: Course): boolean {
+  return course.trail?.id === MEADOW_RUN.id || hasLiftSummit(course);
 }
 
 export function hasCanyonOutpost(course: Course): boolean {
@@ -268,8 +273,9 @@ export function liftPlaza(terminal: THREE.Group, board: Board, parked = true) {
 export function liftScenery(course: Course, at: Surface, board: Board, world: THREE.Group): void {
   const transfer = course.trail?.id === CANYON_RETURN.id;
   const outpost = hasCanyonOutpost(course);
-  const plaza = hasLiftPlaza(course);
-  if (!transfer && !outpost && !plaza) return;
+  const meadow = course.trail?.id === MEADOW_RUN.id;
+  const summit = hasLiftSummit(course);
+  if (!transfer && !outpost && !meadow && !summit) return;
 
   function frame(name: string, { x, d, yaw, up = 0 }: LiftAnchor) {
     const group = new THREE.Group();
@@ -290,11 +296,14 @@ export function liftScenery(course: Course, at: Surface, board: Board, world: TH
     const d = 6.75 + .32 * Math.sin(x * .39) + (u - .5) * width;
     return point(...at(x, d)).setY(course.ground.height(x) + CANYON_CREEK.height + .035 * noise);
   });
-  if (!transfer && !plaza) return;
+  if (!transfer && !meadow && !summit) return;
 
-  // Right of the run-out and before the timing gate, so it reads from the saddle.
-  liftPlaza(frame(LIFT_PLAZA, { x: course.ground.length - (transfer ? 11 : 18), d: 5.8, yaw: .25 }), board);
-  if (transfer) return;
+  // Keep the terminal on the shoulder and in the chase view before the timing gate.
+  // Meadow approaches along a wide straight; tuck the station closer to the trail there.
+  liftPlaza(frame(LIFT_PLAZA, {
+    x: course.ground.length - (meadow ? 16 : transfer ? 11 : 18), d: meadow ? 5.3 : 5.8, yaw: .25,
+  }), board);
+  if (!summit) return;
 
   // Past the timing shelter and away from the right-hand marshal and side deck.
   summitHut(frame(LIFT_SUMMIT, summitAnchor), board);
