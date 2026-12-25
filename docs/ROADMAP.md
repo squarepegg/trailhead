@@ -26,6 +26,9 @@ shortcut opens the same survey and landmark; comparisons keep their measured exi
 After opening the Village board once, **Back to the Village** on the home page starts at the board on this device without
 starting a lap. The board names the last ridden jump when there is a real terrain change. On quiet days it can pick up a bridge
 comparison using clean exit speeds saved for that exact layout.
+From the chair's A-Line preview, **Try Upper table** carries the Meadow Run crouch timing into an optional section.
+Stay low or pop from the same start; compare actual airtime, landing, and speed at the shared exit without affecting ranked laps.
+Groomed repo jumps show the same timing cue only where the built terrain supports it.
 
 The next decision needs people, not a feature count. Use the five-person playtest in `packages/ride/TESTING.md`.
 Measure dashboard comprehension separately from retry and return behavior. Don't infer retention from passing replays.

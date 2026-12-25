@@ -12,6 +12,8 @@ import { openBoardReport } from './board-report.ts';
 import { BRIDGE_LINES, comparisonAttempts, comparisonReceipt, type BridgeLine, type ComparisonSession, type ComparisonSide } from './comparison-ride.ts';
 import { rememberComparisonRide } from './trail-comparison.ts';
 import { rideChair } from './ride-chair.ts';
+import { tableCue, tableReading, tableSample, tableTarget, type TableGoal, type TableTarget } from './table-practice.ts';
+import { tableCard } from './table-card.ts';
 import { BOARD_DIAMOND, boardLandmark, followBoardLandmark, type BoardLandmark } from './board-landmark.ts';
 import { mountGameMode } from './game-mode.ts';
 import { choiceRetryLabel, mountThumbs, touchWords } from './thumbs.ts';
@@ -134,6 +136,11 @@ let pending: Built | null = null;
 let status = '';
 let run: Run | null = null;
 let canyonReturn: { origin: Run; course: Course; ticks: number } | undefined;
+type TableVisit = {
+  course: Course; target: TableTarget; back: (event?: MouseEvent) => void;
+  last?: NonNullable<ReturnType<typeof tableReading>>;
+};
+let tableTry: { visit: TableVisit; goal: TableGoal; ticks: number } | undefined;
 let chairOpen = false;
 let built: Built | null = null;
 /** Builds the course again from the same repos: with `?tune`, R does this so grade changes take effect. */
@@ -577,6 +584,58 @@ function keepPlaza() {
   };
 }
 
+function showTableCard(page: 'drop' | 'result', card: HTMLElement, visit: TableVisit): void {
+  const signal = desk.feature(page, card);
+  card.closest('dialog')!.addEventListener('cancel', event => {
+    event.preventDefault();
+    event.stopImmediatePropagation();
+    visit.back();
+  }, { capture: true, signal });
+}
+
+function openTablePractice(back: (tap?: FeaturedTap) => void): void {
+  const course = buildTrail(A_LINE_RUSH);
+  const target = tableTarget(course);
+  const restore = keepPlaza();
+  const visit: TableVisit = {
+    course, target,
+    back(event) {
+      tableTry = undefined;
+      restore();
+      back(event && featuredTap(event));
+    },
+  };
+  showTableCard('drop', tableCard(goal => startTablePractice(visit, goal), visit.back), visit);
+}
+
+function startTablePractice(visit: TableVisit, goal: TableGoal): void {
+  const { course, target } = visit;
+  tableTry = { visit, goal, ticks: 0 };
+  desk.hide();
+  sound.unlock();
+  keys.clear();
+  keys.forget();
+  clock.reset();
+  stopped = false;
+  options = { ...DEFAULT_RIDE, practice: true, ghost: false, landing: true };
+  view.ghost = undefined;
+  run = new Run(course, TUNING, target.start, target.speed, false, { ...options, section: target.section });
+  watch(run);
+  phase = 'run';
+}
+
+function finishTablePractice(r: Run, attempt: NonNullable<typeof tableTry>): void {
+  const { visit, goal } = attempt;
+  const reading = tableReading(r, visit.target);
+  const previous = visit.last;
+  if (reading) visit.last = reading;
+  keys.clear();
+  sound.update(null, 0, false);
+  showTableCard('result', tableCard(next => startTablePractice(visit, next), visit.back, {
+    goal, reading, previous, failure: r.lastCrash ? CRASH_TEXT[r.lastCrash] : undefined,
+  }), visit);
+}
+
 function bridgeStorage(): StorageLike | undefined {
   // The edition identifies stock physics, not developer tuning overrides.
   return params.has('tune') ? undefined : storage();
@@ -859,11 +918,7 @@ function openFeatured(id: FeaturedId, arrival?: FeaturedArrival): void {
     ? 'Steer with the stick. Hold Crouch, then release up the ramp to jump.'
     : 'Steer with A / D. Hold Space, then release up the ramp to jump.';
   if (id === 'a-line-rush') {
-    const card = featuredCard({ id, heading: heading('Bike park benchmark'), place, state: 'Groomed jump line',
-      time: passport.bestTime(id, featuredParkOptions()), timeLabel: 'Personal best',
-      summitExits: fromLift,
-      detail: ['The same line every lap. Learn the tables, then chase your time.', controls],
-    }, summitActions(() => {
+    const actions = summitActions(() => {
       desk.hide();
       home.href = mountain;
       entry = friend = festival = undefined;
@@ -874,7 +929,16 @@ function openFeatured(id: FeaturedId, arrival?: FeaturedArrival): void {
       phase = 'ready';
       pickTrail(A_LINE_RUSH);
       dropIn();
-    }));
+    });
+    if (fromLift) actions.push(['Try Upper table', event => {
+      if (confirmChoice(event)) openTablePractice(tap => openFeatured(id, { ...arrival, tap }));
+    }]);
+    const card = featuredCard({ id, heading: heading('Bike park benchmark'), place, state: 'Groomed jump line',
+      time: passport.bestTime(id, featuredParkOptions()), timeLabel: 'Personal best',
+      summitExits: fromLift,
+      detail: ['The same line every lap. Learn the tables, then chase your time.', controls],
+    }, actions);
+    card.root.classList.toggle('table-offer', fromLift);
     desk.feature('drop', card.root);
     return;
   }
@@ -977,6 +1041,7 @@ function needsDifficultyChange(): boolean {
 }
 
 function resetEntry(): LodgeState {
+  tableTry = undefined;
   leaveRepoReport();
   if (drill !== undefined) params.delete('at');
   lineMatch = undefined;
@@ -1367,6 +1432,7 @@ async function readRecording(f: File): Promise<void> {
 
 /** All restart gestures obey the same entry rules, including the tuning panel. */
 function restart(): void {
+  if (tableTry) return startTablePractice(tableTry.visit, tableTry.goal);
   if (canyonReturn) return startCanyonReturn(canyonReturn.origin);
   const a = !playback && phase === 'run' ? run?.activity : undefined;
   if (inPhoto || a?.kind === 'hardcore' || a?.kind === 'room' || a?.kind === 'league') return;
@@ -1426,6 +1492,14 @@ addEventListener('keydown', (e) => {
   if (e.defaultPrevented || e.metaKey || e.ctrlKey || e.altKey) return;
   if (inPhoto || chairOpen) return;
   if (desk.visible) {
+    if (tableTry && (e.code === 'KeyR' || e.code === 'Escape')) {
+      e.preventDefault();
+      if (!e.repeat) {
+        if (e.code === 'Escape') tableTry.visit.back();
+        else restart();
+      }
+      return;
+    }
     if (e.code === 'KeyR' && !e.repeat && phase === 'over' && !playback) {
       if (canyonReturn) {
         e.preventDefault();
@@ -1478,7 +1552,7 @@ addEventListener('keydown', (e) => {
       }
     }
   }
-  if (canyonReturn && ['KeyP', 'KeyO', 'KeyI', 'Backspace'].includes(e.code)) return;
+  if ((canyonReturn || tableTry) && ['KeyP', 'KeyO', 'KeyI', 'Backspace'].includes(e.code)) return;
   if (e.code === 'KeyP' && !e.repeat && !playback) return save();
   if (e.code === 'KeyO' && !e.repeat) return openFile();
   if (lodge.visible) return;
@@ -1526,6 +1600,7 @@ addEventListener('keydown', (e) => {
     // Don't let the same key cancel the results dialog we just restored.
     e.preventDefault();
     if (playback) stopPlayback();
+    else if (tableTry) tableTry.visit.back();
     else if (exitCanyonReturn()) return;
     else if (reportTrail && run?.activity?.living === reportTrail) backToRepo(reportTrail);
     else if (run && featuredRide(run)) village();
@@ -1569,7 +1644,7 @@ addEventListener('blur', () => keys.clear());
 addEventListener('dragover', (e) => e.preventDefault());
 addEventListener('drop', (e) => {
   e.preventDefault();
-  if (desk.visible || inPhoto || (run?.activity?.kind === 'room' && !playback)) return;
+  if (desk.visible || inPhoto || tableTry || (run?.activity?.kind === 'room' && !playback)) return;
   const f = e.dataTransfer?.files[0];
   if (f) void readRecording(f);
 });
@@ -1599,6 +1674,7 @@ function frame(now: number): void {
   last = now;
   const active = riding();
   const attempt = !playback && run?.activity ? comparisonAttempts.get(run.activity) : undefined;
+  const table = !playback ? tableTry : undefined;
   const guided = active && !stopped && !view.film ? boardLandmark(run!.activity) : undefined;
   const target = guided && run!.course.stretches[0]!.sections[guided.section];
   const choice = active ? run!.course.trail?.choice : undefined;
@@ -1611,7 +1687,7 @@ function frame(now: number): void {
     if (landmarkCue.textContent !== label) landmarkCue.textContent = label;
   }
   view.boardCue = visibleCue;
-  view.comparing = !!attempt;
+  view.comparing = !!attempt || !!table;
   const ownSection = active ? run!.section : undefined;
   const practisingChoice = !!choice && ownSection !== undefined && ownSection === choiceSection(run!.course);
   const retryChoice = choice && (practisingChoice || (ownSection === undefined &&
@@ -1643,9 +1719,13 @@ function frame(now: number): void {
             requestAnimationFrame(frame);
             return;
           }
-        } else if (canyonReturn) {
+        } else if (canyonReturn || table) {
           run.step(assist(run, rideInput(thumbs.apply(keys.take())), options));
-          canyonReturn.ticks++;
+          if (table) {
+            table.ticks++;
+            if (run.crashes) break;
+            tableSample(run, table.visit.target);
+          } else canyonReturn!.ticks++;
         } else {
           const discovered = rush?.secret;
           const line = rush?.completedLine;
@@ -1702,7 +1782,7 @@ function frame(now: number): void {
         sound.crash(!!rush);
         camera.kick(FEEL.shakeCrash);
       }
-      if (run.over || playback?.p.done) {
+      if (run.over || (table && run.crashes) || playback?.p.done) {
         phase = 'over';
         landmarkCue.hidden = true;
         view.boardCue = false;
@@ -1718,6 +1798,11 @@ function frame(now: number): void {
           if (liveRoom) {
             roomFinish(run);
             leaveHeat();
+            requestAnimationFrame(frame);
+            return;
+          }
+          if (table) {
+            finishTablePractice(run, table);
             requestAnimationFrame(frame);
             return;
           }
@@ -1793,7 +1878,7 @@ function frame(now: number): void {
       run.activity ? activityHint(run, run.activity) :
       friend ? `Friend ghost · ${raceClock(friend.ticks * STEP)}` : entry?.goal;
     if (!playback && phase === 'run' && (!view.objective || run.activity?.kind === 'living')) {
-      const cue = rideCue(run, ghost?.run);
+      const cue = table ? tableCue(run, table.visit.target, table.goal) : rideCue(run, ghost?.run);
       if (cue) view.objective = touchWords(cue);
     }
     view.replay = !!playback;
@@ -1815,7 +1900,7 @@ function frame(now: number): void {
       requestAnimationFrame(frame);
       return;
     }
-    if (!playback && !liveRoom && !canyonReturn && !stopped && phase === 'run' && rush) photograph(run);
+    if (!playback && !liveRoom && !canyonReturn && !table && !stopped && phase === 'run' && rush) photograph(run);
     drawOverlay(view);
     // The trail chooser fills the start and end cards: no names floating over it.
     if (!spectator && !view.film && (!view.park || phase === 'run')) scene3d.drawLabels(ctx);
@@ -1838,7 +1923,7 @@ Object.assign(window, {
     /** What the game is saying on screen right now (crashes, landings, saves), newest last. */
     get toasts() { return toasts.map((t) => t.text); },
     /** Physics ticks in the run in play; the untimed return is not recorded. */
-    get ticks() { return canyonReturn?.ticks ?? recording?.recorder.ticks ?? 0; },
+    get ticks() { return tableTry?.ticks ?? canyonReturn?.ticks ?? recording?.recorder.ticks ?? 0; },
     /** Ride a recording's course from its start point, on the keyboard: the playtest presses the recording's keys. */
     ride: (json: unknown) => {
       const rec = check(json);
@@ -1866,6 +1951,7 @@ Object.assign(window, {
   },
 });
 const thumbs = mountThumbs(keys, restart, () => {
+  if (tableTry) return tableTry.visit.back();
   if (exitCanyonReturn()) return;
   if (run?.activity?.kind === 'room') return leaveHeat();
   if (!playback && reportTrail && run?.activity?.living === reportTrail) return backToRepo(reportTrail);

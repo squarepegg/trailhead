@@ -99,6 +99,9 @@ that the next ride starts on the same survey and that opening the report between
 On a second visit in the same phone browser, check that **Back to the Village** opens the board without starting a run.
 If the rider already measured one bridge line, see whether they choose the other without prompting. A different layout
 must not show those old speeds; the first-visit home should not show the return shortcut.
+After Meadow Run and the chair, offer Upper table without naming the move. Ask what felt different between staying low and
+popping. Note unaided recognition and voluntary retries separately. Check the two readings from the same start and exit, not
+which button was tapped, and confirm that practice never changes the rider's ranked results.
 
 ### Model playtest: feel and replayability
 
