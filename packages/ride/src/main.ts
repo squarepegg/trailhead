@@ -7,7 +7,8 @@ import { acceptRace, archiveTrail, invite, join, markFinish, personalGhost, race
 import { FEATURED, featuredCard, featuredTitle, type FeaturedAction, type FeaturedId, type FeaturedReceiptId, type FeaturedRepo } from './featured-flow.ts';
 import { MEADOW_RUN } from './downhill.ts';
 import type { LivingTrail } from './living-data.ts';
-import { mountTodayBoard } from './today-board.ts';
+import { mountTodayBoard, type TodayBoardVisit } from './today-board.ts';
+import { openBoardReport } from './board-report.ts';
 import { BRIDGE_LINES, comparisonAttempts, comparisonReceipt, type BridgeLine, type ComparisonSession, type ComparisonSide } from './comparison-ride.ts';
 import { rememberComparisonRide } from './trail-comparison.ts';
 import { rideChair } from './ride-chair.ts';
@@ -217,16 +218,7 @@ function backToRepo(trail: Pick<LivingTrail, 'owner' | 'repo'>, r?: Run): void {
     try { store = sessionStorage; } catch { /* Navigation still works without storage. */ }
     keepRideReceipt(store, receipt);
   }
-  showRepoReport(trail, version);
-}
-
-function showRepoReport(trail: Pick<LivingTrail, 'owner' | 'repo'>, version?: string, board?: { pr?: number }): void {
-  const url = new URL(mountain + repoReportQuery(trail, version), location.href);
-  if (board) {
-    url.searchParams.set('from', 'board');
-    if (board.pr !== undefined) url.searchParams.set('pr', String(board.pr));
-  }
-  location.assign(url);
+  location.assign(mountain + repoReportQuery(trail, version));
 }
 
 function leaveRepoReport(): void {
@@ -564,26 +556,64 @@ function rideComparison(session: ComparisonSession, side: ComparisonSide, goal?:
   retrySection(activity, variant.landmark.section);
 }
 
+/** Comparison replaces the active run, not the plaza receipt it was entered from. */
+function keepPlaza() {
+  const finish = {
+    run: run!, built, rebuild, canyonReturn, options, tape, result, lap, ghost, recording, recorded, reportTrail,
+    reportRecord, activityResult, lineLink, journeyNote, drill, status, from: params.get('from'), href: location.href,
+    homeHref: home.href,
+  };
+  return () => {
+    ({ run, built, rebuild, canyonReturn, options, tape, result, lap, ghost, recording, recorded, reportTrail,
+      reportRecord, activityResult, lineLink, journeyNote, drill, status } = finish);
+    if (finish.from !== null) params.set('from', finish.from);
+    if (location.href !== finish.href) history.replaceState(null, '', finish.href);
+    home.href = finish.homeHref;
+    pending = null;
+    phase = 'over';
+    keys.clear();
+    view.ghost = ghost?.run;
+    watch(finish.run);
+    sound.update(null, 0, false);
+  };
+}
+
 function villageRoll(back: () => void): FeaturedAction {
   return ['Roll into the Village', () => {
-    desk.explore('base', {
-      back,
-      board: signal => mountTodayBoard(signal, {
+    const visit: TodayBoardVisit = {};
+    const enter = (atBoard = false) => desk.explore('base', {
+      back, atBoard,
+      board: signal => mountTodayBoard(visit, signal, {
         ride(repo, survey, landmark, event) {
           restoreCanyonResult();
           openFeatured(repo, { via: 'board', survey, landmark, tap: featuredTap(event) });
         },
-        report(survey, pr) {
+        report({ repo, survey, landmark, pr }) {
           const { saved } = archiveTrail(storage(), survey.trail);
-          showRepoReport(survey.trail, saved ? trailVersion(survey.trail) : undefined, { pr });
+          const url = new URL(mountain + repoReportQuery(survey.trail, saved ? trailVersion(survey.trail) : undefined), location.href);
+          url.searchParams.set('from', 'board');
+          url.searchParams.set('embed', 'village');
+          if (pr !== undefined) url.searchParams.set('pr', String(pr));
+          openBoardReport(url, signal, () => {
+            restoreCanyonResult();
+            openFeatured(repo, { via: 'board', survey, landmark });
+          });
         },
         compare(offer, side) {
+          if (!visit.comparison) {
+            const restore = keepPlaza();
+            visit.comparison = {
+              offer, tried: new Set(), exits: {},
+              backToBoard() { restore(); enter(true); },
+            };
+          }
           restoreCanyonResult();
           leaveRepoReport();
-          rideComparison({ offer, tried: new Set(), exits: {} }, side);
+          rideComparison(visit.comparison, side);
         },
       }),
     });
+    enter();
   }];
 }
 

@@ -94,6 +94,8 @@ After `event-flow`, see whether they find the riverside return, recognize the or
 For the green route, start five riders at the public home without naming the trail. Pass if four find **First ride · Meadow Run**,
 finish it, and can choose the chair or Village from Lift Plaza without prompting. Note whether they recognize the orange chair
 before the receipt and whether the roller cue helps without distracting them.
+On the Village board, open the repo report and ask the rider to get back to the notice without replaying Main Street. Check
+that the next ride starts on the same survey and that opening the report between bridge attempts keeps the first exit speed.
 
 ### Model playtest: feel and replayability
 

@@ -1,6 +1,7 @@
 import { DAY_MS } from '@viz/core';
 import { choiceSection } from './agenda.ts';
 import { BOARD_DIAMOND, type BoardLandmark } from './board-landmark.ts';
+import { BRIDGE_LINES, type ComparisonSession } from './comparison-ride.ts';
 import type { Course } from './course.ts';
 import { isQuiet } from './descent.ts';
 import type { FeaturedRepo } from './featured-flow.ts';
@@ -46,17 +47,29 @@ function recommendation(trailhead: FeaturedSurvey, survey: FeaturedSurvey): Reco
   };
 }
 
-export function mountTodayBoard(signal: AbortSignal, actions: {
+export interface TodayBoardVisit {
+  current?: Recommendation;
+  offer?: TrailComparison;
+  frozen?: boolean;
+  comparison?: ComparisonSession;
+}
+
+export function mountTodayBoard(visit: TodayBoardVisit, signal: AbortSignal, actions: {
   ride: (repo: FeaturedRepo, survey: FeaturedSurvey, landmark: BoardLandmark, event: MouseEvent) => void;
-  report: (survey: FeaturedSurvey, pr?: number) => void;
+  report: (recommendation: Recommendation) => void;
   compare: (offer: TrailComparison, variant: 'current' | 'previous') => void;
 }): HTMLElement {
   let store: Storage | undefined;
   try { store = localStorage; } catch { /* The included surveys also work without storage. */ }
-  const trailhead = featuredSurvey('trailhead', store);
-  const eventFlow = featuredSurvey('event-flow', store);
-  let current = recommendation(trailhead, eventFlow);
-  let offer = trailComparison(trailhead, eventFlow, store, Date.now(), current);
+  const surveys = visit.frozen ? undefined : {
+    trailhead: featuredSurvey('trailhead', store), eventFlow: featuredSurvey('event-flow', store),
+  };
+  if (surveys) {
+    visit.current = recommendation(surveys.trailhead, surveys.eventFlow);
+    visit.offer = trailComparison(surveys.trailhead, surveys.eventFlow, store, Date.now(), visit.current);
+  }
+  let current = visit.current!;
+  let offer = visit.offer;
 
   const root = document.createElement('section');
   root.className = 'today-board';
@@ -75,6 +88,7 @@ export function mountTodayBoard(signal: AbortSignal, actions: {
       <h3>Ride what changed</h3>
       <small data-today-comparison-name></small>
       <p data-today-comparison-detail aria-live="polite"></p>
+      <small data-today-comparison-progress></small>
       <div class="today-board-actions">
         <button type="button" data-today-compare-current>Try this section</button>
         <button type="button" data-today-compare-previous hidden>Ride the old section</button>
@@ -89,6 +103,7 @@ export function mountTodayBoard(signal: AbortSignal, actions: {
   const comparison = root.querySelector<HTMLElement>('[data-today-comparison]')!;
   const comparisonDetail = root.querySelector<HTMLElement>('[data-today-comparison-detail]')!;
   const comparisonName = root.querySelector<HTMLElement>('[data-today-comparison-name]')!;
+  const progress = root.querySelector<HTMLElement>('[data-today-comparison-progress]')!;
   const compareCurrent = root.querySelector<HTMLButtonElement>('[data-today-compare-current]')!;
   const comparePrevious = root.querySelector<HTMLButtonElement>('[data-today-compare-previous]')!;
   const display = ({ survey, kind: category, landmark: label, detail: note }: Recommendation) => {
@@ -108,27 +123,38 @@ export function mountTodayBoard(signal: AbortSignal, actions: {
     compareCurrent.textContent = next.kind === 'edition' ? 'Try this section' : 'Try the bridge';
     if (root.ownerDocument.activeElement === comparePrevious && !(next.kind === 'edition' && next.previous)) compareCurrent.focus();
     comparePrevious.hidden = !(next.kind === 'edition' && next.previous);
+    const session = visit.comparison;
+    if (session?.offer === next) {
+      progress.textContent = next.kind === 'edition'
+        ? (['current', 'previous'] as const).filter(side => session.tried.has(side))
+          .map(side => side === 'current' ? 'Current section ridden' : 'Old section ridden').join(' · ')
+        : (['dirt', 'timber'] as const).filter(line => session.exits[line] !== undefined)
+          .map(line => `${BRIDGE_LINES[line]} · ${session.exits[line]} km/h`).join(' / ');
+    }
   };
   display(current);
   displayComparison(offer);
   ride.addEventListener('click', event => actions.ride(current.repo, current.survey, current.landmark, event), { signal });
-  report.addEventListener('click', () => actions.report(current.survey, current.pr), { signal });
-  compareCurrent.addEventListener('click', () => { if (offer) actions.compare(offer, 'current'); }, { signal });
+  report.addEventListener('click', () => { visit.frozen = true; actions.report(current); }, { signal });
+  compareCurrent.addEventListener('click', () => { if (offer) { visit.frozen = true; actions.compare(offer, 'current'); } }, { signal });
   comparePrevious.addEventListener('click', () => {
-    if (offer?.kind === 'edition' && offer.previous) actions.compare(offer, 'previous');
+    if (offer?.kind === 'edition' && offer.previous) {
+      visit.frozen = true;
+      actions.compare(offer, 'previous');
+    }
   }, { signal });
 
-  if (!signal.aborted) {
+  if (surveys && !signal.aborted) {
     const request = AbortSignal.any([signal, AbortSignal.timeout(6000)]);
-    void refreshFeaturedSurvey(trailhead.trail, store, request).then(latest => {
-      if (request.aborted) return;
-      const next = recommendation(latest, eventFlow);
+    void refreshFeaturedSurvey(surveys.trailhead.trail, store, request).then(latest => {
+      if (request.aborted || visit.frozen) return;
+      const next = recommendation(latest, surveys.eventFlow);
       if (next.survey.trail !== current.survey.trail || next.survey.source !== current.survey.source) {
-        current = next;
+        visit.current = current = next;
         // Keep the action nodes in place, including whichever one has keyboard focus.
         display(current);
       }
-      offer = trailComparison(latest, eventFlow, store, Date.now(), next);
+      visit.offer = offer = trailComparison(latest, surveys.eventFlow, store, Date.now(), next);
       displayComparison(offer);
     }, () => { /* Keep the displayed local recommendation if GitHub is unavailable. */ });
   }
