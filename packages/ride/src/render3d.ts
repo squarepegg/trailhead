@@ -16,7 +16,7 @@ import { setWaterView } from './effects.ts';
 import type { Condition } from './mountain.ts';
 import { localName } from './locals.ts';
 import { raceVillage } from './landmarks.ts';
-import { hasLiftPlaza, liftScenery } from './lift-scenery.ts';
+import { hasLiftSummit, liftScenery } from './lift-scenery.ts';
 import { CANYON_BLUFF, CANYON_CREEK, CANYON_OUTPOST_X, CANYON_RETURN } from './canyon-return.ts';
 import { mountCustomScenery } from './blueprint-scenery.ts';
 import { traverseScenery } from './traverse-scenery.ts';
@@ -3161,10 +3161,10 @@ class Group3D {
     const trees = new Map<number, { x: number; y: number; z: number; s: number; seed: number; width: number }[]>();
     const bases: { x: number; d: number }[] = [];
     const right = rush ? 4 : 20;
-    const paired = hasLiftPlaza(c);
+    const summit = hasLiftSummit(c);
     const plant = (x: number, d: number, seed: number, close: boolean, frameJump = false) => {
       // Leave the Summit hut and the view of the other trail open.
-      if (paired && x >= 10 && ((d > 0 && d < 19 && x <= 53) || (d <= 0 && d > -7 && x <= 27))) return;
+      if (summit && x >= 10 && ((d > 0 && d < 19 && x <= 53) || (d <= 0 && d > -7 && x <= 27))) return;
       let s = 0.65 + rand(seed + 71) * 1.15;
       let width = 0.7 + rand(seed + 43) * 0.8;
       if (rush) {

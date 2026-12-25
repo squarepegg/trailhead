@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import type { Course } from './course.ts';
 import { descentScenery } from './descent-scenery.ts';
-import { hasLiftPlaza } from './lift-scenery.ts';
+import { hasLiftSummit } from './lift-scenery.ts';
 import { trailState } from './living-data.ts';
 import { cedar, gold, props, red, steel, timber, white } from './park-life.ts';
 import type { Run } from './run.ts';
@@ -45,7 +45,7 @@ export function livingScenery(group: THREE.Group, course: Course, at: (x: number
   map.colorSpace = THREE.SRGBColorSpace;
   const sign = new THREE.Mesh(new THREE.PlaneGeometry(7.2, 1.35), new THREE.MeshBasicMaterial({ map }));
   // At the shared Summit this leaves the hut and the valley visible below the beam.
-  const summit = hasLiftPlaza(course);
+  const summit = hasLiftSummit(course);
   const gateX = summit ? 14 : 18;
   sign.position.copy(gate(gateX, 3.5, summit ? 5.5 : 3.7));
   sign.rotation.y = -heading(gateX) - Math.PI / 2;

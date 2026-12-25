@@ -4,9 +4,11 @@ import { assist } from '../src/assist.ts';
 import { shippedSurvey } from '../src/descent-pair.ts';
 import { NO_INPUT, TUNING } from '../src/bike.ts';
 import { CANYON_RETURN_START } from '../src/canyon-return.ts';
+import { MEADOW_RUN } from '../src/downhill.ts';
 import { livingCourse, trailVersion } from '../src/living.ts';
-import { DEFAULT_RIDE } from '../src/mountain.ts';
+import { DEFAULT_RIDE, raceClock, SUPPORTED_PHYSICS } from '../src/mountain.ts';
 import { buildTrail } from '../src/park.ts';
+import { encode } from '../src/replay.ts';
 import { A_LINE_RUSH } from '../src/rush.ts';
 import { Run } from '../src/run.ts';
 import { wildControls } from '../src/wild.ts';
@@ -472,6 +474,182 @@ async function usePhoneAction(scope: Locator, name: string) {
   await reachable(action);
   await action.tap();
 }
+
+const meadowRoute = '/ride/?trail=meadow-run';
+const rideSettingsKey = 'trailhead.ride2.options';
+
+async function rollMeadowTo(page: Page, station: number) {
+  const state = await page.evaluate(target => {
+    const { run } = window.__ride;
+    // Stay on the actual touch application's clock and inputs. Bound each roll to one minute of sim time.
+    for (let frame = 0; frame < 660 && !run!.over && run!.bike.x < target; frame++) {
+      window.__clock.run(run!.bike.x >= target - 8 ? 2 : 11);
+    }
+    return { trail: run!.course.trail?.id, x: run!.bike.x, crashes: run!.crashes, over: run!.over, dead: run!.dead };
+  }, station);
+  expect(state).toMatchObject({ trail: 'meadow-run', crashes: 0, dead: false });
+  expect(state.x).toBeGreaterThanOrEqual(station);
+  return state.over;
+}
+
+async function meadowPB(page: Page) {
+  return page.evaluate(() => Object.keys(localStorage)
+    .filter(key => /^trailhead\.downhill\.v1\.physics\d+\.meadow-run\./.test(key))
+    .map(key => ({ key, value: JSON.parse(localStorage.getItem(key)!) as { time: number; inputs: number[][] } })));
+}
+
+async function expectMeadowDrop(page: Page, finishX: number, condition = 'bluebird') {
+  await expect(page).toHaveURL(meadowRoute);
+  expect(await page.evaluate(() => {
+    const { run, ticks } = window.__ride;
+    return { trail: run?.course.trail?.id, x: run?.bike.x, finish: run?.finishX,
+      condition: run?.condition, section: run?.section, practice: run?.practice, ticks };
+  })).toEqual({ trail: 'meadow-run', x: 2, finish: finishX, condition, section: undefined, practice: false, ticks: 0 });
+  await sync(page);
+  await runTicks(page, 2, 2);
+  await expect(page.getByRole('navigation', { name: 'Ride menu' })).toBeVisible();
+  await expect(page.locator('dialog[open]')).toHaveCount(0);
+  expect(await page.evaluate(() => window.__ride.ticks)).toBe(2);
+}
+
+test('public home First ride rolls all the way to Lift Plaza on a small phone', async ({ page }, info) => {
+  await page.setViewportSize(portrait);
+  await page.route('https://api.github.com/**', route => route.abort());
+  await installClock(page);
+  await page.goto('/?user=squarepegg');
+
+  const options = { ...DEFAULT_RIDE, condition: 'golden', ghost: false } as const;
+  const savedSettings = JSON.stringify(options);
+  await page.evaluate(({ key, value }) => localStorage.setItem(key, value), { key: rideSettingsKey, value: savedSettings });
+  const home = page.locator('#public-home');
+  const first = home.getByRole('link', { name: /First ride.*Meadow Run/i });
+  await expect(home.getByRole('link', { name: 'Ride', exact: true })).toBeVisible();
+  await expect(home.getByText('See what changed', { exact: true })).toBeVisible();
+  await reachable(first);
+  await page.screenshot({ path: info.outputPath('meadow-public-entry-320.png') });
+  await first.tap();
+
+  const model = new Run(buildTrail(MEADOW_RUN), TUNING, 2, 12, true, options);
+  await expectMeadowDrop(page, model.finishX, options.condition);
+  const result = page.locator('dialog[data-room=result]');
+  expect(await rollMeadowTo(page, model.finishX - 32)).toBe(false);
+  await expect(result).toBeHidden();
+  expect(await meadowPB(page)).toEqual([]);
+  await page.screenshot({ path: info.outputPath('meadow-plaza-approach-320.png') });
+
+  expect(await rollMeadowTo(page, model.finishX)).toBe(true);
+  await expect(result.getByRole('heading', { name: 'Meadow Run', exact: true })).toBeVisible();
+  await expect(result.getByText('Lift Plaza', { exact: true }).first()).toBeVisible();
+  const map = result.locator('[data-lift-map]');
+  await expect(map).toHaveAttribute('data-lift-place', 'plaza');
+  await expect(map).toHaveAttribute('data-lift-trail', 'meadow-run');
+  await expect(map).toHaveAccessibleName(/Meadow Run.*Lift Plaza/i);
+  const meadowLabel = map.locator('text').filter({ hasText: /Meadow Run/ });
+  await expect(meadowLabel).toBeVisible();
+  expect(await meadowLabel.evaluate(label => {
+    const svg = label.closest('svg')!;
+    const green = getComputedStyle(label).fill;
+    const [r = 0, g = 0, b = 0] = green.match(/\d+/g)?.map(Number) ?? [];
+    const circles = [...svg.querySelectorAll('circle')];
+    const start = circles.find(circle => getComputedStyle(circle).stroke === green);
+    const plaza = [...svg.querySelectorAll('text')].find(text => text.textContent === 'Lift Plaza');
+    const arrival = plaza && circles.find(circle => getComputedStyle(circle).fill === getComputedStyle(plaza).fill);
+    if (!(g > r && g > b) || !start || !arrival) return false;
+    const startPoint = new DOMPoint(start.cx.baseVal.value, start.cy.baseVal.value);
+    const arrivalPoint = new DOMPoint(arrival.cx.baseVal.value, arrival.cy.baseVal.value);
+    return startPoint.y > arrivalPoint.y && [...svg.querySelectorAll('path')].some(path =>
+      getComputedStyle(path).stroke === green && path.isPointInStroke(startPoint) && path.isPointInStroke(arrivalPoint));
+  }), 'the green path joins its lower start to the active Plaza').toBe(true);
+
+  const pedal = { ...NO_INPUT, pedal: true };
+  let ticks = 0;
+  while (!model.over && ticks < 7200) { model.step(pedal); ticks++; }
+  expect(model.over && !model.dead).toBe(true);
+  const rec = await page.evaluate(() => window.__ride.recording());
+  expect(rec).toMatchObject({ course: { trail: 'meadow-run', physics: SUPPORTED_PHYSICS },
+    run: { at: 2, condition: options.condition }, ticks, inputs: [[encode(pedal), ticks]],
+    expect: { time: model.bike.time, finished: true, crashes: 0 } });
+  await expect(result.locator('time')).toHaveText(raceClock(model.bike.time));
+  const pb = await meadowPB(page);
+  expect(pb).toEqual([{ key: expect.stringContaining('.meadow-run.golden.'), value: expect.objectContaining({
+    time: model.bike.time, inputs: rec!.inputs,
+  }) }]);
+  expect(await page.evaluate(key => localStorage.getItem(key), rideSettingsKey)).toBe(savedSettings);
+
+  const lift = 'Take the lift to A-Line';
+  await expect(result.locator('.featured-actions .primary')).toHaveAccessibleName(lift);
+  await reachable(result.getByRole('button', { name: lift, exact: true }));
+  await reachable(result.getByRole('button', { name: 'Roll into the Village', exact: true }));
+  await reachable(result.getByRole('button', { name: 'Ride again', exact: true }));
+  await page.screenshot({ path: info.outputPath('meadow-plaza-finish-320.png') });
+  await usePhoneAction(result, 'Roll into the Village');
+  const range = page.locator('.range-ui');
+  await expect(range).toBeVisible();
+  await usePhoneAction(range, 'Back to Lift Plaza');
+  await expect(result.locator('time')).toHaveText(raceClock(model.bike.time));
+
+  await usePhoneAction(result, lift);
+  const chair = page.getByRole('dialog', { name: 'Chair to Summit', exact: true });
+  await expect(chair).toBeVisible();
+  await runTicks(page, 48); // Leave the finish button's double-tap guard before using the chair controls.
+  await usePhoneAction(chair, 'Skip to Summit');
+  await expect(chair).toBeHidden();
+  const drop = page.locator('dialog[data-room=drop]');
+  await expect(drop.getByRole('heading', { name: 'A-Line', exact: true })).toBeVisible();
+  await expect(drop).toContainText('Summit · From Lift Plaza');
+  await expect(drop.getByRole('button', { name: 'Drop in', exact: true })).toBeVisible();
+  expect(await meadowPB(page)).toEqual(pb);
+});
+
+test('a village lodge Meadow quick drop ranks the full lap but not section practice or a late start', async ({ page }, info) => {
+  await page.setViewportSize(landscape);
+  await page.route('https://api.github.com/**', route => route.abort());
+  await installClock(page);
+  await page.goto('/ride/');
+  const quick = page.locator('[data-meadow]');
+  await expect(quick).toHaveAccessibleName(/First ride.*Meadow Run/i);
+  await quick.scrollIntoViewIfNeeded();
+  await quick.tap();
+  const course = buildTrail(MEADOW_RUN);
+  const finishX = new Run(course).finishX;
+  await expectMeadowDrop(page, finishX);
+  expect(await rollMeadowTo(page, finishX)).toBe(true);
+  await page.evaluate(async () => { if (document.fullscreenElement) await document.exitFullscreen(); });
+  const result = page.locator('dialog[data-room=result]');
+  await reachable(result.getByRole('button', { name: 'Take the lift to A-Line', exact: true }));
+  await reachable(result.getByRole('button', { name: 'Roll into the Village', exact: true }));
+  const pb = await meadowPB(page);
+  expect(pb).toHaveLength(1);
+  await page.screenshot({ path: info.outputPath('meadow-plaza-finish-landscape.png') });
+
+  await result.getByRole('button', { name: /^Retry section:/ }).tap();
+  const section = await page.evaluate(() => {
+    const { run } = window.__ride;
+    return { practice: run!.practice, index: run!.section, x: run!.bike.x, finish: run!.finishX };
+  });
+  expect(section).toMatchObject({ practice: true, index: expect.any(Number) });
+  expect(section.x).toBe(runIn(course, section.index!));
+  await sync(page);
+  expect(await rollMeadowTo(page, section.finish)).toBe(true);
+  const park = page.locator('.lodge[data-page=finish]');
+  await expect(park.getByRole('heading', { name: 'Section complete', exact: true })).toBeVisible();
+  await expect(park.locator('.result-time')).toContainText('Practice');
+  await expect(page.getByRole('button', { name: 'Take the lift to A-Line', exact: true })).toBeHidden();
+  await expect(page.getByRole('button', { name: 'Roll into the Village', exact: true })).toBeHidden();
+  expect(await meadowPB(page)).toEqual(pb);
+
+  const at = finishX - 11;
+  await page.goto(`${meadowRoute}&at=${at}`);
+  await page.keyboard.press('Enter');
+  expect(await page.evaluate(() => ({ practice: window.__ride.run?.practice, x: window.__ride.run?.bike.x })))
+    .toEqual({ practice: false, x: at });
+  await sync(page);
+  expect(await rollMeadowTo(page, finishX)).toBe(true);
+  await expect(park.locator('.result-time')).toContainText('Unranked');
+  await expect(page.getByRole('button', { name: 'Take the lift to A-Line', exact: true })).toBeHidden();
+  await expect(page.getByRole('button', { name: 'Roll into the Village', exact: true })).toBeHidden();
+  expect(await meadowPB(page)).toEqual(pb);
+});
 
 test('the village compares the current trailhead jump with the section in a ridden archived edition', async ({ page }, info) => {
   const nextPR = 46;

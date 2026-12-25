@@ -34,6 +34,7 @@ if (!params.has('report') && OVERLOOK_PARAMS.some(key => params.has(key))) {
     if (!params.has('demo') && !params.get('user')) params.set('user', DEFAULT_USER);
     startMountainFeed(params, report.update);
   } else {
+    (document.getElementById('site-first-ride') as HTMLAnchorElement).href = `${ride}?first=meadow`;
     (document.getElementById('site-ride') as HTMLAnchorElement).href = ride;
     if (scope) (document.getElementById('site-news') as HTMLAnchorElement).href = `?report=changes&${scope.slice(1)}`;
     document.getElementById('site-lift-map')!.innerHTML = liftMap(undefined, 'trailhead');
