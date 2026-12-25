@@ -1,4 +1,4 @@
-import { appBase, liftMap, sameRepos } from '@viz/core';
+import { appBase, hasVillageVisit, liftMap, sameRepos } from '@viz/core';
 import './front.css';
 
 const DEFAULT_USER = 'squarepegg';
@@ -36,6 +36,14 @@ if (!params.has('report') && OVERLOOK_PARAMS.some(key => params.has(key))) {
   } else {
     (document.getElementById('site-first-ride') as HTMLAnchorElement).href = `${ride}?first=meadow`;
     (document.getElementById('site-ride') as HTMLAnchorElement).href = ride;
+    const user = params.get('user');
+    if (!params.has('demo') && (!user || user.toLowerCase() === DEFAULT_USER)) {
+      const returnLink = document.querySelector<HTMLAnchorElement>('#site-return-village')!;
+      returnLink.href = `${ride}?return=village`;
+      const syncVillageVisit = () => { returnLink.hidden = !hasVillageVisit(); };
+      syncVillageVisit();
+      window.addEventListener('pageshow', event => { if (event.persisted) syncVillageVisit(); });
+    }
     if (scope) (document.getElementById('site-news') as HTMLAnchorElement).href = `?report=changes&${scope.slice(1)}`;
     document.getElementById('site-lift-map')!.innerHTML = liftMap(undefined, 'trailhead');
   }

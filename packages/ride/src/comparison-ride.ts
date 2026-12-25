@@ -1,10 +1,13 @@
+import type { StorageLike } from '@viz/core';
 import type { Activity } from './activity.ts';
+import { rememberBridgeExit, type BridgeLine } from './bridge-memory.ts';
+import { trailVersion } from './living-track.ts';
 import type { Run } from './run.ts';
 import type { TrailComparison } from './trail-comparison.ts';
 import './comparison-ride.css';
 
 export type ComparisonSide = 'current' | 'previous';
-export type BridgeLine = 'dirt' | 'timber';
+export type { BridgeLine } from './bridge-memory.ts';
 export const BRIDGE_LINES: Record<BridgeLine, string> = { dirt: 'Dirt roll', timber: 'Broken timber' };
 export interface ComparisonSession {
   offer: TrailComparison;
@@ -18,7 +21,7 @@ export interface ComparisonAttempt {
   goal?: BridgeLine;
 }
 
-// Wayfinding and practice results live in this visit, not in the survey or the recording.
+// Wayfinding and the active comparison live in this visit, not in the survey or the recording.
 export const comparisonAttempts = new WeakMap<Activity, ComparisonAttempt>();
 
 /** Finish only a clean, classified pass. Both lines share the same section exit. */
@@ -37,7 +40,7 @@ function element<K extends keyof HTMLElementTagNameMap>(tag: K, text: string, cs
 }
 
 export function comparisonReceipt(run: Run, attempt: ComparisonAttempt,
-    retry: (side: ComparisonSide, goal?: BridgeLine) => void): HTMLElement {
+    retry: (side: ComparisonSide, goal?: BridgeLine) => void, store?: StorageLike): HTMLElement {
   const { session, side } = attempt;
   const { offer, exits, tried } = session;
   const root = element('section', '', 'comparison-receipt');
@@ -60,7 +63,10 @@ export function comparisonReceipt(run: Run, attempt: ComparisonAttempt,
   if (offer.kind === 'bridge') {
     root.append(element('h2', 'Same bridge, two lines'));
     const exit = bridgeExit(run);
-    if (exit) exits[exit.line] = exit.kph;
+    if (exit) {
+      exits[exit.line] = exit.kph;
+      if (store) rememberBridgeExit(store, trailVersion(offer.current.survey.trail), exit.line, exit.kph);
+    }
     const speeds = element('dl', '', 'comparison-speeds');
     for (const line of ['dirt', 'timber'] as const) {
       const speed = exits[line];

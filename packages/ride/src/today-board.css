@@ -42,6 +42,9 @@
 @media (max-width: 360px) {
   .desk.range-board:has([data-today-comparison]:not([hidden])) main { padding: 9px 12px; }
   .today-board:has([data-today-comparison]:not([hidden])) .today-board-notice { padding: 8px; }
+  .today-board-comparison .today-board-actions:has([data-today-compare-previous]:not([hidden])) {
+    display: grid; grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
 }
 @media (max-height: 460px) and (min-width: 600px) {
   .desk.range-board:has([data-today-comparison]:not([hidden])) { width: min(680px, 96vw); }

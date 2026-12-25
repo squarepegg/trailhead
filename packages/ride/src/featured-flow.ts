@@ -14,9 +14,7 @@ export function featuredTitle(id: FeaturedReceiptId): string {
 
 export type FeaturedAction = readonly [label: string, activate: (event: MouseEvent) => void, retry?: boolean];
 
-interface Card {
-  id: FeaturedReceiptId;
-  title?: string;
+type Card = ({ id: FeaturedReceiptId; title?: string } | { id?: never; title: string }) & {
   heading: string;
   state: string;
   place?: LiftPlace;
@@ -28,7 +26,7 @@ interface Card {
   summitExits?: boolean;
   /** Status of a repo survey, independent of what changed on the trail. */
   notice?: string;
-}
+};
 
 function node<K extends keyof HTMLElementTagNameMap>(tag: K, className: string, text?: string) {
   const el = document.createElement(tag);
@@ -43,7 +41,7 @@ export function featuredCard(initial: Card, actions: readonly FeaturedAction[], 
   const root = node('section', initial.place === 'summit' ? 'receipt featured-card featured-summit' : 'receipt featured-card');
   const top = node('div', 'featured-ticket');
   const heading = node('small', 'featured-kicker');
-  const title = node('h2', '', initial.title ?? featuredTitle(initial.id));
+  const title = node('h2', '', initial.id === undefined ? initial.title : initial.title ?? featuredTitle(initial.id));
   const state = node('span', 'featured-state');
   const clock = node('div', 'featured-clock');
   const clockLabel = node('small', '');

@@ -23,6 +23,9 @@ The board also offers short unranked comparisons: try a physically changed jump 
 or compare clean exit speeds on both lines of the same quiet bridge. Neither comparison changes your time or ghost.
 Read the repo report from the board and return to the same notice without riding down Main Street again. The report's ride
 shortcut opens the same survey and landmark; comparisons keep their measured exits or completed sections during that visit.
+After opening the Village board once, **Back to the Village** on the home page starts at the board on this device without
+starting a lap. The board names the last ridden jump when there is a real terrain change. On quiet days it can pick up a bridge
+comparison using clean exit speeds saved for that exact layout.
 
 The next decision needs people, not a feature count. Use the five-person playtest in `packages/ride/TESTING.md`.
 Measure dashboard comprehension separately from retry and return behavior. Don't infer retention from passing replays.
