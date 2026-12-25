@@ -11,7 +11,7 @@
     "test:rooms": "vitest run rooms/",
     "replay": "node src/replay-cli.ts",
     "playtest": "playwright test",
-    "playtest:joined": "MOUNTAIN_BUILD=1 playwright test returns.pw.ts public-mountain.pw.ts -g 'keyboard lap|public home|offline report|village' --project=chromium",
+    "playtest:joined": "MOUNTAIN_BUILD=1 playwright test returns.pw.ts public-mountain.pw.ts summit-fork.pw.ts -g 'keyboard lap|public home|offline report|village|Summit fork' --project=chromium",
     "playtest:pr": "playwright test engine.pw.ts park.pw.ts mountain.pw.ts returns.pw.ts -g \"replays|page's own Math|overshot|Duffman|named repo|missing edition|keyboard lap to saved best|quick drop\"",
     "playtest:feel": "node feel/play.ts",
     "sweep": "node sweep/run.ts && node sweep/report.ts",

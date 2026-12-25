@@ -17,6 +17,7 @@ import { signaturesPanel } from './signature.ts';
 import { stylePanel } from './style-book.ts';
 import { leaveRoom, roomsPanel } from './rooms.ts';
 import { openRange, type PlazaVisit } from './open-range.ts';
+import { openSummitFork, type SummitForkVisit } from './summit-fork.ts';
 import './analysis-panel.css';
 import './room-ui.css';
 import './village.css';
@@ -79,7 +80,7 @@ export class Village implements Desk {
   readonly latest: () => Recording | undefined;
   readonly highlight: () => Recording | undefined;
   readonly watch: (rec: Recording, returnTo: string) => void;
-  #range?: { host: HTMLElement; dispose?: () => void };
+  #range?: { host: HTMLElement; fullscreen: boolean; dispose?: () => void };
   #feature?: AbortController;
 
   constructor(board: () => void, launch: (activity: Activity) => void,
@@ -104,22 +105,34 @@ export class Village implements Desk {
   }
 
   get visible() { return this.#root.open || !!this.#range; }
-  get exploring() { return !!this.#range; }
+  get exploring() { return this.#range?.fullscreen === true; }
 
   explore(start: 'base' | 'summit', visit?: PlazaVisit) {
-    this.hide();
-    leaveRoom();
-    const host = document.createElement('div');
-    host.className = 'open-range';
-    document.body.append(host);
-    this.#range = { host };
-    try {
-      this.#range.dispose = openRange(host, start, this, visit);
-    } catch (error) {
-      if (this.#range?.host !== host) return;
+    this.#mountRange('open-range', true, host => openRange(host, start, this, visit), error => {
       const actions: [string, () => void][] = [['Try again', () => this.explore(start, visit)]];
       if (visit) actions.push(['Back to Lift Plaza', visit.back]);
       this.message('Mountain unavailable', String(error), actions);
+    });
+  }
+
+  summitFork(visit: SummitForkVisit, unavailable: () => void): void {
+    this.#mountRange('summit-fork-host', false, host => openSummitFork(host, visit), error => {
+      console.warn('Summit fork unavailable', error);
+      unavailable();
+    });
+  }
+
+  #mountRange(className: string, fullscreen: boolean, mount: (host: HTMLElement) => () => void, failed: (error: unknown) => void) {
+    this.hide();
+    leaveRoom();
+    const host = document.createElement('div');
+    host.className = className;
+    document.body.append(host);
+    const range = this.#range = { host, fullscreen, dispose: undefined as (() => void) | undefined };
+    try {
+      range.dispose = mount(host);
+    } catch (error) {
+      if (this.#range === range) failed(error);
     }
   }
 

@@ -1,0 +1,311 @@
+import { expect, test, type Locator, type Page } from '@playwright/test';
+import { shippedSurvey } from '../src/descent-pair.ts';
+import { MEADOW_RUN } from '../src/downhill.ts';
+import { livingCourse, trailVersion } from '../src/living.ts';
+import { buildTrail } from '../src/park.ts';
+import { Run } from '../src/run.ts';
+import { FORK_HUT } from '../src/summit-fork-layout.ts';
+import { idle, installClock, runTicks, sync } from './clock.ts';
+
+const forkPose = '[data-fork-x][data-fork-z][data-fork-yaw][data-fork-speed]';
+const included = shippedSurvey('squarepegg', 'trailhead')!;
+const meadowFinish = new Run(buildTrail(MEADOW_RUN)).finishX;
+const trailheadFinish = new Run(livingCourse({ kind: 'living', trail: 'living', living: included })).finishX;
+const aLine = { x: -10, z: -3, action: 'Open A-Line gate' };
+const trailhead = { x: 10, z: -3, action: 'Open trailhead gate' };
+
+test.skip(process.env.MOUNTAIN_BUILD !== '1', 'Uses the production dashboard and game on one origin');
+test.skip(({ browserName }) => browserName === 'firefox', 'Phone-browser coverage');
+test.use({ hasTouch: true });
+
+const button = (scope: Page | Locator, name: string) => scope.getByRole('button', { name, exact: true });
+
+async function touchTarget(control: Locator) {
+  await expect(control).toBeInViewport({ ratio: .99 });
+  const { x, y, width, height } = (await control.boundingBox())!;
+  expect(height, 'touch target height').toBeGreaterThanOrEqual(44);
+  const point = { x: x + width / 2, y: y + height / 2 };
+  expect(await control.evaluate((el, p) => el.contains(document.elementFromPoint(p.x, p.y)), point), 'unobstructed touch target').toBe(true);
+  return point;
+}
+
+async function tap(scope: Page | Locator, name: string) {
+  const control = button(scope, name);
+  await touchTarget(control);
+  await control.tap();
+}
+
+const pose = (fork: Locator) => fork.evaluate(el => ({
+  x: Number(el.getAttribute('data-fork-x')),
+  z: Number(el.getAttribute('data-fork-z')),
+  yaw: Number(el.getAttribute('data-fork-yaw')),
+  speed: Number(el.getAttribute('data-fork-speed')),
+}));
+
+type Point = { x: number; z: number };
+type Pointer = { down(point: { x: number; y: number }): Promise<unknown>; up(): Promise<unknown> };
+type Stop = { near: Point; radius: number } | { yaw: number } | 'rest';
+
+function distance(a: Point, b: Point) {
+  return Math.hypot(a.x - b.x, a.z - b.z);
+}
+
+// Keep the finger physically down while the existing playtest clock advances. Observe only the
+// pose shown by the game, rather than replaying a hard-coded sequence of physics frame counts.
+async function holdUntil(pointer: Pointer, fork: Locator, name: string, stop: Stop) {
+  const point = await touchTarget(button(fork, name));
+  await pointer.down(point);
+  try {
+    const reached = await fork.evaluate((el, goal) => {
+      const frame = goal !== 'rest' && 'near' in goal ? 6 : 2;
+      for (let remaining = 840; remaining > 0; remaining -= frame) {
+        window.__clock.run(frame, frame);
+        if (goal === 'rest') {
+          if (Number(el.getAttribute('data-fork-speed')) === 0) return true;
+        } else if ('yaw' in goal) {
+          const delta = goal.yaw - Number(el.getAttribute('data-fork-yaw'));
+          if (Math.abs(Math.atan2(Math.sin(delta), Math.cos(delta))) < .04) return true;
+        } else {
+          const x = Number(el.getAttribute('data-fork-x')), z = Number(el.getAttribute('data-fork-z'));
+          if (Math.hypot(x - goal.near.x, z - goal.near.z) <= goal.radius) return true;
+        }
+      }
+      return false;
+    }, stop);
+    expect(reached, `${name} should reach ${JSON.stringify(stop)} from the terrace`).toBe(true);
+  } finally {
+    await pointer.up();
+  }
+}
+
+async function face(pointer: Pointer, fork: Locator, yaw: number) {
+  const delta = yaw - (await pose(fork)).yaw;
+  const turn = Math.atan2(Math.sin(delta), Math.cos(delta));
+  if (Math.abs(turn) >= .04) await holdUntil(pointer, fork, turn > 0 ? 'Left' : 'Right', { yaw });
+}
+
+async function watchMeadow(page: Page) {
+  return page.evaluateHandle(() => {
+    const ranked = /^trailhead\.(?:stamps\.v1|comparison-ride\.v1|ride2\.best|downhill\.v1|workshop\.v1)(?:\.|$)/;
+    const readRanked = () => Object.entries(localStorage).filter(([key]) => ranked.test(key)).sort();
+    const writes: string[] = [];
+    const { setItem, removeItem, clear } = Storage.prototype;
+    // Detect same-value PB writes as well as changed values. Do not alter any stored data.
+    Storage.prototype.setItem = function (this: Storage, key, value) {
+      if (this === localStorage && ranked.test(key)) writes.push(`set ${key}`);
+      return setItem.call(this, key, value);
+    };
+    Storage.prototype.removeItem = function (this: Storage, key) {
+      if (this === localStorage && ranked.test(key)) writes.push(`remove ${key}`);
+      return removeItem.call(this, key);
+    };
+    Storage.prototype.clear = function (this: Storage) {
+      if (this === localStorage) writes.push('clear');
+      return clear.call(this);
+    };
+    const { run, ticks, recording } = window.__ride;
+    return { run, ticks, time: run!.bike.time, recording: JSON.stringify(recording()), ranked: JSON.stringify(readRanked()), readRanked, writes };
+  });
+}
+
+for (const { viewport, arrival } of [
+  { viewport: { width: 320, height: 568 }, arrival: 'natural' },
+  { viewport: { width: 844, height: 390 }, arrival: 'skip' },
+] as const) {
+  test(`Summit fork: scout both gates by touch after ${arrival} arrival (${viewport.width}×${viewport.height})`, async ({ context, page }, info) => {
+    await page.setViewportSize(viewport);
+    await page.route('https://api.github.com/**', route => route.abort());
+    await installClock(page);
+    await page.goto('/ride/');
+    await page.getByRole('button', { name: /First ride.*Meadow Run/i }).tap();
+    await expect(page).toHaveURL('/ride/?trail=meadow-run');
+    await sync(page);
+    const finished = await page.evaluate(() => {
+      const { run } = window.__ride;
+      for (let frame = 0; frame < 660 && !run!.over; frame++) window.__clock.run(11);
+      return { trail: run!.course.trail?.id, over: run!.over, dead: run!.dead, crashes: run!.crashes, x: run!.bike.x };
+    });
+    expect(finished).toMatchObject({ trail: 'meadow-run', over: true, dead: false, crashes: 0 });
+    expect(finished.x).toBeGreaterThanOrEqual(meadowFinish);
+    await page.evaluate(async () => { if (document.fullscreenElement) await document.exitFullscreen(); });
+    const result = page.locator('dialog[data-room=result]');
+    await expect(result.getByRole('heading', { name: 'Meadow Run', exact: true })).toBeVisible();
+    await expect(result.locator('time')).toHaveText(/^\d+:\d\d\.\d\d$/);
+    const original = await watchMeadow(page);
+    expect(await original.evaluate(before => before.readRanked().filter(([key]) => /^trailhead\.downhill\.v1\.physics\d+\.meadow-run\./.test(key)))).toHaveLength(1);
+    const expectOriginal = async () => {
+      expect(await original.evaluate(before => ({
+        sameRun: window.__ride.run === before.run,
+        sameTicksAndTime: window.__ride.ticks === before.ticks && window.__ride.run?.bike.time === before.time,
+        sameRecording: JSON.stringify(window.__ride.recording()) === before.recording,
+        sameRankedData: JSON.stringify(before.readRanked()) === before.ranked,
+        writes: before.writes,
+      }))).toEqual({ sameRun: true, sameTicksAndTime: true, sameRecording: true, sameRankedData: true, writes: [] });
+    };
+
+    const capture = (state: string) => page.screenshot({ path: info.outputPath(`${state}-${viewport.width}x${viewport.height}.png`) });
+    const chair = page.getByRole('dialog', { name: 'Chair to Summit', exact: true });
+    const preview = page.locator('dialog[data-room=drop]');
+    const fork = page.locator(forkPose);
+    const noGateOrDrop = async () => {
+      await expect(button(fork, aLine.action)).toBeHidden();
+      await expect(button(fork, trailhead.action)).toBeHidden();
+      await expect(button(preview, 'Drop in')).toBeHidden();
+    };
+    const expectShortcuts = async () => {
+      await expect(preview.getByRole('heading', { name: 'A-Line', exact: true })).toBeVisible();
+      await expect(preview).toContainText('Summit · From Lift Plaza');
+      await touchTarget(button(preview, 'Drop in'));
+      await touchTarget(button(preview, 'Switch to trailhead'));
+      await expectOriginal();
+    };
+
+    await tap(result, 'Take the lift to A-Line');
+    await expect(chair).toBeVisible();
+    if (arrival === 'natural') {
+      await runTicks(page, 1194);
+      await expect(chair).toBeVisible();
+      await expect(fork).toBeHidden();
+      await runTicks(page, 12);
+    } else {
+      await runTicks(page, 48);
+      await tap(chair, 'Skip to Summit');
+      await expectShortcuts();
+      await expect(fork).toBeHidden();
+      await runTicks(page, 48);
+      await tap(preview, 'Ride the Summit fork');
+    }
+    await expect(chair).toBeHidden();
+    await expect(fork).toBeVisible();
+    await idle(page);
+    await expect(fork.locator('canvas')).toBeInViewport();
+    const signs = fork.getByRole('group', { name: 'Downhill directions' });
+    for (const landmark of ['Merge Flags', 'Big Table']) {
+      await expect(signs.getByText(landmark, { exact: true })).toBeInViewport({ ratio: .99 });
+    }
+    const spawn = { x: 0, z: -25, yaw: 0, speed: 0 };
+    expect(await pose(fork)).toEqual(spawn);
+    await runTicks(page, 120, 4);
+    expect(await pose(fork), 'no downhill roll before input').toEqual(spawn);
+    await noGateOrDrop();
+    await expectOriginal();
+    await capture('fork-arrival');
+
+    // A released brake must wake the paused fork even while Ride remains held.
+    await page.keyboard.down('KeyW');
+    await page.keyboard.down('KeyS');
+    try {
+      await runTicks(page, 30, 2);
+      expect(await pose(fork)).toEqual(spawn);
+      await page.keyboard.up('KeyS');
+      await runTicks(page, 30, 2);
+      expect((await pose(fork)).z).toBeGreaterThan(spawn.z);
+      await runTicks(page, 600, 8);
+      const stoppedByHut = await pose(fork);
+      const hutFront = FORK_HUT.z - FORK_HUT.halfDepth;
+      expect(stoppedByHut.z).toBeLessThanOrEqual(hutFront);
+      expect(stoppedByHut.z).toBeGreaterThan(hutFront - .5);
+      expect(stoppedByHut.speed).toBe(0);
+    } finally {
+      await page.keyboard.up('KeyW');
+      await page.keyboard.up('KeyS');
+    }
+    await expectOriginal();
+    await tap(fork, 'Trail shortcuts');
+    await expect(fork).toBeHidden();
+    await expectShortcuts();
+    await capture('fork-trail-shortcuts');
+    await runTicks(page, 48);
+    await tap(preview, 'Ride the Summit fork');
+    await expect(fork).toBeVisible();
+    expect(await pose(fork)).toEqual(spawn);
+    const cdp = context.browser()?.browserType().name() === 'chromium' ? await context.newCDPSession(page) : undefined;
+    const pointer: Pointer = cdp ? {
+      down: point => cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ ...point, id: 1 }] }),
+      up: () => cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] }),
+    } : {
+      async down({ x, y }) { await page.mouse.move(x, y); await page.mouse.down(); },
+      up: () => page.mouse.up(),
+    };
+
+    const rideToGate = async (gate: typeof aLine) => {
+      const from = await pose(fork);
+      await face(pointer, fork, Math.atan2(gate.x - from.x, gate.z - from.z));
+      await holdUntil(pointer, fork, 'Ride', { near: gate, radius: 2.6 });
+      const moving = await pose(fork);
+      expect(distance(moving, gate)).toBeLessThanOrEqual(2.6);
+      expect(moving.speed).toBeGreaterThan(1);
+      await noGateOrDrop(); // Crossing into range without stopping must not start or preview a ranked lap.
+      await expectOriginal();
+      await holdUntil(pointer, fork, 'Brake', 'rest');
+      const stopped = await pose(fork);
+      expect(stopped.speed).toBe(0);
+      expect(distance(stopped, gate)).toBeLessThan(3.3);
+      await expect(button(preview, 'Drop in')).toBeHidden();
+      return stopped;
+    };
+
+    // Look left downhill toward the flags, then steer right toward the table sign.
+    await face(pointer, fork, Math.atan2(trailhead.x - spawn.x, trailhead.z - spawn.z));
+    expect(await pose(fork)).toMatchObject({ x: spawn.x, z: spawn.z, speed: 0 });
+    const atALine = await rideToGate(aLine);
+    await expect(button(fork, trailhead.action)).toBeHidden();
+    await touchTarget(button(fork, aLine.action));
+    await capture('fork-a-line-gate');
+    await tap(fork, aLine.action);
+    await expect(fork).toBeHidden();
+    await expect(preview.getByRole('heading', { name: 'A-Line', exact: true })).toBeVisible();
+    await expect(preview).toContainText('Summit · Start gate');
+    await touchTarget(button(preview, 'Drop in'));
+    await runTicks(page, 48);
+    await tap(preview, 'Try Upper table');
+    await expect(preview.getByRole('heading', { name: 'Upper table', exact: true })).toBeVisible();
+    await expect(preview).toContainText(/unranked/i);
+    await capture('fork-upper-table');
+    await expectOriginal();
+    await tap(preview, 'Back to Summit');
+    await expect(preview.getByRole('heading', { name: 'A-Line', exact: true })).toBeVisible();
+    await runTicks(page, 48);
+    const back = await touchTarget(button(preview, 'Back to Summit fork'));
+    await page.touchscreen.tap(back.x, back.y);
+    await page.touchscreen.tap(back.x, back.y);
+    await expect(fork).toBeVisible();
+    expect(await pose(fork), 'return to the stopped gate pose rather than the chair').toEqual(atALine);
+    await runTicks(page, 48);
+    await tap(fork, 'Turn around');
+    const turned = await pose(fork);
+    expect(turned).toMatchObject({ x: atALine.x, z: atALine.z, speed: 0 });
+    expect(Math.cos(turned.yaw - atALine.yaw), 'face the opposite direction without rolling').toBeCloseTo(-1);
+    await expect(button(fork, aLine.action)).toBeVisible();
+    await expect(button(preview, 'Drop in')).toBeHidden();
+    await rideToGate(trailhead);
+    await expect(button(fork, aLine.action)).toBeHidden();
+    await touchTarget(button(fork, trailhead.action));
+    await capture('fork-trailhead-gate');
+    await tap(fork, trailhead.action);
+    await expect(fork).toBeHidden();
+    await expect(preview.getByRole('heading', { name: 'trailhead', exact: true })).toBeVisible();
+    await expect(preview).toContainText('Summit · Start gate');
+    await expect(preview).toContainText('Edition seen from the chair');
+    await runTicks(page, 120, 4);
+    await expectOriginal();
+    await capture('fork-trailhead-preview');
+    await original.dispose();
+
+    await tap(preview, 'Drop in');
+    await expect(preview).toBeHidden();
+    await expect(page).toHaveURL(url => url.searchParams.get('user') === included.owner &&
+      url.searchParams.get('repo') === included.repo && url.searchParams.get('edition') === trailVersion(included));
+    const start = await page.evaluate(() => {
+      const { run, ticks } = window.__ride;
+      return { survey: run?.activity?.living, x: run?.bike.x, time: run?.bike.time,
+        finish: run?.finishX, practice: run?.practice, section: run?.section, ticks };
+    });
+    expect(start).toEqual({ survey: included, x: 2, time: 0, finish: trailheadFinish, practice: false, section: undefined, ticks: 0 });
+    await sync(page);
+    await runTicks(page, 24, 2);
+    const running = await page.evaluate(() => ({ ticks: window.__ride.ticks, time: window.__ride.run!.bike.time }));
+    expect(running.ticks).toBe(24);
+    expect(running.time).toBeGreaterThan(0);
+  });
+}

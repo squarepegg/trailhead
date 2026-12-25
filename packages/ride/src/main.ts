@@ -12,6 +12,7 @@ import { openBoardReport } from './board-report.ts';
 import { BRIDGE_LINES, comparisonAttempts, comparisonReceipt, type BridgeLine, type ComparisonSession, type ComparisonSide } from './comparison-ride.ts';
 import { rememberComparisonRide } from './trail-comparison.ts';
 import { rideChair } from './ride-chair.ts';
+import type { ForkPose, SummitForkVisit } from './summit-fork.ts';
 import { tableCue, tableReading, tableSample, tableTarget, type TableGoal, type TableTarget } from './table-practice.ts';
 import { tableCard } from './table-card.ts';
 import { BOARD_DIAMOND, boardLandmark, followBoardLandmark, type BoardLandmark } from './board-landmark.ts';
@@ -854,10 +855,13 @@ function firstRide(): void {
 }
 
 type FeaturedTap = { x: number; y: number; until: number };
+type LiftArrival = {
+  via: 'lift'; survey: FeaturedSurvey; courses: SummitForkVisit['courses'];
+  pose?: ForkPose; unavailable?: true; tap?: FeaturedTap;
+};
 type FeaturedArrival = { via: 'report'; frozen?: FeaturedSurvey } |
   { via: 'board'; survey: FeaturedSurvey; landmark: BoardLandmark; tap?: FeaturedTap } |
-  { via: 'lift'; survey: FeaturedSurvey; tap?: FeaturedTap } |
-  { via: 'summit'; tap?: FeaturedTap };
+  LiftArrival | { via: 'summit'; tap?: FeaturedTap };
 
 function featuredTap(event: MouseEvent): FeaturedTap | undefined {
   if (event.detail) return { x: event.clientX, y: event.clientY, until: performance.now() + CARD_LOCK_MS };
@@ -866,6 +870,20 @@ function featuredTap(event: MouseEvent): FeaturedTap | undefined {
 function confirmFeaturedTap(tap: FeaturedTap | undefined, event: MouseEvent): boolean {
   return !tap || !event.detail || performance.now() >= tap.until ||
     Math.hypot(event.clientX - tap.x, event.clientY - tap.y) >= 24;
+}
+
+function exploreSummit(destination: 'trailhead' | 'a-line-rush', arrival: LiftArrival): void {
+  desk.summitFork({
+    courses: arrival.courses,
+    pose: arrival.pose,
+    accept: event => confirmFeaturedTap(arrival.tap, event),
+    gate(id, pose, event) {
+      openFeatured(id, { ...arrival, pose, tap: event && featuredTap(event) });
+    },
+    shortcuts(event) {
+      openFeatured(destination, { ...arrival, pose: undefined, tap: event && featuredTap(event) });
+    },
+  }, () => openFeatured(destination, { ...arrival, pose: undefined, unavailable: true }));
 }
 
 function takeChair(destination: 'trailhead' | 'a-line-rush', origin: Run | null, event: MouseEvent): void {
@@ -878,15 +896,19 @@ function takeChair(destination: 'trailhead' | 'a-line-rush', origin: Run | null,
   const kept = fromTrailhead ? frozenFeaturedSurvey(ridden.owner, ridden.repo, trailVersion(ridden), store) : undefined;
   const survey = kept ?? featuredSurvey('trailhead', store);
   const tap = featuredTap(event);
-  rideChair(() => ({
+  let mountedCourses: ReturnType<SummitForkVisit['courses']> | undefined;
+  const courses = () => mountedCourses ??= {
     trailhead: kept && origin ? origin.course : activityCourse({ kind: 'living', trail: 'living', living: survey.trail }),
     aLine: origin?.course.trail?.id === A_LINE_RUSH.id ? origin.course : buildTrail(A_LINE_RUSH),
-  }), () => {
+  };
+  rideChair(courses, () => {
     chairOpen = false;
     keys.clear();
   }, skip => {
     restoreCanyonResult();
-    openFeatured(destination, { via: 'lift', survey, tap: skip ? featuredTap(skip) : undefined });
+    const arrival: LiftArrival = { via: 'lift', survey, courses, tap: skip && featuredTap(skip) };
+    if (skip) openFeatured(destination, arrival);
+    else exploreSummit(destination, arrival);
   }, click => confirmFeaturedTap(tap, click));
 }
 
@@ -907,13 +929,20 @@ function openFeatured(id: FeaturedId, arrival?: FeaturedArrival): void {
   const confirmChoice = (event: MouseEvent) => confirmFeaturedTap(tap, event);
   const summitActions = (drop: FeaturedAction[1]): FeaturedAction[] => {
     const actions: FeaturedAction[] = [['Drop in', event => { if (confirmChoice(event)) drop(event); }]];
-    if (otherRoute) actions.push([`Switch to ${featuredTitle(otherRoute)}`, event => {
-      if (confirmChoice(event)) openFeatured(otherRoute, fromLift
-        ? { ...arrival, tap: featuredTap(event) } : { via: 'summit', tap: featuredTap(event) });
-    }]);
+    if (otherRoute) {
+      actions.push([`Switch to ${featuredTitle(otherRoute)}`, event => {
+        if (confirmChoice(event)) openFeatured(otherRoute, fromLift
+          ? { ...arrival, tap: featuredTap(event) } : { via: 'summit', tap: featuredTap(event) });
+      }]);
+      if (fromLift && id !== 'event-flow' && !arrival.unavailable) actions.push([arrival.pose ? 'Back to Summit fork' : 'Ride the Summit fork', event => {
+        if (confirmChoice(event)) exploreSummit(id, { ...arrival, tap: featuredTap(event) });
+      }]);
+    }
     return actions;
   };
-  const heading = (kind: string) => fromLift ? `${LIFT_SUMMIT} · From ${LIFT_PLAZA}` : place ? `${LIFT_SUMMIT} · ${kind}` : kind;
+  const heading = (kind: string) => fromLift
+    ? `${LIFT_SUMMIT} · ${arrival.unavailable ? 'Use trail shortcuts' : arrival.pose ? 'Start gate' : `From ${LIFT_PLAZA}`}`
+    : place ? `${LIFT_SUMMIT} · ${kind}` : kind;
   const controls = matchMedia('(any-pointer: coarse)').matches
     ? 'Steer with the stick. Hold Crouch, then release up the ramp to jump.'
     : 'Steer with A / D. Hold Space, then release up the ramp to jump.';
@@ -938,7 +967,7 @@ function openFeatured(id: FeaturedId, arrival?: FeaturedArrival): void {
       summitExits: fromLift,
       detail: ['The same line every lap. Learn the tables, then chase your time.', controls],
     }, actions);
-    card.root.classList.toggle('table-offer', fromLift);
+    card.root.classList.toggle('table-offer', fromLift && actions.length === 3);
     desk.feature('drop', card.root);
     return;
   }
