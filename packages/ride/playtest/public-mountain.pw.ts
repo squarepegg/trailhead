@@ -688,6 +688,178 @@ test('public home First ride rolls all the way to Lift Plaza on a small phone', 
   expect(await meadowPB(page)).toEqual(pb);
 });
 
+declare global {
+  interface Window { tableStorageWrites: string[]; }
+}
+
+const tableStart = (page: Page) => page.evaluate(() => {
+  const { run, ticks } = window.__ride;
+  const r = run!;
+  return {
+    trail: r.course.trail?.id, section: r.section, practice: r.practice, ticks,
+    x: r.bike.x, speed: r.bike.speed, startSpeed: r.startSpeed, finish: r.finishX,
+  };
+});
+
+async function rollTableTo(page: Page, station: number) {
+  const state = await page.evaluate(target => {
+    const { run } = window.__ride;
+    const r = run!, b = r.bike;
+    for (let frame = 0; frame < 500 && !r.over && b.x < target; frame++) {
+      // Stop on the first physics tick at the cue; releasing even a few metres late can scrub instead.
+      window.__clock.run(b.x < target - 2 ? 11 : 1);
+    }
+    return {
+      x: b.x, speed: b.speed, over: r.over, crashes: r.crashes, grounded: b.grounded,
+      landing: b.last && { air: b.last.airTime, clean: b.last.clean, takeoff: b.last.takeoff },
+    };
+  }, station);
+  expect(state.crashes, 'no respawn before reaching the station').toBe(0);
+  expect(state.x).toBeGreaterThanOrEqual(station);
+  return state;
+}
+
+for (const viewport of [portrait, landscape]) {
+  test(`the real A-Line Upper table is an unranked touch drill from Summit (${viewport.width}×${viewport.height})`, async ({
+    browserName, context, page,
+  }, info) => {
+    await page.setViewportSize(viewport);
+    await page.route('https://api.github.com/**', route => route.abort());
+    await installClock(page);
+    await page.goto('/ride/');
+    await page.getByRole('button', { name: /First ride.*Meadow Run/i }).tap();
+    const meadowFinish = new Run(buildTrail(MEADOW_RUN)).finishX;
+    await expectMeadowDrop(page, meadowFinish);
+    expect(await rollMeadowTo(page, meadowFinish)).toBe(true);
+    await page.evaluate(async () => { if (document.fullscreenElement) await document.exitFullscreen(); });
+    const meadow = page.locator('dialog[data-room=result]');
+    await expect(meadow.getByRole('heading', { name: 'Meadow Run', exact: true })).toBeVisible();
+    await expect(meadow.locator('time')).toHaveText(/^\d+:\d\d\.\d\d$/);
+    expect(await meadowPB(page)).toHaveLength(1);
+
+    await usePhoneAction(meadow, 'Take the lift to A-Line');
+    const chair = page.getByRole('dialog', { name: 'Chair to Summit', exact: true });
+    await expect(chair).toBeVisible();
+    await runTicks(page, 48);
+    await usePhoneAction(chair, 'Skip to Summit');
+    await expect(chair).toBeHidden();
+
+    const summit = page.locator('dialog[data-room=drop]');
+    const table = page.locator('dialog[open]').filter({ has: page.getByRole('heading', { name: 'Upper table', exact: true }) });
+    const fullDrop = summit.getByRole('button', { name: 'Drop in', exact: true });
+    await expect(summit.getByRole('heading', { name: 'A-Line', exact: true })).toBeVisible();
+    await expect(summit).toContainText('Summit · From Lift Plaza');
+    await reachable(fullDrop);
+    await runTicks(page, 48);
+    const rankedBefore = await page.evaluate(() => {
+      const writes: string[] = [];
+      window.tableStorageWrites = writes;
+      const { setItem, removeItem, clear } = Storage.prototype;
+      // Also catch writing the same PB/workshop value, invisible in a before/after snapshot.
+      Storage.prototype.setItem = function (this: Storage, key, value) {
+        if (this === localStorage) writes.push(`set ${key}`);
+        return setItem.call(this, key, value);
+      };
+      Storage.prototype.removeItem = function (this: Storage, key) {
+        if (this === localStorage) writes.push(`remove ${key}`);
+        return removeItem.call(this, key);
+      };
+      Storage.prototype.clear = function (this: Storage) {
+        if (this === localStorage) writes.push('clear');
+        return clear.call(this);
+      };
+      return { records: Object.entries(localStorage).sort(), recording: window.__ride.recording() };
+    });
+
+    const stay = 'Stay low', pop = 'Pop for air', back = 'Back to Summit', retry = 'Retry this approach';
+    await usePhoneAction(summit, 'Try Upper table');
+    await expect(table).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(summit.getByRole('heading', { name: 'A-Line', exact: true })).toBeVisible();
+    await usePhoneAction(summit, 'Try Upper table');
+    await expect(table).toContainText(/unranked/i);
+    for (const name of [stay, pop, back]) await reachable(table.getByRole('button', { name, exact: true }));
+    const capture = (state: string) => page.screenshot({ path: info.outputPath(`upper-table-${state}-${viewport.width}x${viewport.height}.png`) });
+    await capture('practice');
+
+    const course = buildTrail(A_LINE_RUSH);
+    const section = course.stretches[0]!.sections.findIndex(s => s.label === 'Upper table');
+    const upper = course.stretches[0]!.sections[section]!;
+    const lip = course.features.find(f => f.kind === 'table' && f.x0 === upper.x0)!.lip!;
+    const cdp = browserName === 'chromium' ? await context.newCDPSession(page) : undefined;
+    await usePhoneAction(table, stay);
+    const start = await tableStart(page);
+    expect(start).toMatchObject({ trail: A_LINE_RUSH.id, section, practice: true, ticks: 0, startSpeed: 16, finish: upper.x1 });
+    expect(start.x).toBeCloseTo(lip - 27);
+    expect(start.speed).toBeCloseTo(start.startSpeed);
+
+    async function rideTable(line: 'SCRUB' | 'POP') {
+      expect(await tableStart(page), 'the same real table, run-in, launch speed and exit for every attempt').toEqual(start);
+      await expect(table).toBeHidden();
+      await sync(page);
+      const crouch = page.getByRole('button', { name: 'Crouch', exact: true });
+      await rollTableTo(page, lip - 25);
+      await reachable(crouch);
+      const { x, y, width, height } = (await crouch.boundingBox())!;
+      if (cdp) await cdp.send('Input.dispatchTouchEvent', {
+        type: 'touchStart', touchPoints: [{ x: x + width / 2, y: y + height / 2, id: 1 }],
+      });
+      else {
+        await page.mouse.move(x + width / 2, y + height / 2);
+        await page.mouse.down();
+      }
+      try {
+        await expect(crouch).toHaveClass(/\bheld\b/);
+        await rollTableTo(page, line === 'SCRUB' ? lip + 12 : lip - 3);
+        if (line === 'POP') await capture('release-cue');
+      } finally {
+        if (cdp) await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+        else await page.mouse.up();
+      }
+      await expect(crouch).not.toHaveClass(/\bheld\b/);
+      const exit = await rollTableTo(page, start.finish);
+      expect(exit).toMatchObject({ over: true, grounded: true, landing: { clean: true, takeoff: { line } } });
+      expect(exit.landing!.takeoff!.lip).toBeCloseTo(lip);
+
+      await expect(table).toContainText(/unranked/i);
+      const metrics = table.locator('.table-metrics');
+      await expect(metrics).toBeInViewport({ ratio: .99 });
+      await expect(metrics.locator('dt')).toHaveText(['Exit speed', 'Airtime', 'Landing']);
+      const values = metrics.locator('dd');
+      await expect(values.nth(0)).toHaveText(/^\d+(?:\.\d+)?\s*km\/h$/);
+      await expect(values.nth(1)).toHaveText(/^\d+(?:\.\d+)?\s*s$/);
+      await expect(values.nth(2)).toHaveText('Clean landing');
+      const [speed, airtime] = (await values.allTextContents()).map(text => Number.parseFloat(text));
+      expect(speed!).toBeCloseTo(Math.round(exit.speed * 3.6), 0);
+      expect(airtime!).toBeCloseTo(exit.landing!.air);
+      return { speed: speed!, airtime: airtime! };
+    }
+
+    const low = await rideTable('SCRUB');
+    await capture('stay-low');
+    await usePhoneAction(table, retry);
+    // Keep the Stay low goal but actually pop. The receipt must follow the rider, not the card button.
+    const alternate = await rideTable('POP');
+    expect(alternate.airtime - low.airtime).toBeGreaterThan(0.4);
+    expect(alternate.speed).not.toBe(low.speed);
+    await usePhoneAction(table, pop);
+    expect(await rideTable('POP')).toEqual(alternate);
+    await capture('pop-for-air');
+    await usePhoneAction(table, back);
+
+    await expect(summit.getByRole('heading', { name: 'A-Line', exact: true })).toBeVisible();
+    await expect(summit).toContainText('Summit · From Lift Plaza');
+    expect(await page.evaluate(() => ({
+      writes: window.tableStorageWrites, records: Object.entries(localStorage).sort(), recording: window.__ride.recording(),
+    }))).toEqual({ writes: [], ...rankedBefore });
+    await runTicks(page, 48);
+    await usePhoneAction(summit, 'Drop in');
+    expect(await tableStart(page)).toMatchObject({
+      trail: A_LINE_RUSH.id, section: undefined, practice: false, x: 2, ticks: 0, finish: new Run(course).finishX,
+    });
+  });
+}
+
 test('a village lodge Meadow quick drop ranks the full lap but not section practice or a late start', async ({ page }, info) => {
   await page.setViewportSize(landscape);
   await page.route('https://api.github.com/**', route => route.abort());

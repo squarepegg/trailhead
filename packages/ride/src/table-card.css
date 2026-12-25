@@ -1,0 +1,12 @@
+.table-card .table-metrics dd { max-width: 17ch; }
+.desk .table-card .comparison-actions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.desk .table-card .comparison-actions button { width: 100%; touch-action: manipulation; }
+.table-card .comparison-actions button:last-child { grid-column: 1 / -1; }
+.desk .table-offer .featured-actions button:last-child { grid-column: 1 / -1; }
+@media (max-height: 430px) and (min-width: 620px) {
+  .desk:has(.table-card) { width: min(620px, 96vw); }
+  .desk .table-card .comparison-actions { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .table-card .comparison-actions button:last-child { grid-column: auto; }
+  .desk .table-offer .featured-actions { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .desk .table-offer .featured-actions button:last-child { grid-column: auto; }
+}

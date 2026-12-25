@@ -289,11 +289,11 @@ function drawRush(v: View): void {
   ctx.fillStyle = orange;
   const distance = `${Math.max(0, Math.round(run.finishX - b.x))} m`;
   ctx.fillText(demo ? 'ESC · YOUR TURN' : v.replay ? 'ESC · EXIT REPLAY' : free ? 'K PIN · R RETRY' :
-    run.practice ? run.course.trail?.choice ? `UNRANKED · ${distance}` : 'BACKSPACE · −3 s' :
+    run.practice ? v.comparing || run.course.trail?.choice ? `UNRANKED · ${distance}` : 'BACKSPACE · −3 s' :
     `${v.assisted ? 'ASSIST · ' : ''}${rush.skips ? `${rush.skips} HIGH · ` : ''}${distance}`, W - 22, 71, 124);
 
   const section = run.section === undefined ? undefined : run.course.stretches[0]!.sections[run.section];
-  const banner = section && !run.course.trail?.choice && !v.boardCue
+  const banner = section && !run.course.trail?.choice && !v.boardCue && !(v.comparing && v.objective)
     ? `${b.x < section.x0 ? 'Run-in' : 'Practice'} · ${section.label} · ${distance}`
     : v.objective;
   if (banner) {
