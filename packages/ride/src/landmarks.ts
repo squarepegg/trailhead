@@ -1,6 +1,6 @@
 import { LIFT_PLAZA } from '@viz/core';
 import * as THREE from 'three';
-import { hasCanyonOutpost, hasLiftPlaza } from './lift-scenery.ts';
+import { hasCanyonOutpost, hasLiftPlaza, hasLiftSummit } from './lift-scenery.ts';
 import type { Course } from './course.ts';
 import { highCountry, type Site } from './high-country.ts';
 import { localName } from './locals.ts';
@@ -126,7 +126,8 @@ export function raceVillage(course: Course, at: (x: number, d: number) => Point,
   }
   const motion = props();
   const audience = new Audience(course);
-  // The open end of the timing hut frames the valley. Clear the chase camera as it exits.
+  // The Summit sign needs an open sightline from the terrace to the timing banner.
+  const openStart = hasLiftSummit(course);
   const gate = plan.at(8).h;
   // The prop offsets expand with the riding surface and shoulder on wider trails.
   const span = (x: number, d: number) => {
@@ -134,11 +135,13 @@ export function raceVillage(course: Course, at: (x: number, d: number) => Point,
     return Math.hypot(a[0] - b[0], a[2] - b[2]);
   };
   for (const side of [-1, 1]) {
-    for (const x of [1, 5, 9]) box(point(x, side * 2.4, 2.8), 0.26, 6.4, 0.26, timber, gate);
+    for (const x of openStart ? [9] : [1, 5, 9]) box(point(x, side * 2.4, 2.8), 0.26, 6.4, 0.26, timber, gate);
+    if (openStart) box(point(1, side * 2.36, .45), .22, 1.24, .22, timber, gate);
     for (let i = 0; i < 6; i++) rail(point(1, side * 2.36, i * 0.2), point(9, side * 2.36, i * 0.2), 0.18, i % 2 ? cedar : timber);
-    rail(point(5, side * 2.4, 3.3), point(9, side * 2.4, 5.5), 0.22, cedar);
+    if (!openStart) rail(point(5, side * 2.4, 3.3), point(9, side * 2.4, 5.5), 0.22, cedar);
   }
-  box(point(5, 0, 5.7), 9.5, 0.27, span(5, 2.4) + 1.5, timber, gate);
+  if (openStart) box(point(9, 0, 5.7), .27, .27, span(9, 2.4) + .4, timber, gate);
+  else box(point(5, 0, 5.7), 9.5, 0.27, span(5, 2.4) + 1.5, timber, gate);
   sign(8.8, 0, 4.9, 5.2, classic ? 'A-LINE   /   RUSH' : course.trail!.name.toUpperCase());
   bike(point(4.5, -1.95, 0.03), gate, 0x2bc2a3, -0.39);
   bike(point(7, 1.95, 0.03), gate, gold, 0.39);

@@ -13,8 +13,9 @@ the same choice of riding the chair or rolling into the Village. No tutorial gat
 `trailhead` and A-Line share a Summit hut and Lift Plaza. Choose either exit from Summit and look across the valley for the
 other line’s landmark: Big Table or Merge Flags. From Lift Plaza, the chair rides above both courses before offering the Summit
 exits. A full chair ride stops outside the hut at the untimed Summit fork. Follow Merge Flags left or Big Table right; you can
-turn around before either start gate. The gates open their normal drop previews, including Upper table at A-Line. **Skip to
-Summit** and **Trail shortcuts** keep the menu route. Repo updates can change the jumps but not the fork or the named places.
+turn around before either start gate. Open a gate to see the drop panel over the terrace, with **Try Upper table** available at
+A-Line. **Drop in** keeps the same sign beside the trail as the timed run begins. **Skip to Summit** and **Trail shortcuts**
+keep the menu route. Repo updates can change the jumps but not the fork or the named places.
 The `event-flow` descent finishes at Canyon Outpost; an optional untimed
 riverside trail brings riders to the same Lift Plaza without changing their canyon result.
 From Lift Plaza, take the chair or roll down Main Street to the **Today on the Mountain** trail board. The board shows a jump tied

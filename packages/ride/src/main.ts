@@ -872,13 +872,28 @@ function confirmFeaturedTap(tap: FeaturedTap | undefined, event: MouseEvent): bo
     Math.hypot(event.clientX - tap.x, event.clientY - tap.y) >= 24;
 }
 
-function exploreSummit(destination: 'trailhead' | 'a-line-rush', arrival: LiftArrival): void {
+function exploreSummit(destination: 'trailhead' | 'a-line-rush', arrival: LiftArrival, preview?: 'trailhead' | 'a-line-rush'): void {
   desk.summitFork({
     courses: arrival.courses,
     pose: arrival.pose,
+    preview,
     accept: event => confirmFeaturedTap(arrival.tap, event),
-    gate(id, pose, event) {
-      openFeatured(id, { ...arrival, pose, tap: event && featuredTap(event) });
+    guard(event) {
+      const tap = featuredTap(event);
+      return next => confirmFeaturedTap(tap, next);
+    },
+    gate(id, pose) {
+      return {
+        note: id === 'a-line-rush' ? 'Groomed jump line' : 'Edition seen from the chair',
+        drop() {
+          if (id === 'a-line-rush') dropFeaturedALine();
+          else dropFeaturedRepo(arrival.survey.trail);
+          if (run) scene3d.openSummitGate(run);
+        },
+        practice: id === 'a-line-rush' ? () => {
+          openTablePractice(tap => exploreSummit(destination, { ...arrival, pose, tap }, id));
+        } : undefined,
+      };
     },
     shortcuts(event) {
       openFeatured(destination, { ...arrival, pose: undefined, tap: event && featuredTap(event) });
@@ -912,6 +927,34 @@ function takeChair(destination: 'trailhead' | 'a-line-rush', origin: Run | null,
   }, click => confirmFeaturedTap(tap, click));
 }
 
+function dropFeaturedALine(): void {
+  desk.hide();
+  home.href = mountain;
+  entry = friend = festival = undefined;
+  drill = undefined;
+  pending = null;
+  params.delete('at');
+  options = featuredParkOptions();
+  phase = 'ready';
+  pickTrail(A_LINE_RUSH);
+  dropIn();
+}
+
+function dropFeaturedRepo(survey: LivingTrail, report?: Extract<FeaturedArrival, { via: 'report' }>, landmark?: BoardLandmark): void {
+  const { saved } = archiveTrail(storage(), survey);
+  const url = new URL(location.href);
+  for (const key of ['trail', 'demo', 'at', 'replay', 'challenge']) url.searchParams.delete(key);
+  if (!report?.frozen) url.searchParams.delete('edition');
+  url.searchParams.set('user', survey.owner);
+  url.searchParams.set('repo', survey.repo);
+  if (saved) url.searchParams.set('edition', trailVersion(survey));
+  history.replaceState(null, '', url);
+  reportTrail = report ? survey : undefined;
+  const activity: Activity = { kind: 'living', trail: 'living', living: survey };
+  if (landmark) followBoardLandmark(activity, landmark);
+  desk.ride(activity);
+}
+
 function openFeatured(id: FeaturedId, arrival?: FeaturedArrival): void {
   const report = arrival?.via === 'report' ? arrival : undefined;
   if (!report) {
@@ -934,31 +977,20 @@ function openFeatured(id: FeaturedId, arrival?: FeaturedArrival): void {
         if (confirmChoice(event)) openFeatured(otherRoute, fromLift
           ? { ...arrival, tap: featuredTap(event) } : { via: 'summit', tap: featuredTap(event) });
       }]);
-      if (fromLift && id !== 'event-flow' && !arrival.unavailable) actions.push([arrival.pose ? 'Back to Summit fork' : 'Ride the Summit fork', event => {
+      if (fromLift && id !== 'event-flow' && !arrival.unavailable) actions.push(['Ride the Summit fork', event => {
         if (confirmChoice(event)) exploreSummit(id, { ...arrival, tap: featuredTap(event) });
       }]);
     }
     return actions;
   };
   const heading = (kind: string) => fromLift
-    ? `${LIFT_SUMMIT} · ${arrival.unavailable ? 'Use trail shortcuts' : arrival.pose ? 'Start gate' : `From ${LIFT_PLAZA}`}`
+    ? `${LIFT_SUMMIT} · ${arrival.unavailable ? 'Use trail shortcuts' : `From ${LIFT_PLAZA}`}`
     : place ? `${LIFT_SUMMIT} · ${kind}` : kind;
   const controls = matchMedia('(any-pointer: coarse)').matches
     ? 'Steer with the stick. Hold Crouch, then release up the ramp to jump.'
     : 'Steer with A / D. Hold Space, then release up the ramp to jump.';
   if (id === 'a-line-rush') {
-    const actions = summitActions(() => {
-      desk.hide();
-      home.href = mountain;
-      entry = friend = festival = undefined;
-      drill = undefined;
-      pending = null;
-      params.delete('at');
-      options = featuredParkOptions();
-      phase = 'ready';
-      pickTrail(A_LINE_RUSH);
-      dropIn();
-    });
+    const actions = summitActions(dropFeaturedALine);
     if (fromLift) actions.push(['Try Upper table', event => {
       if (confirmChoice(event)) openTablePractice(tap => openFeatured(id, { ...arrival, tap }));
     }]);
@@ -990,19 +1022,7 @@ function openFeatured(id: FeaturedId, arrival?: FeaturedArrival): void {
   const notice = surveyedOnBoard ? `${source()} · Edition from the village board` :
     fromLift ? 'Edition seen from the chair' : report?.frozen ? 'Frozen edition · Not live' : `${source()} · Checking GitHub…`;
   const card = featuredCard(describe(selected, notice), summitActions(() => {
-    const survey = selected.trail;
-    const { saved } = archiveTrail(store, survey);
-    const url = new URL(location.href);
-    for (const key of ['trail', 'demo', 'at', 'replay', 'challenge']) url.searchParams.delete(key);
-    if (!report?.frozen) url.searchParams.delete('edition');
-    url.searchParams.set('user', survey.owner);
-    url.searchParams.set('repo', survey.repo);
-    if (saved) url.searchParams.set('edition', trailVersion(survey));
-    history.replaceState(null, '', url);
-    reportTrail = report ? survey : undefined;
-    const activity: Activity = { kind: 'living', trail: 'living', living: survey };
-    if (landmark) followBoardLandmark(activity, landmark);
-    desk.ride(activity);
+    dropFeaturedRepo(selected.trail, report, landmark);
   }), [['Surveys & past editions', () => { leaveRepoReport(); desk.show('living'); }]], 'Trail details',
     report ? { action: [BACK_TO_REPORT, () => backToRepo(selected.trail)] } : undefined);
   const signal = desk.feature('drop', card.root);

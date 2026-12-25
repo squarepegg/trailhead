@@ -17,6 +17,7 @@ import type { Condition } from './mountain.ts';
 import { localName } from './locals.ts';
 import { raceVillage } from './landmarks.ts';
 import { hasLiftSummit, liftScenery } from './lift-scenery.ts';
+import { summitGateShot } from './gate-sign.ts';
 import { CANYON_BLUFF, CANYON_CREEK, CANYON_OUTPOST_X, CANYON_RETURN } from './canyon-return.ts';
 import { mountCustomScenery } from './blueprint-scenery.ts';
 import { traverseScenery } from './traverse-scenery.ts';
@@ -1096,6 +1097,9 @@ export class Scene3D {
   #dust: THREE.InstancedMesh | null = null;
   #course: Course | null = null;
   #run: View['run'] | null = null;
+  #gateOpening?: { run: View['run']; station: number };
+  readonly #chaseEye = new THREE.Vector3();
+  readonly #chaseAim = new THREE.Quaternion();
   readonly #quality = new URLSearchParams(location.search).get('q');
   readonly #touch = matchMedia('(any-pointer: coarse)');
   #low = false;
@@ -1433,6 +1437,11 @@ export class Scene3D {
     if (added) this.#dressInk();
   }
 
+  /** Only an explicit Drop in requests the gate shot; other starts keep their selected lens. */
+  openSummitGate(run: View['run']): void {
+    this.#gateOpening = { run, station: run.bike.x };
+  }
+
   render(v: View): void {
     if (!this.#course) return;
     const course = v.run.line;
@@ -1453,10 +1462,18 @@ export class Scene3D {
     const here = plan.at(b.x);
     const fall = wipeoutProgress(run);
     const fallen = fall !== null;
+    const opening = this.#gateOpening;
+    let gateShot = 0;
+    if (opening) {
+      if (opening.run === run && !fallen) {
+        gateShot = 1 - THREE.MathUtils.smoothstep(b.x - opening.station, .45, 7.5);
+      }
+      if (!gateShot) this.#gateOpening = undefined;
+    }
     // Cut to the outside of a crash. Never inherit eye height, roll or the
     // previous lens's damping across a toggle, checkpoint or a fresh run.
     const spectating = run.activity?.kind === 'room' && roomSpectating(run);
-    const helmet = !!(run.rush && v.helmet && !fallen && !spectating);
+    const helmet = !!(run.rush && v.helmet && !fallen && !spectating && !gateShot);
     if (this.#run !== run || (this.#fallen && !fallen) || this.#helmet !== helmet || spectating !== this.#spectating) {
       this.#spectating = spectating;
       this.#wide = 0;
@@ -1533,7 +1550,7 @@ export class Scene3D {
     }
 
     const cam = this.#camera;
-    const film = run.rush && (spectating ? 'trackside' : v.film);
+    const film = run.rush && !gateShot && (spectating ? 'trackside' : v.film);
     if (film) {
       if (film !== 'chase') this.#film ??= new Film(course, this.#ground!, this.#world!);
       if (this.#film?.frame(cam, spectating ? { ...v, film: 'trackside' } : v, here, this.#bike.root.position, fallen && !spectating)) {
@@ -1562,7 +1579,7 @@ export class Scene3D {
       const ease = this.#snapRoll ? 1 : 1 - Math.exp(-3.5 * dt);
       this.#flowFov += (6 * run.flow.level - this.#flowFov) * ease;
     }
-    if (run.rush && (!this.#customCamera || helmet || film)) {
+    if (run.rush && (!this.#customCamera || helmet || film || gateShot)) {
       const { offset, heading, braking, drift, compression, bank, tread } = run.rush;
       const { smoothstep, clamp } = THREE.MathUtils;
       // Read the bend through its exit. Integrated heading, not instantaneous
@@ -1693,6 +1710,18 @@ export class Scene3D {
       this.#snapRoll = false;
     } else {
       this.#sideCamera(v, course, here, dt);
+    }
+    if (gateShot) {
+      const { back, up, ahead, side, aimUp, fov } = summitGateShot;
+      const dx = Math.cos(here.h), dz = Math.sin(here.h), y = g.line(b.x);
+      this.#chaseEye.copy(cam.position);
+      this.#chaseAim.copy(cam.quaternion);
+      cam.position.set(here.x - dx * back, y + up, here.z - dz * back);
+      cam.lookAt(here.x + dx * ahead + dz * side, y + aimUp, here.z + dz * ahead - dx * side);
+      cam.position.lerp(this.#chaseEye, 1 - gateShot);
+      cam.quaternion.slerp(this.#chaseAim, 1 - gateShot);
+      cam.fov = THREE.MathUtils.lerp(cam.fov, fov(cam.aspect), gateShot);
+      cam.updateProjectionMatrix();
     }
     this.#draw(v, here, dt);
   }
