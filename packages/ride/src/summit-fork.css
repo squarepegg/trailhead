@@ -37,7 +37,7 @@
   -webkit-touch-callout: none; user-select: none;
 }
 .summit-fork button:focus-visible { outline: 2px solid #fff4d7; outline-offset: 2px; }
-.summit-fork [data-fork-shortcuts] { grid-area: shortcuts; }
+.summit-fork [data-fork-shortcuts] { grid-area: shortcuts; justify-self: end; }
 .summit-fork-deck {
   bottom: max(8px, env(safe-area-inset-bottom));
   width: auto; max-width: 490px; margin-inline: auto;
@@ -57,7 +57,22 @@
 @media (any-hover: hover) and (any-pointer: fine) {
   .summit-fork-holds kbd { display: inline; }
 }
+.summit-gate-panel {
+  position: absolute; inset: auto max(8px, env(safe-area-inset-right)) max(8px, env(safe-area-inset-bottom)) max(8px, env(safe-area-inset-left));
+  max-width: 364px; max-height: calc(100% - 64px); overflow: auto; overscroll-behavior: contain; touch-action: pan-y;
+  box-sizing: border-box; margin-inline: auto; padding: 8px; display: grid; gap: 6px;
+  border: 1px solid #ffedcc80; border-left: 4px solid #ff893c; border-radius: 8px;
+  background: #132c33f5; box-shadow: 0 3px #10293074;
+}
+.summit-gate-panel small { color: #ffba88; font-size: 10px; letter-spacing: .12em; text-transform: uppercase; }
+.summit-gate-panel h2 { margin: 0; font: italic 950 clamp(22px, 4vw, 28px)/1.04 system-ui, sans-serif; }
+.summit-gate-panel h2:focus { outline: none; }
+.summit-gate-panel p { margin: 3px 0 0; font-size: 12px; }
+.summit-gate-buttons { display: grid; grid-template-columns: 1fr 1fr; gap: 5px; }
+.summit-gate-buttons button { padding-inline: 3px; }
+.summit-fork [data-gate-drop] { background: #ffb477; border-color: #132c33; color: #132c33; }
+.summit-fork [data-gate-drop]:has(+ [hidden]) { grid-column: 1 / -1; }
 @media (min-width: 550px) {
   .summit-fork-hud { grid-template-columns: 1fr auto 1fr; grid-template-areas: 'title signs shortcuts'; }
-  .summit-fork [data-fork-shortcuts] { justify-self: end; }
+  .summit-gate-panel { margin-inline: auto 0; width: min(39%, 364px); }
 }

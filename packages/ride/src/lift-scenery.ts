@@ -4,6 +4,7 @@ import { CANYON_CREEK, CANYON_OUTPOST_X, CANYON_RETURN } from './canyon-return.t
 import type { Course } from './course.ts';
 import { riverRibbon } from './descent-scenery.ts';
 import { MEADOW_RUN } from './downhill.ts';
+import { gateSign, summitGateShot } from './gate-sign.ts';
 import { cedar, gold, props, steel, timber, white } from './park-life.ts';
 import { A_LINE_RUSH } from './rush.ts';
 
@@ -305,9 +306,18 @@ export function liftScenery(course: Course, at: Surface, board: Board, world: TH
   }), board);
   if (!summit) return;
 
+  const aLineGate = course.trail?.id === A_LINE_RUSH.id;
+  const gate = gateSign(aLineGate ? 'a-line-rush' : 'trailhead');
+  // At the ranked roll-in, negative d is screen left (x forward, z right).
+  // The sign belongs only to the scene, not to the course's ground or obstacles.
+  const gateX = 2 + summitGateShot.gateAhead;
+  gate.position.set(...at(gateX, -3.35));
+  gate.rotation.y = -course.plan.at(gateX).h - Math.PI / 2;
+  world.add(gate);
+
   // Past the timing shelter and away from the right-hand marshal and side deck.
   summitHut(frame(LIFT_SUMMIT, summitAnchor), board);
-  if (course.trail?.id === A_LINE_RUSH.id) {
+  if (aLineGate) {
     // Raise the marker above the foreground side deck on the steep drop-in.
     const distant = frame(merge.name, { x: 48, d: 6, yaw: .09, up: 3.3 });
     distant.scale.setScalar(1.45);

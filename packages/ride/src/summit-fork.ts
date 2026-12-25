@@ -1,17 +1,25 @@
 import type { LiftTrailId } from '@viz/core';
 import { mountSummitVista, type SummitVista } from './chair-vista.ts';
 import type { Course } from './course.ts';
+import { summitGateShot } from './gate-sign.ts';
 import { bindHoldButtons } from './hold-buttons.ts';
 import { FORK_BOUNDS, FORK_GATES, FORK_HUT, FORK_START, type ForkPose } from './summit-fork-layout.ts';
 import './summit-fork.css';
 
 export type { ForkPose } from './summit-fork-layout.ts';
+type GatePreview = {
+  note: string;
+  drop: () => void;
+  practice?: () => void;
+};
 export type SummitForkVisit = {
   courses: () => { trailhead: Course; aLine: Course };
   pose?: ForkPose;
-  gate: (id: LiftTrailId, pose: ForkPose, event?: MouseEvent) => void;
+  preview?: LiftTrailId;
+  gate: (id: LiftTrailId, pose: ForkPose) => GatePreview;
   shortcuts: (event?: MouseEvent) => void;
   accept: (event: MouseEvent) => boolean;
+  guard: (event: MouseEvent) => (next: MouseEvent) => boolean;
 };
 
 type Gate = (typeof FORK_GATES)[number];
@@ -84,7 +92,23 @@ export function openSummitFork(host: HTMLElement, visit: SummitForkVisit): () =>
         <button type="button" data-hold="brake" aria-keyshortcuts="S ArrowDown">Brake <kbd aria-hidden="true">S</kbd></button>
         <button type="button" data-hold="ride" aria-keyshortcuts="W ArrowUp Space">Ride <kbd aria-hidden="true">W</kbd></button>
       </div>
-    </footer>`;
+    </footer>
+    <section class="summit-gate-panel" data-fork-preview aria-label="Start gate preview" hidden>
+      <div><small>Summit · Start gate</small><h2 tabindex="-1" data-gate-title></h2><p data-gate-note></p></div>
+      <div class="summit-gate-buttons">
+        <button type="button" data-gate-drop>Drop in</button>
+        <button type="button" data-gate-practice>Try Upper table</button>
+        <button type="button" data-gate-back>Back to Summit fork</button>
+        <button type="button" data-gate-turn>Turn around</button>
+      </div>
+    </section>`;
+  const deck = dialog.querySelector<HTMLElement>('.summit-fork-deck')!;
+  const title = dialog.querySelector<HTMLElement>('.summit-fork-title')!;
+  const signs = dialog.querySelector<HTMLElement>('.summit-fork-signs')!;
+  const panel = dialog.querySelector<HTMLElement>('[data-fork-preview]')!;
+  const gateTitle = panel.querySelector<HTMLElement>('[data-gate-title]')!;
+  const gateNote = panel.querySelector<HTMLElement>('[data-gate-note]')!;
+  const practiceButton = panel.querySelector<HTMLButtonElement>('[data-gate-practice]')!;
   const status = dialog.querySelector<HTMLParagraphElement>('[data-fork-status]')!;
   const gateButton = dialog.querySelector<HTMLButtonElement>('[data-fork-gate]')!;
   const turnButton = dialog.querySelector<HTMLButtonElement>('[data-fork-turn]')!;
@@ -96,6 +120,8 @@ export function openSummitFork(host: HTMLElement, visit: SummitForkVisit): () =>
   const fingers = new Set<string>();
   const keys = new Map<string, string>();
   let vista: SummitVista | undefined;
+  let preview: GatePreview | undefined;
+  let accept = visit.accept;
   let frame = 0, last = 0, closed = false, escapePressed = false;
   let nearby: Gate | undefined, stopped = false;
 
@@ -137,7 +163,7 @@ export function openSummitFork(host: HTMLElement, visit: SummitForkVisit): () =>
   }
 
   function wake(): void {
-    if (frame || closed || !vista || document.hidden) return;
+    if (frame || closed || preview || !vista || document.hidden) return;
     last = performance.now();
     frame = requestAnimationFrame(tick);
   }
@@ -183,28 +209,71 @@ export function openSummitFork(host: HTMLElement, visit: SummitForkVisit): () =>
   }
 
   function shortcuts(event?: MouseEvent): void {
-    if (event && !visit.accept(event)) return;
+    if (event && !accept(event)) return;
     close();
     visit.shortcuts(event);
   }
 
-  shortcutsButton.addEventListener('click', shortcuts, options);
-  turnButton.addEventListener('click', event => {
-    if (!visit.accept(event)) return;
+  function showPreview(gate: Gate, event?: MouseEvent): void {
+    if (event) accept = visit.guard(event);
+    pose.roll = 0;
+    preview = visit.gate(gate.id, { ...pose });
+    clearControls();
+    gateTitle.textContent = gate.name;
+    gateNote.textContent = preview.note;
+    practiceButton.hidden = !preview.practice;
+    deck.hidden = title.hidden = signs.hidden = true;
+    panel.hidden = false;
+    vista?.render({ ...pose, x: gate.x, z: gate.z - summitGateShot.gateAhead, yaw: 0, roll: 0, gate: true });
+    gateTitle.focus({ preventScroll: true });
+  }
+
+  function turn(): void {
     clearControls();
     pose.speed = pose.roll = 0;
     pose.yaw = heading(pose.yaw + Math.PI);
     vista?.render(pose);
     publish();
-  }, options);
+  }
+
+  function leavePreview(rotate = false, event?: MouseEvent): void {
+    if (event) accept = visit.guard(event);
+    preview = undefined;
+    panel.hidden = true;
+    deck.hidden = title.hidden = signs.hidden = false;
+    if (rotate) turn();
+    else vista?.render(pose);
+    // Space should ride after either a keyboard or a pointer return.
+    title.querySelector<HTMLElement>('h2')!.focus({ preventScroll: true });
+  }
+
+  function back(): void {
+    if (preview) leavePreview();
+    else shortcuts();
+  }
+
+  shortcutsButton.addEventListener('click', shortcuts, options);
+  turnButton.addEventListener('click', event => { if (accept(event)) turn(); }, options);
   gateButton.addEventListener('click', event => {
     const gate = gateNear(pose);
-    if (!gate || pose.speed !== 0 || !visit.accept(event)) return;
-    const saved = { ...pose, roll: 0 };
-    close();
-    visit.gate(gate.id, saved, event);
+    if (gate && pose.speed === 0 && accept(event)) showPreview(gate, event);
   }, options);
-  dialog.addEventListener('cancel', event => { event.preventDefault(); shortcuts(); }, options);
+  panel.querySelector<HTMLButtonElement>('[data-gate-back]')!.addEventListener('click', event => {
+    if (preview && accept(event)) leavePreview(false, event);
+  }, options);
+  panel.querySelector<HTMLButtonElement>('[data-gate-turn]')!.addEventListener('click', event => {
+    if (preview && accept(event)) leavePreview(true, event);
+  }, options);
+  panel.querySelector<HTMLButtonElement>('[data-gate-drop]')!.addEventListener('click', event => {
+    if (!preview || !accept(event)) return;
+    // Keep this match cut in the current orientation. The normal ride can enter fullscreen on a later tap.
+    event.stopPropagation();
+    preview.drop();
+  }, options);
+  practiceButton.addEventListener('click', event => {
+    if (accept(event)) preview?.practice?.();
+  }, options);
+  dialog.addEventListener('cancel', event => { event.preventDefault(); back(); }, options);
   dialog.addEventListener('close', close, options);
   window.addEventListener('keydown', event => {
     if (event.altKey || event.metaKey || event.ctrlKey) return;
@@ -214,6 +283,7 @@ export function openSummitFork(host: HTMLElement, visit: SummitForkVisit): () =>
       if (!event.repeat) escapePressed = true;
       return;
     }
+    if (preview) return;
     const focused = document.activeElement;
     const activating = (event.code === 'Space' || event.code === 'Enter') && focused instanceof HTMLButtonElement;
     const control = activating ? focused.dataset.hold : bindings[event.code];
@@ -228,8 +298,8 @@ export function openSummitFork(host: HTMLElement, visit: SummitForkVisit): () =>
     event.stopImmediatePropagation();
     if (event.key === 'Escape' && escapePressed) {
       event.preventDefault();
-      // Own the full press so repeats cannot dismiss the shortcuts we open.
-      shortcuts();
+      // Own the full press so repeats cannot dismiss the screen we return to.
+      back();
     } else if (keys.delete(event.code)) {
       event.preventDefault();
       wake();
@@ -241,7 +311,9 @@ export function openSummitFork(host: HTMLElement, visit: SummitForkVisit): () =>
   publish();
   try {
     vista = mountSummitVista(dialog.querySelector<HTMLElement>('.summit-fork-vista')!, visit.courses());
-    vista.render(pose);
+    const gate = gateNear(pose);
+    if (gate && gate.id === visit.preview) showPreview(gate);
+    else vista.render(pose);
   } catch (error) {
     vista?.dispose();
     vista = undefined;

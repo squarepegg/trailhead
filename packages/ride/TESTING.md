@@ -103,8 +103,9 @@ After Meadow Run and the chair, offer Upper table without naming the move. Ask w
 popping. Note unaided recognition and voluntary retries separately. Check the two readings from the same start and exit, not
 which button was tapped, and confirm that practice never changes the rider's ranked results.
 For the Summit fork, ask riders to find either named start gate without pointing at the signs, then change their mind at the
-gate. Check that they can stop, turn and find the other trail on their phone before dropping. **Trail shortcuts** and **Skip
-to Summit** must still offer both direct drops.
+gate. Check that they can stop, open the panel without leaving the terrace, and turn to find the other trail on their phone.
+Check the matching sign and tread on either side of **Drop in**, and that the ranked clock stays stopped until that tap.
+**Trail shortcuts** and **Skip to Summit** must still offer both direct drops.
 
 ### Model playtest: feel and replayability
 

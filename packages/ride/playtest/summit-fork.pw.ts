@@ -1,18 +1,21 @@
-import { expect, test, type Locator, type Page } from '@playwright/test';
+import { expect, test, type JSHandle, type Locator, type Page } from '@playwright/test';
 import { shippedSurvey } from '../src/descent-pair.ts';
 import { MEADOW_RUN } from '../src/downhill.ts';
 import { livingCourse, trailVersion } from '../src/living.ts';
 import { buildTrail } from '../src/park.ts';
 import { Run } from '../src/run.ts';
+import { A_LINE_RUSH } from '../src/rush.ts';
 import { FORK_HUT } from '../src/summit-fork-layout.ts';
 import { idle, installClock, runTicks, sync } from './clock.ts';
 
 const forkPose = '[data-fork-x][data-fork-z][data-fork-yaw][data-fork-speed]';
 const included = shippedSurvey('squarepegg', 'trailhead')!;
 const meadowFinish = new Run(buildTrail(MEADOW_RUN)).finishX;
-const trailheadFinish = new Run(livingCourse({ kind: 'living', trail: 'living', living: included })).finishX;
-const aLine = { x: -10, z: -3, action: 'Open A-Line gate' };
-const trailhead = { x: 10, z: -3, action: 'Open trailhead gate' };
+const aLine = { x: -10, z: -3, action: 'Open A-Line gate', name: 'A-Line', shot: 'a-line',
+  finish: new Run(buildTrail(A_LINE_RUSH)).finishX } as const;
+const trailhead = { x: 10, z: -3, action: 'Open trailhead gate', name: 'trailhead', shot: 'trailhead',
+  finish: new Run(livingCourse({ kind: 'living', trail: 'living', living: included })).finishX } as const;
+type Gate = typeof aLine | typeof trailhead;
 
 test.skip(process.env.MOUNTAIN_BUILD !== '1', 'Uses the production dashboard and game on one origin');
 test.skip(({ browserName }) => browserName === 'firefox', 'Phone-browser coverage');
@@ -35,14 +38,17 @@ async function tap(scope: Page | Locator, name: string) {
   await control.tap();
 }
 
-const pose = (fork: Locator) => fork.evaluate(el => ({
+type Point = { x: number; z: number };
+type Pose = Point & { yaw: number; speed: number };
+type Terrace = { dialog: Element; canvas: HTMLCanvasElement | null };
+
+const pose = (fork: Locator): Promise<Pose> => fork.evaluate(el => ({
   x: Number(el.getAttribute('data-fork-x')),
   z: Number(el.getAttribute('data-fork-z')),
   yaw: Number(el.getAttribute('data-fork-yaw')),
   speed: Number(el.getAttribute('data-fork-speed')),
 }));
 
-type Point = { x: number; z: number };
 type Pointer = { down(point: { x: number; y: number }): Promise<unknown>; up(): Promise<unknown> };
 type Stop = { near: Point; radius: number } | { yaw: number } | 'rest';
 
@@ -86,7 +92,7 @@ async function face(pointer: Pointer, fork: Locator, yaw: number) {
 
 async function watchMeadow(page: Page) {
   return page.evaluateHandle(() => {
-    const ranked = /^trailhead\.(?:stamps\.v1|comparison-ride\.v1|ride2\.best|downhill\.v1|workshop\.v1)(?:\.|$)/;
+    const ranked = /^trailhead\.(?:stamps\.v1|editions\.v1|comparison-ride\.v1|ride2\.best|downhill\.v1|workshop\.v1)(?:\.|$)/;
     const readRanked = () => Object.entries(localStorage).filter(([key]) => ranked.test(key)).sort();
     const writes: string[] = [];
     const { setItem, removeItem, clear } = Storage.prototype;
@@ -108,11 +114,11 @@ async function watchMeadow(page: Page) {
   });
 }
 
-for (const { viewport, arrival } of [
-  { viewport: { width: 320, height: 568 }, arrival: 'natural' },
-  { viewport: { width: 844, height: 390 }, arrival: 'skip' },
+for (const { viewport, arrival, drop } of [
+  { viewport: { width: 320, height: 568 }, arrival: 'natural', drop: aLine },
+  { viewport: { width: 844, height: 390 }, arrival: 'skip', drop: trailhead },
 ] as const) {
-  test(`Summit fork: scout both gates by touch after ${arrival} arrival (${viewport.width}×${viewport.height})`, async ({ context, page }, info) => {
+  test(`Summit fork: scout both gates and drop into ${drop.name} by touch after ${arrival} arrival (${viewport.width}×${viewport.height})`, async ({ context, page }, info) => {
     await page.setViewportSize(viewport);
     await page.route('https://api.github.com/**', route => route.abort());
     await installClock(page);
@@ -145,18 +151,21 @@ for (const { viewport, arrival } of [
 
     const capture = (state: string) => page.screenshot({ path: info.outputPath(`${state}-${viewport.width}x${viewport.height}.png`) });
     const chair = page.getByRole('dialog', { name: 'Chair to Summit', exact: true });
-    const preview = page.locator('dialog[data-room=drop]');
+    const ordinary = page.locator('dialog[data-room=drop]');
     const fork = page.locator(forkPose);
+    const canvas = fork.locator('canvas');
+    const preview = fork.getByRole('region', { name: 'Start gate preview', exact: true });
     const noGateOrDrop = async () => {
       await expect(button(fork, aLine.action)).toBeHidden();
       await expect(button(fork, trailhead.action)).toBeHidden();
-      await expect(button(preview, 'Drop in')).toBeHidden();
+      await expect(preview).toBeHidden();
+      await expect(ordinary).toBeHidden();
     };
     const expectShortcuts = async () => {
-      await expect(preview.getByRole('heading', { name: 'A-Line', exact: true })).toBeVisible();
-      await expect(preview).toContainText('Summit · From Lift Plaza');
-      await touchTarget(button(preview, 'Drop in'));
-      await touchTarget(button(preview, 'Switch to trailhead'));
+      await expect(ordinary.getByRole('heading', { name: 'A-Line', exact: true })).toBeVisible();
+      await expect(ordinary).toContainText('Summit · From Lift Plaza');
+      await touchTarget(button(ordinary, 'Drop in'));
+      await touchTarget(button(ordinary, 'Switch to trailhead'));
       await expectOriginal();
     };
 
@@ -173,12 +182,12 @@ for (const { viewport, arrival } of [
       await expectShortcuts();
       await expect(fork).toBeHidden();
       await runTicks(page, 48);
-      await tap(preview, 'Ride the Summit fork');
+      await tap(ordinary, 'Ride the Summit fork');
     }
     await expect(chair).toBeHidden();
     await expect(fork).toBeVisible();
     await idle(page);
-    await expect(fork.locator('canvas')).toBeInViewport();
+    await expect(canvas).toBeInViewport();
     const signs = fork.getByRole('group', { name: 'Downhill directions' });
     for (const landmark of ['Merge Flags', 'Big Table']) {
       await expect(signs.getByText(landmark, { exact: true })).toBeInViewport({ ratio: .99 });
@@ -216,7 +225,7 @@ for (const { viewport, arrival } of [
     await expectShortcuts();
     await capture('fork-trail-shortcuts');
     await runTicks(page, 48);
-    await tap(preview, 'Ride the Summit fork');
+    await tap(ordinary, 'Ride the Summit fork');
     await expect(fork).toBeVisible();
     expect(await pose(fork)).toEqual(spawn);
     const cdp = context.browser()?.browserType().name() === 'chromium' ? await context.newCDPSession(page) : undefined;
@@ -228,7 +237,7 @@ for (const { viewport, arrival } of [
       up: () => page.mouse.up(),
     };
 
-    const rideToGate = async (gate: typeof aLine) => {
+    const rideToGate = async (gate: Gate) => {
       const from = await pose(fork);
       await face(pointer, fork, Math.atan2(gate.x - from.x, gate.z - from.z));
       await holdUntil(pointer, fork, 'Ride', { near: gate, radius: 2.6 });
@@ -241,8 +250,34 @@ for (const { viewport, arrival } of [
       const stopped = await pose(fork);
       expect(stopped.speed).toBe(0);
       expect(distance(stopped, gate)).toBeLessThan(3.3);
-      await expect(button(preview, 'Drop in')).toBeHidden();
+      await expect(preview).toBeHidden();
       return stopped;
+    };
+
+    const keepTerrace = () => fork.evaluateHandle((el): Terrace => ({ dialog: el, canvas: el.querySelector('canvas') }));
+    const expectTerrace = async (before: JSHandle<Terrace>) => {
+      expect(await fork.evaluate((el, prior) => el === prior.dialog && el.querySelector('canvas') === prior.canvas, before),
+        'the same terrace dialog and live canvas stay mounted').toBe(true);
+    };
+    const expectGate = async (gate: Gate, stopped: Pose) => {
+      await expect(fork).toBeVisible();
+      await expect(ordinary).toBeHidden();
+      await expect(preview.getByRole('heading', { name: gate.name, exact: true })).toBeVisible();
+      await expect(preview).toContainText('Summit · Start gate');
+      if (gate === trailhead) await expect(preview).toContainText('Edition seen from the chair');
+      await expect(canvas).toBeInViewport({ ratio: .99 });
+      await expect(preview).toBeInViewport({ ratio: .99 });
+      const panel = (await preview.boundingBox())!;
+      const view = (await canvas.boundingBox())!;
+      expect(panel.width * panel.height / (view.width * view.height), 'the gate panel leaves most of the vista open').toBeLessThan(.45);
+      expect(await canvas.evaluate((el, { x, y }) => document.elementFromPoint(x, y) === el,
+        { x: view.x + view.width / 2, y: view.y + view.height * .4 }), 'clear sightline through the middle of the terrace').toBe(true);
+      await touchTarget(button(preview, 'Drop in'));
+      await touchTarget(button(preview, 'Turn around'));
+      await touchTarget(button(preview, 'Back to Summit fork'));
+      await touchTarget(button(fork, 'Trail shortcuts'));
+      expect(await pose(fork), 'opening a gate does not move the stopped rider').toEqual(stopped);
+      await expectOriginal();
     };
 
     // Look left downhill toward the flags, then steer right toward the table sign.
@@ -250,60 +285,106 @@ for (const { viewport, arrival } of [
     expect(await pose(fork)).toMatchObject({ x: spawn.x, z: spawn.z, speed: 0 });
     const atALine = await rideToGate(aLine);
     await expect(button(fork, trailhead.action)).toBeHidden();
+    const aLineTerrace = await keepTerrace();
     await touchTarget(button(fork, aLine.action));
     await capture('fork-a-line-gate');
     await tap(fork, aLine.action);
-    await expect(fork).toBeHidden();
-    await expect(preview.getByRole('heading', { name: 'A-Line', exact: true })).toBeVisible();
-    await expect(preview).toContainText('Summit · Start gate');
-    await touchTarget(button(preview, 'Drop in'));
-    await runTicks(page, 48);
-    await tap(preview, 'Try Upper table');
-    await expect(preview.getByRole('heading', { name: 'Upper table', exact: true })).toBeVisible();
-    await expect(preview).toContainText(/unranked/i);
-    await capture('fork-upper-table');
-    await expectOriginal();
-    await tap(preview, 'Back to Summit');
-    await expect(preview.getByRole('heading', { name: 'A-Line', exact: true })).toBeVisible();
-    await runTicks(page, 48);
+    await expectGate(aLine, atALine);
+    await expectTerrace(aLineTerrace);
+    await capture('fork-a-line-preview');
+    await runTicks(page, 120, 4);
     const back = await touchTarget(button(preview, 'Back to Summit fork'));
     await page.touchscreen.tap(back.x, back.y);
     await page.touchscreen.tap(back.x, back.y);
-    await expect(fork).toBeVisible();
+    await expect(preview).toBeHidden();
+    await expect(ordinary).toBeHidden();
+    await expectTerrace(aLineTerrace);
     expect(await pose(fork), 'return to the stopped gate pose rather than the chair').toEqual(atALine);
+    await expectOriginal();
+
     await runTicks(page, 48);
-    await tap(fork, 'Turn around');
+    await tap(fork, aLine.action);
+    await page.keyboard.press('Escape');
+    await expect(preview).toBeHidden();
+    await expect(fork.getByRole('heading', { name: 'Summit fork' })).toBeFocused();
+    await expectTerrace(aLineTerrace);
+    await runTicks(page, 48);
+    await tap(fork, aLine.action);
+    await runTicks(page, 48);
+    await tap(preview, 'Turn around');
     const turned = await pose(fork);
     expect(turned).toMatchObject({ x: atALine.x, z: atALine.z, speed: 0 });
     expect(Math.cos(turned.yaw - atALine.yaw), 'face the opposite direction without rolling').toBeCloseTo(-1);
     await expect(button(fork, aLine.action)).toBeVisible();
-    await expect(button(preview, 'Drop in')).toBeHidden();
-    await rideToGate(trailhead);
+    await expect(preview).toBeHidden();
+    await expectTerrace(aLineTerrace);
+    await aLineTerrace.dispose();
+
+    await runTicks(page, 48);
+    await tap(fork, aLine.action);
+    await runTicks(page, 48);
+    await tap(preview, 'Try Upper table');
+    await expect(preview).toBeHidden();
+    await expect(ordinary.getByRole('heading', { name: 'Upper table', exact: true })).toBeVisible();
+    await expect(ordinary).toContainText(/unranked/i);
+    await touchTarget(button(ordinary, 'Stay low'));
+    await touchTarget(button(ordinary, 'Pop for air'));
+    await capture('fork-upper-table');
+    await expectOriginal();
+    await tap(ordinary, 'Back to Summit');
+    await expectGate(aLine, turned);
+    await runTicks(page, 48);
+    await tap(preview, 'Back to Summit fork');
+    await expect(preview).toBeHidden();
+    expect(await pose(fork)).toEqual(turned);
+
+    const atTrailhead = await rideToGate(trailhead);
     await expect(button(fork, aLine.action)).toBeHidden();
+    const trailheadTerrace = await keepTerrace();
     await touchTarget(button(fork, trailhead.action));
     await capture('fork-trailhead-gate');
     await tap(fork, trailhead.action);
-    await expect(fork).toBeHidden();
-    await expect(preview.getByRole('heading', { name: 'trailhead', exact: true })).toBeVisible();
-    await expect(preview).toContainText('Summit · Start gate');
-    await expect(preview).toContainText('Edition seen from the chair');
+    await expectGate(trailhead, atTrailhead);
+    await expectTerrace(trailheadTerrace);
+    await capture('fork-trailhead-preview');
     await runTicks(page, 120, 4);
     await expectOriginal();
-    await capture('fork-trailhead-preview');
-    await original.dispose();
+
+    if (drop === aLine) {
+      await tap(preview, 'Back to Summit fork');
+      await expect(preview).toBeHidden();
+      await expectTerrace(trailheadTerrace);
+      expect(await pose(fork)).toEqual(atTrailhead);
+      const returned = await rideToGate(aLine);
+      await tap(fork, aLine.action);
+      await expectGate(aLine, returned);
+      await runTicks(page, 48);
+    }
+    await trailheadTerrace.dispose();
+    await expectOriginal();
 
     await tap(preview, 'Drop in');
-    await expect(preview).toBeHidden();
-    await expect(page).toHaveURL(url => url.searchParams.get('user') === included.owner &&
-      url.searchParams.get('repo') === included.repo && url.searchParams.get('edition') === trailVersion(included));
-    const start = await page.evaluate(() => {
+    await expect(fork).toBeHidden();
+    await expect(ordinary).toBeHidden();
+    if (drop === aLine) {
+      await expect(page).toHaveURL(`/ride/?trail=${A_LINE_RUSH.id}`);
+    } else {
+      await expect(page).toHaveURL(url => url.searchParams.get('user') === included.owner &&
+        url.searchParams.get('repo') === included.repo && url.searchParams.get('edition') === trailVersion(included));
+    }
+    const start = await original.evaluate(before => {
       const { run, ticks } = window.__ride;
-      return { survey: run?.activity?.living, x: run?.bike.x, time: run?.bike.time,
-        finish: run?.finishX, practice: run?.practice, section: run?.section, ticks };
+      return { fresh: run !== before.run, trail: run?.course.trail?.id, survey: run?.activity?.living, x: run?.bike.x,
+        speed: run?.startSpeed, time: run?.bike.time, finish: run?.finishX, practice: run?.practice, section: run?.section, ticks };
     });
-    expect(start).toEqual({ survey: included, x: 2, time: 0, finish: trailheadFinish, practice: false, section: undefined, ticks: 0 });
+    expect(start).toEqual({ fresh: true, trail: drop === aLine ? A_LINE_RUSH.id : 'living',
+      survey: drop === trailhead ? included : undefined, x: 2, speed: 12, time: 0, finish: drop.finish,
+      practice: false, section: undefined, ticks: 0 });
+    await original.dispose();
     await sync(page);
-    await runTicks(page, 24, 2);
+    await runTicks(page, 2, 2);
+    await capture(`fork-${drop.shot}-ranked-opening`);
+    await runTicks(page, 22, 2);
     const running = await page.evaluate(() => ({ ticks: window.__ride.ticks, time: window.__ride.run!.bike.time }));
     expect(running.ticks).toBe(24);
     expect(running.time).toBeGreaterThan(0);

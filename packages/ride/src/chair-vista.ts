@@ -2,6 +2,7 @@ import { LIFT_LANDMARKS, LIFT_ORANGE, LIFT_SUMMIT } from '@viz/core';
 import * as THREE from 'three';
 import { chairSag } from './chair-motion.ts';
 import type { Course } from './course.ts';
+import { gateSign, summitGateShot } from './gate-sign.ts';
 import { bigTable, bigTableAnchor, liftPlaza, mergeFlags, mergeFlagsAnchor, plazaGrip, summitHut, type LiftAnchor } from './lift-scenery.ts';
 import { props, steel, timber, white } from './park-life.ts';
 import { FORK_BOUNDS, FORK_GATES, FORK_HUT, FORK_START, type ForkPose } from './summit-fork-layout.ts';
@@ -11,8 +12,10 @@ export interface ChairVista {
   dispose(): void;
 }
 
+type SummitViewPose = ForkPose & { gate?: true };
+
 export interface SummitVista {
-  render(pose: ForkPose): void;
+  render(pose: SummitViewPose): void;
   dispose(): void;
 }
 
@@ -322,7 +325,7 @@ function release(scene: THREE.Scene) {
 }
 
 type HeightAt = (x: number, z: number) => number;
-type VistaSlope = { summit: THREE.Group; flags: THREE.Group; model: THREE.Group; heightAt: HeightAt };
+type VistaSlope = { summit: THREE.Group; flags: THREE.Group; model: THREE.Group; heightAt: HeightAt; row: Hillside['row'] };
 
 function mountain(scene: THREE.Scene, park: Park): VistaSlope {
   const table = bigTableAnchor(park.aLine);
@@ -351,7 +354,7 @@ function mountain(scene: THREE.Scene, park: Park): VistaSlope {
   summitHut(summit, board);
   mergeFlags(flags, board);
   bigTable(model, board);
-  return { summit, flags, model, heightAt };
+  return { summit, flags, model, heightAt, row: hill.row };
 }
 
 function mountVista<T>(
@@ -471,7 +474,7 @@ export function mountChairVista(host: HTMLElement, park: Park): ChairVista {
   });
 }
 
-function forkTread(scene: THREE.Scene, heightAt: HeightAt) {
+function forkTread(scene: THREE.Scene, heightAt: HeightAt, courseRow: Hillside['row']) {
   const positions: number[] = [], colors: number[] = [];
   const tint = new THREE.Color();
   const split = -17, start = FORK_START.z - 4;
@@ -505,8 +508,14 @@ function forkTread(scene: THREE.Scene, heightAt: HeightAt) {
     return [-w, w];
   }, 0xd5b584);
   for (const gate of FORK_GATES) {
-    strip(split, gate.z + 1.25, z => {
-      const mid = center(gate.x, z), w = half - .5 * smoothstep(z, gate.z, gate.z + 1.25);
+    const join = 39;
+    strip(split, join, z => {
+      let mid = center(gate.x, z), w = half - .5 * smoothstep(z, gate.z, gate.z + 1.25);
+      if (z > 7) {
+        const row = courseRow(z), blend = smoothstep(z, 7, join);
+        mid = lerp(mid, (gate.id === 'trailhead' ? row.l : row.r).x, blend);
+        w = lerp(w, .45, blend);
+      }
       return [mid - w, mid + w];
     }, gate.id === 'trailhead' ? 0xdcbc8c : 0xd7a771);
   }
@@ -518,69 +527,26 @@ function forkTread(scene: THREE.Scene, heightAt: HeightAt) {
 }
 
 function forkSigns(scene: THREE.Scene, heightAt: HeightAt) {
-  for (const { id, x, z, name, landmark, color } of FORK_GATES) {
-    const gate = new THREE.Group();
-    gate.name = `${name} · ${landmark}`;
-    gate.position.set(x, heightAt(x, z), z);
-    gate.rotation.y = Math.atan2(FORK_START.x - x, FORK_START.z - z);
+  for (const { id, x, z } of FORK_GATES) {
+    // Positive x is the rider's left when looking down the fork tread.
+    const signX = x + 2.7;
+    const gate = gateSign(id);
+    gate.position.set(signX, heightAt(signX, z), z);
+    gate.rotation.y = Math.PI;
     scene.add(gate);
-    const frame = props();
-    for (const side of [-1, 1]) {
-      frame.box(point(side * 2.13, 1.86, -.15), .24, 3.82, .29, timber);
-      frame.box(point(side * 2.13, .42, -.15), .29, .22, .33, orange);
-    }
-    frame.box(point(0, 3.53, -.15), 4.96, 2.92, .24, timber);
-    frame.draw(gate);
-
-    const panel = board(4.85, 2.78, (ctx, w, h) => {
-      ctx.fillStyle = '#15363b';
-      ctx.fillRect(0, 0, w, h);
-      ctx.fillStyle = color;
-      ctx.fillRect(0, 0, w, h * .045);
-      if (id === 'trailhead') {
-        for (const f of [.36, .54]) {
-          ctx.fillRect(f * w, .14 * h, .028 * w, .40 * h);
-          ctx.beginPath();
-          ctx.moveTo((f + .028) * w, .14 * h);
-          ctx.lineTo((f + .15) * w, .22 * h);
-          ctx.lineTo((f + .118) * w, .25 * h);
-          ctx.lineTo((f + .15) * w, .31 * h);
-          ctx.lineTo((f + .028) * w, .28 * h);
-          ctx.closePath();
-          ctx.fill();
-        }
-      } else {
-        ctx.beginPath();
-        ctx.moveTo(.24 * w, .51 * h);
-        ctx.lineTo(.40 * w, .20 * h);
-        ctx.lineTo(.60 * w, .20 * h);
-        ctx.lineTo(.76 * w, .51 * h);
-        ctx.closePath();
-        ctx.fill();
-        ctx.fillStyle = '#91aabd';
-        ctx.fillRect(.40 * w, .37 * h, .20 * w, .14 * h);
-      }
-      ctx.textAlign = 'center';
-      ctx.textBaseline = 'middle';
-      ctx.fillStyle = color;
-      ctx.font = `900 ${h * .25}px system-ui`;
-      ctx.fillText(name.toUpperCase(), w / 2, h * .66, w * .94);
-      ctx.fillStyle = '#fff3d2';
-      ctx.font = `750 ${h * .18}px system-ui`;
-      ctx.fillText(landmark, w / 2, h * .87, w * .94);
-    });
-    panel.position.set(0, 3.53, -.02);
-    gate.add(panel);
   }
 
-  const railing = props(), edge = FORK_BOUNDS.zMax + 1.2;
-  const posts = [FORK_BOUNDS.xMin - .55, -9, -3, 3, 9, FORK_BOUNDS.xMax + .55];
-  for (let i = 0; i < posts.length; i++) {
-    const x = posts[i]!, y = heightAt(x, edge);
-    railing.box(point(x, y + .48, edge), .28, 1.21, .30, timber);
-    if (i === 0) continue;
-    const x0 = posts[i - 1]!, y0 = heightAt(x0, edge);
-    for (const h of [.41, .88]) railing.rail(point(x0, y0 + h, edge), point(x, y + h, edge), .17, timber);
+  const railing = props(), edge = 2;
+  // Leave the surveyed downhill exits open instead of railing across the dirt.
+  const rails = [[FORK_BOUNDS.xMin - .55, -12.4], [-7.6, 0, 7.6], [12.4, FORK_BOUNDS.xMax + .55]];
+  for (const posts of rails) {
+    for (let i = 0; i < posts.length; i++) {
+      const x = posts[i]!, y = heightAt(x, edge);
+      railing.box(point(x, y + .48, edge), .28, 1.21, .30, timber);
+      if (i === 0) continue;
+      const x0 = posts[i - 1]!, y0 = heightAt(x0, edge);
+      for (const h of [.41, .88]) railing.rail(point(x0, y0 + h, edge), point(x, y + h, edge), .17, timber);
+    }
   }
   const overlook = new THREE.Group();
   railing.draw(overlook);
@@ -609,17 +575,24 @@ function forkRider(scene: THREE.Scene) {
 }
 
 export function mountSummitVista(host: HTMLElement, park: Park): SummitVista {
-  return mountVista<ForkPose>(host, park, FORK_START, 55, 82, (scene, camera, { heightAt }) => {
-    forkTread(scene, heightAt);
+  return mountVista<SummitViewPose>(host, park, FORK_START, 55, 82, (scene, camera, { heightAt, row }) => {
+    forkTread(scene, heightAt, row);
     forkSigns(scene, heightAt);
     const rider = forkRider(scene);
     lift(scene, false)(0);
-    return ({ x, z, yaw, roll }) => {
+    return ({ x, z, yaw, roll, gate }, narrow) => {
       const y = heightAt(x, z), dx = Math.sin(yaw), dz = Math.cos(yaw);
       rider.position.set(x, y, z);
       rider.rotation.set(0, yaw, -roll, 'YXZ');
-      camera.position.set(x - dx * 7.6, y + 5.1, z - dz * 7.6);
-      camera.lookAt(x + dx * 14, y - .6, z + dz * 14);
+      const { back, up, ahead, side, aimUp, fov } = summitGateShot;
+      const lens = gate ? fov(camera.aspect) : lerp(55, 82, narrow);
+      if (camera.fov !== lens) {
+        camera.fov = lens;
+        camera.updateProjectionMatrix();
+      }
+      camera.position.set(x - dx * back, y + (gate ? up : 5.1), z - dz * back);
+      const offset = gate ? side : 0;
+      camera.lookAt(x + dx * ahead + dz * offset, y + aimUp, z + dz * ahead - dx * offset);
     };
   });
 }
