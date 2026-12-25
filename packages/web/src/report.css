@@ -155,6 +155,16 @@
 }
 #mountain-report.mr-standalone .mr-receipt strong { font-size: clamp(16px, 3.5vw, 21px); font-variant-numeric: tabular-nums; }
 #mountain-report.mr-standalone .mr-receipt small { flex-basis: 100%; margin: 0; }
+.village-report #mountain-report.mr-standalone { font-size: 14px; }
+.village-report #mountain-report.mr-standalone aside {
+  padding: 8px 12px 16px;
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
+}
+.village-report #mountain-report.mr-standalone .mr-lead { margin-top: 0; }
+.village-report #mountain-report.mr-standalone .mr-destinations { justify-content: flex-start; }
+.village-report #mountain-report.mr-standalone .mr-destinations .mr-ride { flex: 0 1 auto; min-height: 44px; }
 @media (min-width: 670px) {
   #mountain-report.mr-standalone .mr-destinations { justify-content: flex-start; }
   #mountain-report.mr-standalone .mr-destinations .mr-ride { flex: 0 1 auto; min-width: 170px; }

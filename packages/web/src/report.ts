@@ -21,6 +21,19 @@ const RECORD_LABELS = {
   best: 'New personal best', held: 'Personal best still stands', unavailable: 'Result not saved', unranked: 'Unranked lap',
 };
 
+function villageParentOrigin(ride: string): string | undefined {
+  if (window.parent === window) return;
+  const origin = new URL(ride).origin;
+  if (origin !== location.origin) {
+    // The unjoined dev servers run the report and ride on separate ports.
+    if (import.meta.env.DEV && document.referrer && new URL(document.referrer).origin === origin) return origin;
+    return;
+  }
+  try {
+    if (window.parent.location.origin === origin) return origin;
+  } catch { /* An unrelated cross-origin frame cannot opt into Village mode. */ }
+}
+
 function reportRoute(params: URLSearchParams) {
   const repo = params.get('repo');
   if (!repo || !/^[a-z0-9_.-]+$/i.test(repo) || repo === '.' || repo === '..') return;
@@ -143,6 +156,15 @@ export function mountReport(opts: { ride: string; inspect?: (v: ProjectView) => 
   const route = routeActive ? reportRoute(params) : undefined;
   const edition = params.get('edition');
   const boardLink = params.get('from') === 'board';
+  const village = route && boardLink && params.get('embed') === 'village' ? villageParentOrigin(ride) : undefined;
+  if (village) {
+    document.body.classList.add('village-report');
+    window.addEventListener('keydown', e => {
+      if (e.key !== 'Escape' || e.repeat) return;
+      e.preventDefault();
+      window.parent.postMessage({ type: 'trailhead:village-back' }, village);
+    });
+  }
   let receipt: RideReceipt | undefined;
   if (route && edition && !boardLink) {
     try { receipt = takeRideReceipt(window.sessionStorage, route.url, edition); } catch { /* No access to this tab's receipt. */ }
@@ -206,10 +228,12 @@ export function mountReport(opts: { ride: string; inspect?: (v: ProjectView) => 
     header.append(close);
     root.append(toggle);
   }
-  panel.append(header, status, warning, nav, tools, body);
+  if (village) panel.append(warning, body);
+  else panel.append(header, status, warning, nav, tools, body);
   root.append(panel);
   (opts.host ?? document.body).append(root);
   root.addEventListener('keydown', e => {
+    if (village) return;
     // Don't let typing in the report trigger the mountain's M/R/V shortcuts.
     e.stopPropagation();
     if (e.key === 'Escape' && !panel.hidden && (selected || routeActive || !standalone)) {
@@ -283,16 +307,30 @@ export function mountReport(opts: { ride: string; inspect?: (v: ProjectView) => 
     return pin;
   }
 
+  function rideLink(text: string, href: string, className = '') {
+    const a = link(text, href, className);
+    if (village) a.target = '_top';
+    return a;
+  }
+
   function destinations(links: { ride?: string; repo?: string }, featured = false) {
     const row = node('div', '', 'mr-row mr-destinations');
-    if (links.ride) row.append(link('Ride this trail', featured ? `${links.ride}&from=report` : links.ride, 'mr-ride'));
+    if (links.ride) {
+      const primary = rideLink('Ride this trail', featured ? `${links.ride}&from=report` : links.ride, 'mr-ride');
+      if (village) primary.addEventListener('click', e => {
+        if (e.defaultPrevented || e.button !== 0 || e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
+        e.preventDefault();
+        window.parent.postMessage({ type: 'trailhead:village-ride' }, village);
+      });
+      row.append(primary);
+    }
     if (links.repo) row.append(link('GitHub', links.repo));
     return row;
   }
 
   function detailLead(name: string, identity: string | undefined, links: { ride?: string; repo?: string }, featured: boolean, personal: readonly TrailStamp[]) {
     const lead = node('div', '', 'mr-lead');
-    lead.append(node('h2', name));
+    lead.append(node(village ? 'h1' : 'h2', name));
     if (identity) lead.append(node('small', identity, 'mr-identity'));
     const fromBoard = routeActive && route?.featured && boardLink;
     const pinned = fromBoard && edition && route && readEditions(storage, route.url).some(e => e.version === edition);
@@ -311,16 +349,18 @@ export function mountReport(opts: { ride: string; inspect?: (v: ProjectView) => 
     const key = projectKey(v);
     const links = reportLinks(v, demo, ride);
     const personal = stamps.get(key) ?? [];
-    const actions = node('div', '', 'mr-row');
-    actions.append(button(`‹ ${page}`, back), pinButton(v));
+    const actions = village ? undefined : node('div', '', 'mr-row');
+    actions?.append(button(`‹ ${page}`, back), pinButton(v));
     const state = node('p', `${v.stage} · ${decorationOf(v.condition).label}`, `mr-${v.condition ?? 'open'}`);
     if (standalone) {
       const direct = routeActive ? route : undefined;
       const identity = links.repo?.slice(GITHUB.length);
       const [owner = '', repo = ''] = identity?.split('/') ?? [];
-      body.append(detailLead(direct?.repo ?? (repo || v.name), direct?.identity ?? identity, links, isFeaturedRepo(owner, repo), personal), state, actions);
+      body.append(detailLead(direct?.repo ?? (repo || v.name), direct?.identity ?? identity, links, isFeaturedRepo(owner, repo), personal), state);
+      if (actions) body.append(actions);
     } else {
-      body.append(actions, node('h2', v.name), state, destinations(links));
+      if (actions) body.append(actions);
+      body.append(node('h2', v.name), state, destinations(links));
     }
     if (v.condition === 'closed' && links.ride) body.append(node('small', 'Closed for CI · still rideable.'));
     const news = history.changes(v);
@@ -344,7 +384,7 @@ export function mountReport(opts: { ride: string; inspect?: (v: ProjectView) => 
       body.append(log);
     }
     if (links.ride) trailHistory(v.url || v.path, links.ride, personal);
-    if (links.badge) body.append(badge(links.badge));
+    if (!village && links.badge) body.append(badge(links.badge));
   }
 
   function unavailableRepo() {
@@ -356,7 +396,8 @@ export function mountReport(opts: { ride: string; inspect?: (v: ProjectView) => 
     const query = route.featured ? rideQuery({ url: route.url, name: route.repo }, false) : null;
     const run = query ? ride + query : undefined;
     body.append(detailLead(route.repo, route.identity, { repo: route.demo ? undefined : route.url, ride: run }, route.featured, personal));
-    body.append(node('p', observedAt ? 'Repository details are not available in the current feed.' : 'Checking GitHub for repository details…'), button('‹ Trails', back));
+    body.append(node('p', observedAt ? 'Repository details are not available in the current feed.' : 'Checking GitHub for repository details…'));
+    if (!village) body.append(button('‹ Trails', back));
     if (run) trailHistory(route.url, run, personal);
   }
 
@@ -371,13 +412,13 @@ export function mountReport(opts: { ride: string; inspect?: (v: ProjectView) => 
       const result = node('b', stamp.release ? `${stamp.release} Cup · ${best(stamp)}` : best(stamp), 'mr-pb');
       result.title = `Edition ${stamp.version}`;
       row.append(result);
-      if (saved) row.append(link('Ride version', `${run}&edition=${encodeURIComponent(stamp.version)}`));
-      if (stamp.version.startsWith(`l2-${DOWNHILL_PHYSICS}-`) && stamp.challenge.startsWith('#line=')) row.append(link('Race ghost', ride + stamp.challenge));
+      if (saved) row.append(rideLink('Ride version', `${run}&edition=${encodeURIComponent(stamp.version)}`));
+      if (stamp.version.startsWith(`l2-${DOWNHILL_PHYSICS}-`) && stamp.challenge.startsWith('#line=')) row.append(rideLink('Race ghost', ride + stamp.challenge));
       archive.append(row, node('small', `${stamp.rider} · ${date(stamp.at)}`));
     }
     for (const edition of editions) {
       if (personal.some(s => s.version === edition.version)) continue;
-      archive.append(link(`Ride ${edition.release ?? edition.label} · ${edition.merges} merges`, `${run}&edition=${encodeURIComponent(edition.version)}`), node('small', date(edition.at)));
+      archive.append(rideLink(`Ride ${edition.release ?? edition.label} · ${edition.merges} merges`, `${run}&edition=${encodeURIComponent(edition.version)}`), node('small', date(edition.at)));
     }
     body.append(archive);
   }

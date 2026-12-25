@@ -21,6 +21,8 @@ On a drop from the board, a gold diamond links the notice to a sign on the appro
 without changing the survey or the ranked result.
 The board also offers short unranked comparisons: try a physically changed jump beside the archived section you last rode,
 or compare clean exit speeds on both lines of the same quiet bridge. Neither comparison changes your time or ghost.
+Read the repo report from the board and return to the same notice without riding down Main Street again. The report's ride
+shortcut opens the same survey and landmark; comparisons keep their measured exits or completed sections during that visit.
 
 The next decision needs people, not a feature count. Use the five-person playtest in `packages/ride/TESTING.md`.
 Measure dashboard comprehension separately from retry and return behavior. Don't infer retention from passing replays.

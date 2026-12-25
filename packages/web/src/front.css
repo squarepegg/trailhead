@@ -96,6 +96,9 @@
 .site-story .site-action:focus-visible { outline-color: #166cc5; }
 .site-story [data-lift-map] { display: block; max-width: 100%; height: auto; margin-top: 10px; }
 .site-report { padding-block: clamp(10px, 2vw, 18px) 28px; }
+.public-site.village-report { background: var(--site-paper); }
+.village-report .site-mast { display: none; }
+.village-report .site-report { width: 100%; padding: 0; }
 .overlook-home {
   position: fixed;
   top: max(12px, env(safe-area-inset-top));

@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import type { Desk } from './activity.ts';
 import { buildBase } from './base-park.ts';
+import { todayBoard } from './base-scenery.ts';
 import { controller } from './gamepad.ts';
 import { bindHoldButtons } from './hold-buttons.ts';
 import { type FieldNotes, rangeMap } from './range-map.ts';
@@ -9,7 +10,7 @@ import { makeScenery } from './range-scenery.ts';
 import { Hillside, RangeRide, SUMMIT, bridgeAt, clamp, grade, inGlade, lineAt, lines, marked, onSlab, startPose, type Drive } from './range-world.ts';
 import './range-ui.css';
 
-export type PlazaVisit = { board: (signal: AbortSignal) => HTMLElement; back: () => void };
+export type PlazaVisit = { board: (signal: AbortSignal) => HTMLElement; back: () => void; atBoard?: boolean };
 
 function district(ride: RangeRide, notes: FieldNotes, plaza: boolean) {
   const { x, y, z } = ride;
@@ -53,6 +54,7 @@ export function openRange(parent: HTMLElement, start: 'base' | 'summit', desk: D
   const ride = new RangeRide(hill, park, start, scenery.tree), pose = makeRider(scene), locals = makeLocals(scene, hill);
   const origin = visit ? { x: -5.8, y: 0, z: 3.8, yaw: 0, speed: 0 } : startPose(start);
   if (visit) ride.restore(origin);
+  if (visit?.atBoard) ride.restore({ x: todayBoard.x + 4, y: 0, z: todayBoard.z - 2, yaw: 0, speed: 0 });
   const ui = document.createElement('div');
   ui.className = plaza ? 'range-ui range-plaza' : 'range-ui';
   ui.innerHTML = `
@@ -144,6 +146,7 @@ export function openRange(parent: HTMLElement, start: 'base' | 'summit', desk: D
       event.preventDefault();
       closeBoard();
     };
+    dialog.onkeydown = event => event.stopPropagation();
     boardPanel = { dialog, lifetime };
     dialog.querySelector('main')!.append(visit.board(lifetime.signal));
     parent.append(dialog);
@@ -206,6 +209,7 @@ export function openRange(parent: HTMLElement, start: 'base' | 'summit', desk: D
   }
   window.addEventListener('keydown', event => {
     if (event.metaKey || event.altKey || event.ctrlKey) return;
+    if (boardPanel && !boardPanel.dialog.contains(document.activeElement)) return;
     if (event.code === 'Escape') {
       event.preventDefault();
       event.stopImmediatePropagation();
@@ -334,7 +338,10 @@ export function openRange(parent: HTMLElement, start: 'base' | 'summit', desk: D
     }
     frame = requestAnimationFrame(tick);
   };
-  frame = requestAnimationFrame(tick);
+  if (visit?.atBoard) {
+    tick(performance.now());
+    openBoard();
+  } else frame = requestAnimationFrame(tick);
   function dispose() {
     if (!live) return;
     live = false;

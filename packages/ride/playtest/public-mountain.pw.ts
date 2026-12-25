@@ -69,6 +69,21 @@ async function rollToVillageBoard(page: Page, result: Locator, capture?: (name: 
   return { board, range, read };
 }
 
+const boardReturn = 'Back to the Village board';
+
+async function openVillageReport(page: Page, board: Locator, repo: string) {
+  const rideUrl = page.url();
+  await usePhoneAction(board, 'See the repo change');
+  const dialog = page.getByRole('dialog', { name: 'Repository report', exact: true });
+  const iframe = 'iframe[title="Repository report"]';
+  await expect(dialog.locator(iframe)).toBeVisible();
+  const report = dialog.frameLocator(iframe).locator('#mountain-report');
+  await expect(report.getByRole('heading', { name: repo, exact: true })).toBeVisible();
+  await expect(page).toHaveURL(rideUrl);
+  await reachable(dialog.getByRole('button', { name: boardReturn, exact: true }));
+  return { dialog, report, frame: dialog.locator(iframe) };
+}
+
 async function parkFinish(page: Page) {
   await page.goto('/ride/');
   await page.locator('[data-featured="a-line-rush"]').tap();
@@ -364,6 +379,14 @@ test('a small phone can roll from canyon to the offline village board and keep t
   await reachable(board.getByRole('button', { name: 'Ride this line', exact: true }));
   await reachable(board.getByRole('button', { name: 'See the repo change', exact: true }));
   await page.screenshot({ path: info.outputPath('offline-trail-board.png') });
+  const canyonReport = await openVillageReport(page, board, survey.repo);
+  await canyonReport.dialog.getByRole('button', { name: boardReturn }).focus();
+  await page.keyboard.press('r');
+  await expect(canyonReport.dialog).toBeVisible();
+  await canyonReport.report.getByRole('link', { name: 'Ride this trail', exact: true }).focus();
+  await page.keyboard.press('Escape');
+  await expect(canyonReport.dialog).toBeHidden();
+  await expect(board).toBeVisible();
   await runTicks(page, 240, 2); // The rider must still be next to the board after reading.
   await page.keyboard.press('Escape');
   await expect(board).toBeHidden();
@@ -396,34 +419,97 @@ for (const next of ['Ride this line', 'See the repo change'] as const) {
     const github = await supplyGithub(page, Promise.resolve());
     github.publish();
     const result = await parkFinish(page);
-    await page.setViewportSize({ width: 844, height: 390 });
-    const { board } = await rollToVillageBoard(page, result);
-    const course = livingCourse({ kind: 'living', trail: 'living', living: github.source });
+    await page.setViewportSize(landscape);
+    const time = (await result.locator('time').innerText()).trim();
+    expect(time).toMatch(/^\d+:\d\d\.\d\d$/);
+    const receipt = () => page.evaluate(() => ({ outcome: window.__ride.recording()?.expect,
+      stamps: localStorage.getItem('trailhead.stamps.v1') }));
+    const saved = await receipt();
+    const { board, range } = await rollToVillageBoard(page, result);
+    const edition = trailVersion(github.source);
+    const course = surveyCourse(github.source);
     const section = course.stretches[0]!.sections.findIndex(part => part.pullRequest === freshMerge);
     const label = course.stretches[0]!.sections[section]?.label;
     if (!label) throw new Error(`Missing jump label for PR #${freshMerge}`);
     expect(label).toMatch(new RegExp(`^PR #${freshMerge} · .+$`));
     await expect(board.getByRole('heading', { name: label, exact: true })).toBeVisible();
     await expect(board.locator('[data-today-source]')).toHaveText('Live GitHub survey');
-    const target = board.getByRole('button', { name: next, exact: true });
-    await reachable(target);
     await page.screenshot({ path: info.outputPath('live-board-landscape.png') });
-    await target.tap();
     if (next === 'Ride this line') {
+      await usePhoneAction(board, next);
       await followBoardLine(page, github.source, section, label, async () => {
         await page.screenshot({ path: info.outputPath('merge-approach-landscape.png') });
       });
-    } else {
-      const report = page.locator('#mountain-report');
-      await expect(report.getByRole('heading', { name: 'trailhead', exact: true })).toBeVisible();
-      await expect(report.getByRole('region', { name: 'Ride result' })).toHaveCount(0);
-      const pr = report.getByRole('link', { name: `View PR #${freshMerge}`, exact: true });
-      await reachable(pr);
-      await expect(pr).toHaveAttribute('href', `${githubUrl}/pull/${freshMerge}`);
-      await expect(report.getByRole('link', { name: 'Ride this trail', exact: true }))
-        .toHaveAttribute('href', new RegExp(`edition=${trailVersion(github.source)}&from=report$`));
+      expect(new URL(page.url()).searchParams.get('edition')).toBe(edition);
+      return;
     }
-    expect(new URL(page.url()).searchParams.get('edition')).toBe(trailVersion(github.source));
+
+    const notice = board.locator('.today-board-notice');
+    const originalNotice = await notice.innerText();
+    const { dialog, report, frame } = await openVillageReport(page, board, 'trailhead');
+    const reportUrl = (await frame.getAttribute('src'))!;
+    expect(new URL(reportUrl).searchParams.get('edition')).toBe(edition);
+    await expect(report.getByRole('region', { name: 'Ride result' })).toHaveCount(0);
+    const pr = report.getByRole('link', { name: `View PR #${freshMerge}`, exact: true });
+    await pr.scrollIntoViewIfNeeded();
+    await reachable(pr);
+    await expect(pr).toHaveAttribute('href', `${githubUrl}/pull/${freshMerge}`);
+    await expect(report.getByRole('link', { name: 'Ride this trail', exact: true }))
+      .toHaveAttribute('href', new RegExp(`edition=${edition}&from=report$`));
+    const stats = range.locator('output');
+    const parked = await stats.innerText();
+    await page.keyboard.down('w');
+    try {
+      await runTicks(page, 240, 2);
+    } finally {
+      await page.keyboard.up('w');
+    }
+    await expect(stats).toHaveText(parked);
+    await page.screenshot({ path: info.outputPath('village-merge-report-landscape.png') });
+    await usePhoneAction(dialog, boardReturn);
+    await expect(dialog).toBeHidden();
+    await expect(board.getByRole('heading', { name: label, exact: true })).toBeVisible();
+    await expect(notice).toHaveText(originalNotice, { useInnerText: true });
+    const escaped = await openVillageReport(page, board, 'trailhead');
+    await escaped.dialog.getByRole('button', { name: boardReturn }).focus();
+    await page.keyboard.press('Escape');
+    await expect(escaped.dialog).toBeHidden();
+    await expect(notice).toHaveText(originalNotice, { useInnerText: true });
+    // Returning from the report did not require moving the rider or abandon the completed lap.
+    await usePhoneAction(board, 'Back to Lift Plaza');
+    await expect(result.locator('time')).toHaveText(time);
+    expect(await receipt()).toEqual(saved);
+
+    const nextVisit = await rollToVillageBoard(page, result);
+    await expect(nextVisit.board.getByRole('heading', { name: label, exact: true })).toBeVisible();
+    const embedded = await openVillageReport(page, nextVisit.board, 'trailhead');
+    const offer = embedded.report.getByRole('link', { name: 'Ride this trail', exact: true });
+    await reachable(offer);
+    await offer.tap();
+    await expect(embedded.dialog).toBeHidden();
+    await expect(nextVisit.board).toBeHidden();
+    await expect(nextVisit.range).toBeHidden();
+    const preview = page.locator('dialog[data-room=drop] .featured-card');
+    await expect(preview.getByRole('heading', { name: 'trailhead', exact: true })).toBeVisible();
+    await expect(preview).toContainText('Edition from the village board');
+    await expect(preview.getByText(`◆ ${label} · Look for the gold diamond on the approach.`, { exact: true })).toBeVisible();
+    await runTicks(page, 60);
+    await usePhoneAction(preview, 'Drop in');
+    expect(new URL(page.url()).searchParams.get('edition')).toBe(edition);
+    const dropped = await page.evaluate(() => ({ survey: window.__ride.run?.activity?.living, ticks: window.__ride.ticks }));
+    expect(trailVersion(dropped.survey!)).toBe(edition);
+    expect(dropped.ticks).toBe(0);
+
+    // The very same report URL is public; a top-level visit has no Village board to go back to.
+    await page.goto(reportUrl);
+    const direct = page.locator('#mountain-report');
+    await expect(direct.getByRole('heading', { name: 'trailhead', exact: true })).toBeVisible();
+    await expect(page.getByText(boardReturn, { exact: true })).toHaveCount(0);
+    const directRide = direct.getByRole('link', { name: 'Ride this trail', exact: true });
+    await reachable(directRide);
+    await directRide.tap();
+    await expect(preview.getByRole('status')).toContainText('Frozen edition');
+    await expect(preview).not.toContainText('Look for the gold diamond on the approach.');
   });
 }
 
@@ -789,9 +875,27 @@ test('the stale offline village measures the real dirt and timber exits on the s
   expect(await stamps(page)).toBe(saved);
 
   await page.evaluate(async () => { if (document.fullscreenElement) await document.exitFullscreen(); });
+  await idle(page);
+  await usePhoneAction(result, boardReturn);
+  const progress = board.locator('[data-today-comparison-progress]');
+  const dirtReading = new RegExp(`Dirt roll\\s*·\\s*${dirt.speed} km/h`);
+  await expect(board.getByRole('heading', { name: 'The broken bridge', exact: true })).toBeVisible();
+  await expect(progress).toBeVisible();
+  await expect(progress).toContainText(dirtReading);
+  const embedded = await openVillageReport(page, board, survey.repo);
+  await expect(embedded.report.getByRole('region', { name: 'Ride result' })).toHaveCount(0);
+  await page.screenshot({ path: info.outputPath('village-bridge-report-portrait.png') });
+  await usePhoneAction(embedded.dialog, boardReturn);
+  await expect(embedded.dialog).toBeHidden();
+  await expect(board.getByRole('heading', { name: 'The broken bridge', exact: true })).toBeVisible();
+  await expect(progress).toBeVisible();
+  await expect(progress).toContainText(dirtReading);
+  await page.screenshot({ path: info.outputPath('village-bridge-progress-portrait.png') });
+
+  await page.evaluate(async () => { if (document.fullscreenElement) await document.exitFullscreen(); });
   await page.setViewportSize(landscape);
   await idle(page);
-  await usePhoneAction(result, 'Try Broken timber');
+  await usePhoneAction(board, 'Try the bridge');
   await steerBridge(page, await expectComparisonStart(page, survey, section), true);
   const timber = await readExit();
   expect(timber).toMatchObject({ finished: true, crashes: 0, line: 'Broken timber', missed: null });

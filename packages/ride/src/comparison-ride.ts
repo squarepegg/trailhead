@@ -10,6 +10,7 @@ export interface ComparisonSession {
   offer: TrailComparison;
   tried: Set<ComparisonSide>;
   exits: Partial<Record<BridgeLine, number>>;
+  backToBoard: () => void;
 }
 export interface ComparisonAttempt {
   session: ComparisonSession;
@@ -44,7 +45,15 @@ export function comparisonReceipt(run: Run, attempt: ComparisonAttempt,
   function action(label: string, go: () => void) {
     const button = element('button', label, actions.childElementCount ? undefined : 'primary');
     button.type = 'button';
-    button.onclick = go;
+    // A thumb released after the finish may click at the old steering position.
+    let pressed = false;
+    button.onpointerdown = () => { pressed = true; };
+    button.onpointercancel = () => { pressed = false; };
+    button.onclick = event => {
+      const activate = !event.detail || pressed;
+      pressed = false;
+      if (activate) go();
+    };
     actions.append(button);
   }
   root.append(element('small', 'Unranked section', 'comparison-kicker'));
@@ -84,6 +93,7 @@ export function comparisonReceipt(run: Run, attempt: ComparisonAttempt,
     action('Try this section', () => retry('current'));
     if (side === 'previous') action('Ride the old section', () => retry('previous'));
   }
+  action('Back to the Village board', session.backToBoard);
   root.append(actions);
   return root;
 }
