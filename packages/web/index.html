@@ -29,7 +29,19 @@
           <a id="site-news" class="site-action" href="?report=changes&amp;user=squarepegg">See what changed</a>
         </div>
       </section>
-      <article class="site-story" aria-labelledby="site-featured">
+      <article id="site-today" class="site-story site-notice" aria-labelledby="site-today-title" hidden>
+        <h2 id="site-today-title">Today on the Mountain</h2>
+        <p id="site-today-kind" class="site-kicker"></p>
+        <h3 class="site-notice-title"><span aria-hidden="true">◆</span><span id="site-today-landmark"></span></h3>
+        <p id="site-today-detail"></p>
+        <small id="site-today-source"></small>
+        <div class="site-actions">
+          <a id="site-today-ride" class="site-action site-action-primary">Ride this line</a>
+          <a id="site-today-report" class="site-action"></a>
+        </div>
+        <div id="site-today-map"></div>
+      </article>
+      <article id="site-featured-story" class="site-story" aria-labelledby="site-featured">
         <p class="site-kicker">Featured trail</p>
         <h2 id="site-featured">Trailhead</h2>
         <p class="site-repo">squarepegg/trailhead</p>

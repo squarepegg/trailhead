@@ -21,7 +21,7 @@ export function githubOwner(url: string): string | null {
 export function isFeaturedRepo(owner: string, repo: string): boolean {
   if (owner.toLowerCase() !== 'squarepegg') return false;
   const name = repo.toLowerCase();
-  return name === 'trailhead' || name === 'event-flow';
+  return name === 'trailhead' || name === 'event-flow' || name === 'streaming-ops';
 }
 
 /** Return to a repo report, optionally pointing at the exact edition just ridden. */

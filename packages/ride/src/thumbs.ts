@@ -1,4 +1,5 @@
 import type { Controls } from './bike.ts';
+import { bindFullscreen } from './game-mode.ts';
 import { bindHoldButtons } from './hold-buttons.ts';
 import type { Keys } from './input.ts';
 import './thumbs.css';
@@ -10,11 +11,17 @@ const WHIP: Move = ['KeyZ', 'Whip', 'Whip'], BARSPIN: Move = ['KeyX', 'Barspin',
 const TABLE: Move = ['KeyT', 'Table', 'Tabletop'];
 
 const touch = globalThis.matchMedia?.('(any-pointer: coarse)');
+
+export function hasRideTouch(): boolean {
+  return touch?.matches ?? false;
+}
+
 /** The same advice in the words on the buttons. A phone has no Space, X or T. */
 export function touchWords(text: string): string {
-  if (!touch?.matches) return text;
+  if (!hasRideTouch()) return text;
   return text.replace('X barspin · hold T tabletop', 'Barspin or Table')
     .replace(/\bSpace\b/g, 'Crouch')
+    .replace('S BRAKE', 'BRAKE')
     .replace('A TO CATCH', 'STEER LEFT TO CATCH')
     .replace('D TO CATCH', 'STEER RIGHT TO CATCH');
 }
@@ -33,6 +40,7 @@ export function mountThumbs(keys: Keys, restart: () => void, leave: () => void, 
     </div>
     <nav aria-label="Ride menu"><button data-retry>Retry</button><button data-exit aria-label="Leave ride">Exit</button>
       <button data-view aria-label="First-person view" aria-pressed="false">POV</button>
+      <button data-fullscreen hidden>Full screen</button>
       <button data-section-retry hidden></button></nav>
     <div class="thumb-actions" role="group" aria-label="Ride and tricks">
       <button data-upper></button><button data-side></button><button data-hold="Space">Crouch</button>
@@ -102,6 +110,7 @@ export function mountThumbs(keys: Keys, restart: () => void, leave: () => void, 
   section.onclick = retry(retrySection);
   root.querySelector<HTMLButtonElement>('[data-exit]')!.onclick = leave;
   view.onclick = switchView;
+  const leaveFullscreen = bindFullscreen(root.querySelector<HTMLButtonElement>('[data-fullscreen]')!);
 
   function assign(button: HTMLButtonElement, move: Move) {
     // A held button keeps its job until it is let go, so a sprint off a lip never turns into a trick.
@@ -116,7 +125,7 @@ export function mountThumbs(keys: Keys, restart: () => void, leave: () => void, 
     /** `air`: high enough to trick, so Sprint and Brake give their places to the tricks.
      * `pop`: the bike rides low by itself, so the big button only loads a jump. */
     show(active: boolean, air: boolean, firstPerson: boolean, pop: boolean, sectionName: string | undefined, sectionOnly: boolean) {
-      const hide = !active || !touch.matches;
+      const hide = !active || !hasRideTouch();
       if (!hide) {
         // A whip needs a side to go to; with the stick centred the same button spins the bars.
         assign(upper, !air ? SPRINT : Math.abs(steer) > .3 ? WHIP : BARSPIN);
@@ -135,6 +144,7 @@ export function mountThumbs(keys: Keys, restart: () => void, leave: () => void, 
       if (root.hidden === hide) return;
       root.hidden = hide;
       if (hide) {
+        leaveFullscreen?.();
         clearStick();
         clearButtons();
       }

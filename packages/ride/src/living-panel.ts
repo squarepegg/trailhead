@@ -1,4 +1,7 @@
-import { DAY_MS, Demo, readEditions, readHealthCache, readStamps, type StorageLike, type TrailStamp } from '@viz/core';
+import {
+  DAY_MS, Demo, LIVING_SURVEY_CAPACITY as CAPACITY, LIVING_SURVEY_KEY as KEY, readEditions, readHealthCache,
+  readLivingSurveys as saved, readStamps, type LivingSurveyEntry as Entry, type StorageLike, type TrailStamp,
+} from '@viz/core';
 import type { Desk } from './activity.ts';
 import { discover, survey, surveyByName, trailState, validSnapshot, type LivingTrail, type Repository } from './living-data.ts';
 import { fromView, trailVersion } from './living.ts';
@@ -11,21 +14,7 @@ import { STEP } from './bike.ts';
 import { raceClock } from './mountain.ts';
 import type { Run } from './run.ts';
 
-const KEY = 'trailhead.living.v1';
-const CAPACITY = 12;
 const FEATURE_DATE = new Intl.DateTimeFormat(undefined, { timeZone: 'UTC' });
-type Entry = { trail: LivingTrail; best: number | null };
-
-function saved(store: StorageLike | undefined): Entry[] {
-  try {
-    const raw = store?.getItem(KEY);
-    if (!raw || raw.length > 32_768) return [];
-    const rows: unknown = JSON.parse(raw);
-    if (!Array.isArray(rows) || rows.length > CAPACITY) return [];
-    return rows.filter((row): row is Entry => row && validSnapshot(row.trail) && !row.trail.race &&
-      (row.best === null || Number.isFinite(row.best) && row.best > 0));
-  } catch { return []; } // Unavailable storage must not prevent an online survey.
-}
 
 function save(store: StorageLike | undefined, entries: Entry[]) {
   if (!store) return false;
@@ -81,17 +70,18 @@ function changes(old: LivingTrail, next: LivingTrail) {
 
 function addSources(root: HTMLElement, t: LivingTrail) {
   const url = trailUrl(t);
-  if (!t.demo && t.prs?.length && !(t.descent && isQuiet(t))) {
+  const prs = t.descent === 'spillway' ? t.prs?.slice(-1) : t.prs;
+  if (!t.demo && prs?.length && !(t.descent && isQuiet(t))) {
     const sources = document.createElement('details');
     const title = document.createElement('summary');
-    title.textContent = 'What built these jumps?';
+    title.textContent = t.descent === 'spillway' ? 'What shaped Tailrace?' : 'What built these jumps?';
     sources.append(title);
-    for (const pr of t.prs) {
+    for (const pr of prs) {
       const a = document.createElement('a');
       a.href = `${url}/pull/${pr.number}`;
       a.rel = 'noopener noreferrer';
       a.target = '_blank';
-      a.textContent = `${t.descent ? 'Merge jump' : 'Merge table'} · PR #${pr.number} · ${new Date(pr.merged).toLocaleDateString()}`;
+      a.textContent = `${t.descent === 'spillway' ? 'Tailrace' : t.descent ? 'Merge jump' : 'Merge table'} · PR #${pr.number} · ${new Date(pr.merged).toLocaleDateString()}`;
       sources.append(document.createElement('br'), a);
     }
     root.append(sources);
@@ -135,6 +125,11 @@ export interface FeaturedSurvey {
 
 function featureNote(t: LivingTrail) {
   const state = trailState(t);
+  if (t.descent === 'spillway') {
+    const pr = t.prs?.at(-1);
+    return isQuiet(t) ? `${state} · Sluice gate · Quiet since ${FEATURE_DATE.format(t.pushed)}` :
+      `${state} · Tailrace${pr ? ` · Shaped by merged PR #${pr.number}` : ''}`;
+  }
   if (isQuiet(t)) {
     const pushed = t.health ? t.health.pushedAt : t.pushed;
     return `${state} · Backcountry canyon · ${pushed === null ? 'No public push date' : `Last push ${FEATURE_DATE.format(pushed)}`}`;
@@ -143,7 +138,7 @@ function featureNote(t: LivingTrail) {
   return `${state} · ${pr ? `Latest merged PR #${pr.number} (${FEATURE_DATE.format(pr.merged)}) shapes a jump on this line` : 'No merged PRs in this survey'}`;
 }
 
-function describeFeatured(trail: LivingTrail, store: StorageLike | undefined, source: FeaturedSurvey['source']): FeaturedSurvey {
+export function describeFeatured(trail: LivingTrail, store: StorageLike | undefined, source: FeaturedSurvey['source']): FeaturedSurvey {
   const url = trailUrl(trail).toLowerCase();
   const version = trailVersion(trail);
   let best: number | undefined;
@@ -172,6 +167,8 @@ function describeFeatured(trail: LivingTrail, store: StorageLike | undefined, so
 export function frozenFeaturedSurvey(owner: string, repo: string, version: string, store: StorageLike | undefined): FeaturedSurvey | undefined {
   const trail = edition(store, `https://github.com/${owner}/${repo}`, version);
   if (trail?.descent && !trail.race) return describeFeatured(trail, store, 'saved');
+  const included = shippedSurvey(owner, repo);
+  if (included && trailVersion(included) === version) return describeFeatured(included, store, 'included');
 }
 
 /** Browsing the mountain only reads local data. The latest saved featured line is available offline. */

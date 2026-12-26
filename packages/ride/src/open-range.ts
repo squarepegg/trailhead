@@ -7,6 +7,8 @@ import { bindHoldButtons } from './hold-buttons.ts';
 import { type FieldNotes, rangeMap } from './range-map.ts';
 import { makeLocals, makeRider } from './range-rider.ts';
 import { makeScenery } from './range-scenery.ts';
+import { lowPowerRide, rideQuality } from './ride-quality.ts';
+import { bindTrailMap } from './trail-map-panel.ts';
 import { Hillside, RangeRide, SUMMIT, bridgeAt, clamp, grade, inGlade, lineAt, lines, marked, onSlab, startPose, type Drive } from './range-world.ts';
 import './range-ui.css';
 
@@ -47,8 +49,8 @@ function disposeScene(scene: THREE.Scene, renderer: THREE.WebGLRenderer) {
 
 export function openRange(parent: HTMLElement, start: 'base' | 'summit', desk: Desk, visit?: PlazaVisit): () => void {
   const plaza = !!visit, coarse = matchMedia('(pointer: coarse)').matches;
-  const lowCost = plaza && coarse;
-  const renderer = new THREE.WebGLRenderer({ antialias: !lowCost, powerPreference: 'high-performance' });
+  const lowCost = lowPowerRide() || (plaza && coarse && rideQuality() === 'auto');
+  const renderer = new THREE.WebGLRenderer({ antialias: !lowCost, powerPreference: lowCost ? 'low-power' : 'high-performance' });
   const scene = new THREE.Scene(), camera = new THREE.PerspectiveCamera(60, 1, .08, 430);
   const hill = new Hillside(), scenery = makeScenery(scene, hill, plaza), park = buildBase(scene, desk, visit && openBoard);
   const ride = new RangeRide(hill, park, start, scenery.tree), pose = makeRider(scene), locals = makeLocals(scene, hill);
@@ -65,7 +67,8 @@ export function openRange(parent: HTMLElement, start: 'base' | 'summit', desk: D
       <section><h2>Field notes</h2><p class="range-legend"></p><p class="range-found"></p>
         <p>White tracks are yours. Follow the creek under the bridges. Two old lines lie beyond the marked routes.</p>
         <h3>Retry pins</h3><div class="range-pins"></div><button data-key="Home">Start point</button>
-        <button data-key="KeyM">M · Ride on</button></section></aside>
+        <button data-key="KeyM">M · Ride on</button></section>
+      ${plaza ? '<button type="button" data-trail-map-trigger aria-haspopup="dialog">Trail map</button>' : ''}</aside>
     <footer><div class="range-callout" role="status"></div><button class="range-action" data-key="KeyE"></button>
       <div class="range-hint"></div><nav><button data-key="KeyP">P · Pin</button><button data-key="KeyR">R · Retry</button>
       <span>W pedal &nbsp; S brake &nbsp; A/D steer &nbsp; Shift push / pump &nbsp; Space jump &nbsp; F tabletop</span></nav>
@@ -105,6 +108,20 @@ export function openRange(parent: HTMLElement, start: 'base' | 'summit', desk: D
     clearTouch();
     controls.jump = false;
   }
+  const trailMap = plaza ? bindTrailMap(ui, ui.querySelector<HTMLButtonElement>('[data-trail-map-trigger]')!, 'village', {
+    signal,
+    accept: () => !large && !boardPanel,
+    pause() {
+      clearInputs();
+      padNeedsRelease = true;
+      previousButtons = 0;
+      cancelAnimationFrame(frame);
+    },
+    resume() {
+      last = performance.now();
+      frame = requestAnimationFrame(tick);
+    },
+  }) : undefined;
   function backToPlaza() {
     if (!visit || !live) return;
     dispose();
@@ -208,7 +225,7 @@ export function openRange(parent: HTMLElement, start: 'base' | 'summit', desk: D
     } else if (code === 'Space') controls.jump = true;
   }
   window.addEventListener('keydown', event => {
-    if (event.metaKey || event.altKey || event.ctrlKey) return;
+    if (trailMap?.handleKey(event) || event.metaKey || event.altKey || event.ctrlKey) return;
     if (boardPanel && !boardPanel.dialog.contains(document.activeElement)) return;
     if (event.code === 'Escape') {
       event.preventDefault();
@@ -222,7 +239,9 @@ export function openRange(parent: HTMLElement, start: 'base' | 'summit', desk: D
     keys.add(event.code);
     if (!event.repeat) press(event.code);
   }, { capture: true, signal });
-  window.addEventListener('keyup', event => keys.delete(event.code), { signal });
+  window.addEventListener('keyup', event => {
+    if (!trailMap?.handleKey(event)) keys.delete(event.code);
+  }, { capture: true, signal });
   window.addEventListener('blur', clearInputs, { signal });
   ui.addEventListener('click', event => {
     const data = (event.target as Element).closest('button')?.dataset;
@@ -311,6 +330,7 @@ export function openRange(parent: HTMLElement, start: 'base' | 'summit', desk: D
     if (notice.textContent !== note) notice.textContent = note;
   }
   const tick = (time: number) => {
+    if (trailMap?.open) return;
     const dt = clamp((time - last) / 1000, 0, .08);
     last = time;
     input();

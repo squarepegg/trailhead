@@ -2,14 +2,14 @@ import { liftMap, LIFT_LANDMARKS, LIFT_TRAIL_NAMES, type LiftPlace } from '@viz/
 import { raceClock } from './mountain.ts';
 import './featured-flow.css';
 
-export const FEATURED = ['event-flow', 'trailhead', 'a-line-rush'] as const;
+export const FEATURED = ['event-flow', 'trailhead', 'a-line-rush', 'streaming-ops'] as const;
 export type FeaturedId = typeof FEATURED[number];
 export type FeaturedRepo = Exclude<FeaturedId, 'a-line-rush'>;
 export type FeaturedReceiptId = FeaturedId | 'meadow-run';
 
 export function featuredTitle(id: FeaturedReceiptId): string {
   if (id === 'meadow-run') return 'Meadow Run';
-  return id === 'event-flow' ? id : LIFT_TRAIL_NAMES[id];
+  return id === 'event-flow' || id === 'streaming-ops' ? id : LIFT_TRAIL_NAMES[id];
 }
 
 export type FeaturedAction = readonly [label: string, activate: (event: MouseEvent) => void, retry?: boolean];
@@ -76,13 +76,13 @@ export function featuredCard(initial: Card, actions: readonly FeaturedAction[], 
     (report.prominent ? root : row).append(back);
   }
   const { id, place } = initial;
-  if (place) {
+  if (place || id === 'streaming-ops' || id === 'event-flow') {
     const loop = node('div', 'featured-loop');
     loop.innerHTML = liftMap(place, id);
     root.append(row, loop);
     if (place === 'summit') root.append(notice);
     root.append(detail);
-    if (place === 'plaza') root.append(notice);
+    if (place !== 'summit') root.append(notice);
   } else if (report?.prominent || initial.waypoint) root.append(row, detail, notice);
   else root.append(detail, notice, row);
   if (more.length) {

@@ -1,28 +1,36 @@
-// `lock` is missing from TypeScript's DOM types, and from every browser on iOS.
-type Orientation = ScreenOrientation & { lock?(to: 'landscape'): Promise<void> };
-
-const phone = matchMedia('(hover: none) and (pointer: coarse)');
-const installed = matchMedia('(display-mode: fullscreen)');
-
 /** A browser tab on iPhone or iPad: only a Home Screen launch can hide the browser there. */
-export const needsHomeScreen = 'standalone' in navigator && navigator.standalone === false;
+export const needsHomeScreen = typeof navigator !== 'undefined' && 'standalone' in navigator && navigator.standalone === false;
 
-async function enter() {
-  const orientation = screen.orientation as Orientation | undefined;
-  if (!orientation?.lock || document.fullscreenElement || installed.matches) return;
-  try {
-    await document.documentElement.requestFullscreen({ navigationUI: 'hide' });
-    await orientation.lock('landscape');
-  } catch {
-    // The browser may refuse either one. The ride works in a tab and in portrait too.
+/** Only this control can enter fullscreen. The rider keeps their chosen orientation. */
+export function bindFullscreen(button: HTMLButtonElement): (() => void) | undefined {
+  if (!document.fullscreenEnabled || matchMedia('(display-mode: fullscreen)').matches) return;
+  const root = document.documentElement;
+  let pending = false;
+  const update = () => {
+    button.setAttribute('aria-pressed', String(document.fullscreenElement === root));
+  };
+  async function setFullscreen(enter: boolean) {
+    if (pending) return;
+    pending = true;
+    try {
+      if (enter) await root.requestFullscreen({ navigationUI: 'hide' });
+      // The ride can end while the browser is still granting the request.
+      if ((!enter || button.closest('[hidden]')) && document.fullscreenElement === root) await document.exitFullscreen();
+    } catch {
+      // A browser or embed can refuse the request; continue riding in the tab.
+    } finally {
+      pending = false;
+    }
   }
-}
-
-/**
- * Fill a phone's screen with the game, sideways. Browsers only allow this from a tap, so any tap
- * during a ride does it, which also brings it back after an accidental swipe out.
- */
-export function mountGameMode(riding: () => boolean) {
-  // Buttons start the ride in their own handlers, before the click bubbles up to here.
-  addEventListener('click', () => { if (phone.matches && riding()) void enter(); });
+  document.addEventListener('fullscreenchange', update);
+  button.addEventListener('keydown', event => {
+    if (event.code === 'Enter' || event.code === 'Space') event.stopPropagation();
+  });
+  button.addEventListener('click', event => {
+    if (event.detail > 0) button.blur(); // A tap should not capture the rider's next keyboard input.
+    void setFullscreen(document.fullscreenElement !== root);
+  });
+  update();
+  button.hidden = false;
+  return () => { if (document.fullscreenElement === root) void setFullscreen(false); };
 }

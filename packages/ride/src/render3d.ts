@@ -45,6 +45,7 @@ import { lineStrength, openSky } from './fx.ts';
 import { enhanced } from './pressure.ts';
 import { reducedMotion } from './effects.ts';
 import { PeripheralBlur, WheelPaint } from './motion.ts';
+import { rideQuality } from './ride-quality.ts';
 import { focusY } from './camera.ts';
 import { groundStrokes, Ink, INK, type InkGroup } from './ink.ts';
 import { isHairpin, type Pose } from './plan.ts';
@@ -1102,8 +1103,8 @@ export class Scene3D {
   #plazaRun?: View['run'];
   readonly #chaseEye = new THREE.Vector3();
   readonly #chaseAim = new THREE.Quaternion();
-  readonly #quality = new URLSearchParams(location.search).get('q');
   readonly #touch = matchMedia('(any-pointer: coarse)');
+  #lowOnAuto = false;
   #low = false;
   #ch = 0;
   #cy = 0;
@@ -1386,17 +1387,9 @@ export class Scene3D {
     this.#air?.hide(this.ink ? INK.paper : 0xdbe6ea);
     if (rush) this.#air ??= new MountainAir(this.#scene, this.#sun, this.#sky, this.#ridges);
     this.#course = course;
-    // The featured jump line has extra race scenery and a rider. Use the
-    // proven phone budget there without reducing detail on the backcountry.
-    this.#low = this.#quality === 'low' || (this.#quality === null && this.#touch.matches &&
-      (!!course.activity?.living?.descent && !course.trail?.wild || course.trail?.id === CANYON_RETURN.id));
-    const shadow = this.#sun.shadow;
-    const mapSize = this.#low ? 1024 : 2048;
-    if (shadow.mapSize.x !== mapSize) {
-      shadow.mapSize.setScalar(mapSize);
-      shadow.map?.dispose();
-      shadow.map = null;
-    }
+    // Auto keeps the existing touch budget for the busier jump line and return.
+    this.#lowOnAuto = this.#touch.matches &&
+      (!!course.activity?.living?.descent && !course.trail?.wild || course.trail?.id === CANYON_RETURN.id);
     this.#ground = new Group3D(course, rush ? this.#air : undefined);
     this.#world = this.#ground.group;
     this.#scene.add(this.#world);
@@ -1461,9 +1454,22 @@ export class Scene3D {
     const course = v.run.line;
     const dt = Math.min(0.1, Math.max(0, v.time - this.#time));
     this.#time = v.time;
+    const quality = rideQuality();
+    const low = quality === 'low' || (quality === 'auto' && this.#lowOnAuto);
+    if (this.#low !== low) {
+      this.#low = low;
+      const shadow = this.#sun.shadow;
+      shadow.mapSize.setScalar(low ? 1024 : 2048);
+      shadow.map?.dispose();
+      shadow.map = null;
+      if (low) {
+        this.#blur?.dispose();
+        this.#blur = undefined;
+      }
+    }
     // Only budget the moving 3D image. The HUD and photo mode retain their own resolution.
-    const pixels = this.#low ? 1_100_000 : this.#quality === 'high' ? Infinity : 2_560_000;
-    const ratio = Math.min(devicePixelRatio || 1, this.#low ? 1 : 2, Math.sqrt(pixels / (v.W * v.H)));
+    const pixels = low ? 1_100_000 : quality === 'high' ? Infinity : 2_560_000;
+    const ratio = Math.min(devicePixelRatio || 1, low ? 1 : 2, Math.sqrt(pixels / (v.W * v.H)));
     const size = this.#renderer.getSize(this.#res);
     if (v.W !== size.x || v.H !== size.y || ratio !== this.#renderer.getPixelRatio()) {
       this.#renderer.setDrawingBufferSize(v.W, v.H, ratio);
@@ -1919,7 +1925,7 @@ export class Scene3D {
     this.#renderer.render(this.#scene, cam);
     if (rush) setWaterView(v, this.creekX, cam);
     if (moving) {
-      const blur = lineStrength(b.speed);
+      const blur = this.#low ? 0 : lineStrength(b.speed);
       if (blur > .12) {
         this.#blur ??= new PeripheralBlur();
         // Intensify an existing pass only; never trigger the framebuffer copy at low speed.

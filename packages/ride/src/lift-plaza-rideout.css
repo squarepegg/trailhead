@@ -10,7 +10,8 @@
 }
 .lift-plaza-rideout-hud {
   top: max(8px, env(safe-area-inset-top)); align-items: start;
-  grid-template-areas: 'result' 'shortcuts' 'signs';
+  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-areas: 'result map' 'shortcuts shortcuts' 'signs signs';
 }
 .lift-plaza-rideout-result {
   grid-area: result; width: fit-content; padding: 5px 9px 6px;
@@ -22,7 +23,9 @@
 .lift-plaza-rideout-result p { margin: 3px 0 0; font-size: 12px; }
 .lift-plaza-rideout-result time { font-weight: 900; font-variant-numeric: tabular-nums; }
 .lift-plaza-rideout-result b { margin-left: 4px; color: #ffe28d; }
-.lift-plaza-rideout-shortcuts { grid-area: shortcuts; display: flex; gap: 5px; }
+.lift-plaza-rideout-shortcuts { grid-area: shortcuts; display: flex; flex-wrap: wrap; gap: 5px; }
+.lift-plaza-rideout [data-trail-map-trigger] { grid-area: map; justify-self: end; font-size: 12px; }
+.lift-plaza-rideout [data-plaza-nudge] { color: #a4ead7; max-width: 33ch; }
 .lift-plaza-rideout-signs { grid-area: signs; display: flex; justify-content: space-between; gap: 5px; }
 .lift-plaza-rideout-signs p {
   margin: 0; display: grid; gap: 2px; padding: 4px 8px;
@@ -57,5 +60,12 @@
   .lift-plaza-rideout-holds kbd { display: inline; }
 }
 @media (min-width: 530px) {
-  .lift-plaza-rideout-hud { grid-template-columns: 1fr auto; grid-template-areas: 'result shortcuts' 'signs signs'; }
+  .lift-plaza-rideout-hud:not(:has([data-plaza-retry])) {
+    grid-template-columns: minmax(0, 1fr) auto auto; grid-template-areas: 'result shortcuts map' 'signs signs signs';
+  }
+}
+@media (min-width: 620px) {
+  .lift-plaza-rideout-hud:has([data-plaza-retry]) {
+    grid-template-columns: minmax(0, 1fr) auto auto; grid-template-areas: 'result shortcuts map' 'signs signs signs';
+  }
 }

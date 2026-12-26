@@ -1,4 +1,4 @@
-import { DAY_MS, hash32 } from '@viz/core';
+import { descentMergeLabel, descentSeed, hash32, idleDays, isQuiet, QUIET_DAYS } from '@viz/core';
 import { sectionAt, type SectionKind } from './course.ts';
 import { log2 } from './fmath.ts';
 import type { LivingTrail } from './living-data.ts';
@@ -10,16 +10,14 @@ import type { Natural } from './tread.ts';
 
 /**
  * A repo's descent. The repo picks which thrills it gets, never how much: every trail has a drop, a rhythm, a signature, a breather
- * and a finale. A repo with recent pushes is a groomed jump line, a quiet one is abandoned backcountry whose silence is a canyon.
+ * and a finale. The shipped survey also picks an authored kit: the original park and backcountry, or the Spillway.
  */
-export const QUIET_DAYS = 60;
+export { idleDays, isQuiet, QUIET_DAYS } from '@viz/core';
 /** An untouched trail wears into a new shape this often. */
 const WEAR_DAYS = 28;
 /** The canyon's narrowest and widest (m). At the widest a rider who never pumps, pops late or tucks still lands; one who brakes does not. */
 const CANYON = { min: 16, max: 28 } as const;
 
-export const idleDays = (t: LivingTrail) => Math.max(0, Math.floor((t.surveyed - t.pushed) / DAY_MS));
-export const isQuiet = (t: LivingTrail) => idleDays(t) >= QUIET_DAYS;
 const wear = (t: LivingTrail) => Math.floor(idleDays(t) / WEAR_DAYS);
 
 /** Doubling the silence adds the same width again, up to the widest gap a rider can clear. */
@@ -31,7 +29,9 @@ export const canyonName = (t: LivingTrail) => `The ${idleDays(t).toLocaleString(
 
 /** What shapes the ground, and nothing else: a best time survives a commit or a CI run that moves no dirt. */
 export function descentShape(t: LivingTrail): string {
-  const shape = isQuiet(t) ? `quiet.${wear(t) % 3}.${canyonWidth(idleDays(t))}` : `park.${t.merges % SITES}.${t.prs!.map(p => p.number).join('.')}`;
+  const quiet = isQuiet(t);
+  if (t.descent === 'spillway') return `spillway.${quiet ? 'silt' : 'running'}.${spillwayBand(t, quiet)}`;
+  const shape = quiet ? `quiet.${wear(t) % 3}.${canyonWidth(idleDays(t))}` : `park.${t.merges % SITES}.${t.prs!.map(p => p.number).join('.')}`;
   return t.descent === 'lines' ? `lines.${shape}` : shape;
 }
 
@@ -158,7 +158,6 @@ function backcountry(t: LivingTrail, seed: number): Trail {
   return trail;
 }
 
-const TABLES = ['Moonshot', 'Crow Flight', 'Rake Face', 'Switch Lip', 'Pine Top', 'Snowcap', 'Skyhook', 'Longshore'];
 const HOUSE = ['Warm hands', 'Second breakfast', 'Old faithful', 'No brakes', 'Last chair', 'Loose change'];
 const SITES = 6;
 const LINKED = [2, 4, 5];
@@ -176,7 +175,7 @@ function park(t: LivingTrail, seed: number): Trail {
     const index = (slot + SITES - t.merges % SITES) % SITES - (SITES - (t.prs?.length ?? 0));
     const pr = t.prs?.[index];
     const key = hash32(`${seed}:${pr?.number ?? `house-${slot}`}`);
-    return { pr, key, label: pr ? `PR #${pr.number} · ${TABLES[key % TABLES.length]}` : HOUSE[(seed + slot) % HOUSE.length]! };
+    return { pr, key, label: pr ? descentMergeLabel(pr.number, key) : HOUSE[(seed + slot) % HOUSE.length]! };
   });
   const trail: Trail = {
     id: 'living', name: t.race ? `${t.repo} · ${t.release!.tag} Cup` : t.repo, grade: 'black', hue: seed % 360,
@@ -240,16 +239,89 @@ function park(t: LivingTrail, seed: number): Trail {
   return trail;
 }
 
+const spillwayBand = (t: LivingTrail, quiet: boolean) => quiet ? wear(t) % 3 : t.merges % 6;
+
+/** One flume, with a side deck above the bypass and interchangeable survey
+ * profiles below the gate. Only the Tailrace wears or gains a new release lip. */
+function spillway(t: LivingTrail, seed: number): Trail {
+  const hand: Side = seed & 1 ? 1 : -1;
+  const natural: Natural = { terrain: 'ridge', bigAir: true, banks: { x0: 0, x1: Infinity }, turns: [], traverses: [], gravel: [], loose: [] };
+  let bearing = -.28 * hand;
+  let choice: Trail['choice'];
+
+  const levee = (length: number, to: number, grade: number): Leg => s => {
+    const x0 = s.x + 18, x1 = x0 + length;
+    natural.turns.push({ x0, x1, from: bearing, to });
+    bearing = to;
+    s.x = x1 + 16;
+    return b => {
+      pitch(b, x0, grade, 18);
+      pitch(b, x1 + 16, grade);
+      b.p.features.push({ kind: 'berm', x0, x1 });
+    };
+  };
+
+  // The catwalk stays near level as the bypass bends down. Choose it from
+  // its foot; steering back toward it after the silt starts cannot ride on.
+  const gate: Leg = s => {
+    const x0 = s.x + 27, lip = x0 + 27, x1 = lip + 62;
+    const d = 1.36 * hand, half = .68;
+    s.obstacles.push({ kind: 'drop', x0, x1: lip, d, half, rise: 3.24 });
+    s.path.push({ x0, x1: lip, d: 0, wood: d });
+    natural.loose.push({ x0: x0 + 3, x1: lip + 2 });
+    choice = { approach: x0 - 31, safe: 'Bypass channel', line: {
+      name: 'Service catwalk', kind: 'drop', x0, commit: x0 + 2, lip, x1: lip + 49, d, half, rise: 0, wood: true, carry: 3.2,
+    } };
+    s.x = x1;
+    return b => {
+      pitch(b, x0, .12);
+      pitch(b, lip, .12);
+      pitch(b, lip + 34, .53, 14);
+      pitch(b, x1, .14, 22);
+    };
+  };
+
+  // Each kit owns the same 154 m. Merges cycle the solid table's lip and
+  // deck without moving the breather or the entrance to the plaza.
+  const quiet = isQuiet(t), band = spillwayBand(t, quiet);
+  let tailrace: Leg[];
+  if (!quiet) {
+    const deck = 8 + 1.6 * band;
+    tailrace = [glide(48, .43), leap({ rise: 1.8 + .27 * band, deck, fall: .5, grade: .47, reach: 57 - deck })];
+  } else if (band === 0) {
+    tailrace = [face(82, .61, .22), glide(72, .12)];
+  } else if (band === 1) {
+    tailrace = [glide(42, .36), pump(.34, .5, .39), glide(32, .12)];
+  } else {
+    tailrace = [
+      glide(54, .41, (_, x) => natural.gravel.push({ x0: x + 23, x1: x + 49 })),
+      leap({ rise: 1.55, deck: 7, grade: .39, reach: 44 }),
+    ];
+  }
+  const trail = ride({
+    id: 'living', name: t.race ? `${t.repo} · ${t.release!.tag} Cup` : t.repo,
+    hue: seed % 360, grade: 'blue', style: 'Spillway', minutes: '1–2', width: 2.12, swing: 0, natural,
+    about: `${t.owner}/${t.repo} · ${quiet ? 'Silted spillway' : `${t.merges} merged PRs · running spillway`}`,
+  },
+  ['drop-in', 'Intake', glide(23, .12), face(89, .57, .18), levee(54, .3 * hand, .19)],
+  ['tech', 'Sluice gate', glide(16, .18), gate],
+  ['flow', 'Tailrace', ...tailrace],
+  ['flow', 'Stillwater', levee(66, .04 * hand, .07), glide(30, .06)],
+  ['flow', 'Spillway apron', glide(44, .035)]);
+  trail.choice = choice;
+  return trail;
+}
+
 /** Preview or riding cue for the optional line, before the rider commits to it. */
 export function choiceHint(r: Run): string | undefined {
   const choice = r.course.trail?.choice, x = r.bike.x;
   if (!choice || x < choice.approach - 20 || x >= choice.line.lip || !r.bike.grounded) return;
   const { line, safe } = choice;
+  if (line.wood && r.rush?.activeLine === line.name && x >= line.x0) return `${line.name} · Hold your line and roll off the end`;
   if (line.commit !== undefined && x >= line.commit) {
     if (r.rush?.activeLine !== line.name) return;
-    return x >= line.lip - 19 ? 'Inside transfer · Release Crouch up the face' : 'Inside transfer · Hold the inside line';
+    return x >= line.lip - 19 ? `${line.name} · Release Crouch up the face` : `${line.name} · Hold the inside line`;
   }
-  if (line.wood && r.rush?.activeLine && x >= line.x0) return 'Broken timber · Hold your line and roll off the end';
   return `${safe} straight · ${line.d > 0 ? 'Right' : 'Left'}: ${line.name} (fast)`;
 }
 
@@ -265,7 +337,8 @@ export function descentHint(r: Run): string {
 }
 
 export function descentTrack(t: LivingTrail, identity: string): Trail {
-  // Salted apart from the older repo trails, so the two never share a seed by accident.
-  const seed = hash32(`descent:${identity}`);
+  // Salted apart from the older repo trails, so they never share a seed by accident.
+  const seed = descentSeed(identity);
+  if (t.descent === 'spillway') return spillway(t, seed);
   return isQuiet(t) ? backcountry(t, seed) : park(t, seed);
 }

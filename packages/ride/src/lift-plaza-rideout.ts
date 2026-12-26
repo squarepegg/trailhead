@@ -1,5 +1,6 @@
 import { bindHoldButtons } from './hold-buttons.ts';
 import { LIFT_PLAZA_LAYOUT, type LiftPlazaPose } from './lift-plaza-layout.ts';
+import { bindTrailMap } from './trail-map-panel.ts';
 import './lift-plaza-rideout.css';
 
 export type LiftPlazaRideOutVisit = {
@@ -14,6 +15,7 @@ export type LiftPlazaRideOutVisit = {
   chair: (event: MouseEvent) => void;
   village: (event: MouseEvent) => void;
   again: (event: MouseEvent) => void;
+  retry?: { label: string; note: string; action: (event: MouseEvent) => void };
   details: (pose: LiftPlazaPose, event?: MouseEvent) => void;
   guard?: (event: MouseEvent) => boolean;
   paused?: () => boolean;
@@ -41,12 +43,15 @@ export function mountLiftPlazaRideOut(host: HTMLElement, visit: LiftPlazaRideOut
       <small></small>
       <h2 tabindex="-1"></h2>
       <p>Lap time <time data-plaza-time></time>${visit.personalBest ? ' <b>Personal best!</b>' : ''}</p>
+      ${visit.retry ? '<p data-plaza-nudge></p>' : ''}
     </div>
     <div class="lift-plaza-rideout-shortcuts" role="group" aria-label="Lap actions">
       <button type="button" data-plaza-again>Ride again</button>
       <button type="button" data-plaza-lift></button>
       <button type="button" data-plaza-details aria-keyshortcuts="Escape">Lap details</button>
+      ${visit.retry ? '<button type="button" data-plaza-retry></button>' : ''}
     </div>
+    <button type="button" data-trail-map-trigger aria-haspopup="dialog">Trail map</button>
     <div class="lift-plaza-rideout-signs" role="group" aria-label="Plaza directions">
       <p data-plaza-sign="village"><strong>Village board</strong><span>← Main Street</span></p>
       <p data-plaza-sign="chair"><strong>Chairlift</strong><span></span></p>
@@ -90,6 +95,11 @@ export function mountLiftPlazaRideOut(host: HTMLElement, visit: LiftPlazaRideOut
   const fingers = new Set<string>();
   let escapePressed = false;
   let assist: { code: string; seconds: number } | undefined;
+  const trailMap = bindTrailMap(root, root.querySelector<HTMLButtonElement>('[data-trail-map-trigger]')!, 'plaza', {
+    signal: events.signal,
+    pause: clearControls,
+    accept: event => !visit.paused?.() && visit.guard?.(event) !== false,
+  });
 
   function nearDestination() {
     return destinations.find(dock => (pose.x - visit.finishX - dock.x) ** 2 + (pose.d - dock.d) ** 2 <= DOCK_RADIUS ** 2);
@@ -116,7 +126,7 @@ export function mountLiftPlazaRideOut(host: HTMLElement, visit: LiftPlazaRideOut
   }
 
   function tick(dt: number): boolean {
-    if (events.signal.aborted || visit.paused?.()) return false;
+    if (events.signal.aborted || trailMap.open || visit.paused?.()) return false;
     dt = Math.max(0, Math.min(dt, .05));
     const { x, d, yaw, speed } = pose;
     const ride = held('ride'), brake = held('brake');
@@ -163,6 +173,11 @@ export function mountLiftPlazaRideOut(host: HTMLElement, visit: LiftPlazaRideOut
   onClick('[data-plaza-again]', visit.again);
   onClick('[data-plaza-lift]', visit.chair);
   onClick('[data-plaza-details]', event => visit.details({ ...pose }, event));
+  if (visit.retry) {
+    root.querySelector('[data-plaza-nudge]')!.textContent = visit.retry.note;
+    root.querySelector('[data-plaza-retry]')!.textContent = visit.retry.label;
+    onClick('[data-plaza-retry]', visit.retry.action);
+  }
   onClick('[data-plaza-destination]', event => {
     const dock = nearDestination();
     if (dock && pose.speed === 0) visit[dock.id](event);
@@ -186,7 +201,7 @@ export function mountLiftPlazaRideOut(host: HTMLElement, visit: LiftPlazaRideOut
   }
 
   window.addEventListener('keydown', event => {
-    if (visit.paused?.() || event.altKey || event.metaKey || event.ctrlKey) return;
+    if (trailMap.handleKey(event) || visit.paused?.() || event.altKey || event.metaKey || event.ctrlKey) return;
     event.stopImmediatePropagation();
     if (event.code === 'KeyR') {
       event.preventDefault();
@@ -206,7 +221,7 @@ export function mountLiftPlazaRideOut(host: HTMLElement, visit: LiftPlazaRideOut
     if (!event.repeat) keys.set(event.code, control);
   }, capturing);
   window.addEventListener('keyup', event => {
-    if (visit.paused?.()) return;
+    if (trailMap.handleKey(event) || visit.paused?.()) return;
     event.stopImmediatePropagation();
     if (event.code === 'Escape' && escapePressed) {
       event.preventDefault();

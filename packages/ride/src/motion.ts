@@ -91,7 +91,7 @@ export class PeripheralBlur {
   readonly #size = new THREE.Vector2();
   readonly #frame = { value: new THREE.FramebufferTexture(1, 1) };
   readonly #speed = { value: 0 };
-  readonly #pass: THREE.Mesh;
+  readonly #pass: THREE.Mesh<THREE.BufferGeometry, THREE.ShaderMaterial>;
 
   constructor() {
     const geo = new THREE.BufferGeometry();
@@ -121,6 +121,12 @@ export class PeripheralBlur {
         }`,
     }));
     this.#pass.frustumCulled = false;
+  }
+
+  dispose(): void {
+    this.#frame.value.dispose();
+    this.#pass.geometry.dispose();
+    this.#pass.material.dispose();
   }
 
   draw(renderer: THREE.WebGLRenderer, camera: THREE.Camera, speed: number): void {

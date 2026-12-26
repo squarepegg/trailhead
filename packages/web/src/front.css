@@ -97,6 +97,13 @@
 .site-story .site-action:hover { background: #e9dbb8; }
 .site-story .site-action:focus-visible { outline-color: #166cc5; }
 .site-story [data-lift-map] { display: block; max-width: 100%; height: auto; margin-top: 10px; }
+.site-notice h2 { font-size: clamp(23px, 3.4vw, 34px); margin-bottom: 12px; }
+.site-notice-title { display: flex; gap: 8px; align-items: baseline; margin: 0; font-size: clamp(19px, 2.9vw, 26px); line-height: 1.15; }
+.site-notice-title > span:first-child { color: #a04919; font-size: .7em; }
+.site-notice small { display: block; margin-bottom: 12px; color: #465b5b; }
+.site-notice .site-action-primary { border-color: transparent; background: var(--site-orange); }
+.site-notice .site-action-primary:hover { background: #ffb579; }
+.site-report #mountain-report .mr-mountain-notice h4 { margin: 6px 0; font-size: clamp(18px, 3vw, 24px); }
 .site-report { padding-block: clamp(10px, 2vw, 18px) 28px; }
 .public-site.village-report { background: var(--site-paper); }
 .village-report .site-mast { display: none; }

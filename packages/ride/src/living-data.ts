@@ -1,123 +1,16 @@
-import { Budget, conditionOf, DAY_MS, durable, hash32, mergeHealth, releaseFrom, type FetchLike, type Health, type ProjectView } from '@viz/core';
+import {
+  Budget, conditionOf, DAY_MS, durable, hash32, mergeHealth, recordedHealth, releaseFrom, surveyInput, TABLES,
+  validSnapshot, type FetchLike, type Health, type LivingTrail, type ProjectView,
+} from '@viz/core';
 import { MAP } from './course.ts';
 import { shippedSurvey } from './descent-pair.ts';
 
-/** Only public counters and labels cross the recording boundary. Never store API
- * responses (commit bodies, emails, URLs) or fetch anything during playback. */
-export interface LivingTrail {
-  id: number;
-  owner: string;
-  repo: string;
-  created: number;
-  pushed: number;
-  surveyed: number;
-  restored: boolean;
-  commits: number;
-  merges: number;
-  contributors: string[];
-  release: { id: number; tag: string } | null;
-  race: boolean;
-  health?: Health;
-  /** Oldest first. Absent on older recordings and dashboard previews. */
-  prs?: { number: number; merged: number }[];
-  edition?: 'preview';
-  demo?: true;
-  /** Built by `descent.ts`. Older surveys keep the ground they were recorded on. */
-  descent?: true | 'lines';
-}
+export { TABLES, validSnapshot, type LivingTrail } from '@viz/core';
 export type Repository = Pick<LivingTrail, 'id' | 'owner' | 'repo' | 'created' | 'pushed'>;
 
+const { number, id, text, object, timestamp, LOGIN, RIDER, REPO, TAG, GRID } = surveyInput;
 const IDLE = MAP.dormantDays * DAY_MS;
-const LOGIN = /^[a-z\d](?:[a-z\d-]{0,37}[a-z\d])?$/i;
-const RIDER = /^[a-z\d][a-z\d_-]{0,99}(?:\[bot\])?$/i;
-const REPO = /^(?!\.{1,2}$)[a-z\d._-]{1,100}$/i;
-const TAG = /^[\p{L}\p{M}\p{N}._+@#/-]{1,48}$/u;
-const COUNT = 1_000_000_000;
 const PAGE_SIZE = 30;
-const GRID = 5;
-export const TABLES = 6;
-const WORKFLOW = /^[\p{L}\p{M}\p{N} ._+@#/:(),-]{1,64}$/u;
-const SHA = /^[a-z\d._-]{0,64}$/i;
-const STATES = { passed: true, failed: true, pending: true, none: true };
-const FIELDS: Record<keyof LivingTrail, true> = {
-  id: true, owner: true, repo: true, created: true, pushed: true, surveyed: true, restored: true, commits: true,
-  merges: true, contributors: true, release: true, race: true, health: true, prs: true, edition: true, demo: true, descent: true,
-};
-const HEALTH_FIELDS: Record<keyof Health, true> = {
-  pushedAt: true, ci: true, release: true, checkedAt: true, releaseCheckedAt: true, openPrs: true,
-};
-
-function number(x: unknown, min = 0, max = COUNT): x is number {
-  return typeof x === 'number' && Number.isSafeInteger(x) && x >= min && x <= max;
-}
-function id(x: unknown): x is number { return number(x, 1, Number.MAX_SAFE_INTEGER); }
-function text(x: unknown, pattern: RegExp): x is string { return typeof x === 'string' && pattern.test(x); }
-function object(x: unknown): x is Record<string, unknown> {
-  return x !== null && typeof x === 'object' && Object.getPrototypeOf(x) === Object.prototype;
-}
-function timestamp(x: unknown): x is number { return number(x, 1, 8_640_000_000_000_000); }
-
-function validHealth(h: unknown): h is Health {
-  if (!object(h) || Object.keys(h).some(k => !Object.hasOwn(HEALTH_FIELDS, k)) || !(h.pushedAt === null || timestamp(h.pushedAt))
-    || 'openPrs' in h && !number(h.openPrs, 0, 100) || 'checkedAt' in h && !timestamp(h.checkedAt)
-    || 'releaseCheckedAt' in h && !timestamp(h.releaseCheckedAt)) return false;
-  const r = h.release;
-  if ('release' in h && (!object(r) || Object.keys(r).length !== 2 || !text(r.tag, TAG) || !timestamp(r.at))) return false;
-  if ('ci' in h) {
-    const c = h.ci;
-    if (!object(c) || Object.keys(c).length !== 4 || typeof c.state !== 'string' || !Object.hasOwn(STATES, c.state)
-      || !timestamp(c.at) || !text(c.sha, SHA) || !Array.isArray(c.failed) || c.failed.length > GRID) return false;
-    for (const name of c.failed) if (!text(name, WORKFLOW)) return false;
-  }
-  return true;
-}
-
-/** The cached input is not trusted, and demo times may have fractional milliseconds.
- * Keep only the bounded, public details needed for the sign and its condition. */
-function recordedHealth(h: Health): Health {
-  const out: Health = { pushedAt: h.pushedAt === null ? null : Math.trunc(h.pushedAt) };
-  const ci = h.ci;
-  if (ci && typeof ci.state === 'string' && Object.hasOwn(STATES, ci.state) && timestamp(ci.at)) {
-    const failed: string[] = [];
-    if (Array.isArray(ci.failed)) for (const name of ci.failed) {
-      if (text(name, WORKFLOW)) failed.push(name);
-      if (failed.length === GRID) break;
-    }
-    out.ci = { state: ci.state, at: ci.at, sha: text(ci.sha, SHA) ? ci.sha : '', failed };
-  }
-  if (number(h.openPrs)) out.openPrs = Math.min(h.openPrs, 100);
-  if (timestamp(h.checkedAt)) out.checkedAt = h.checkedAt;
-  if (timestamp(h.releaseCheckedAt)) out.releaseCheckedAt = h.releaseCheckedAt;
-  if (h.release && timestamp(h.release.at) && text(h.release.tag, TAG)) out.release = { tag: h.release.tag, at: h.release.at };
-  return out;
-}
-
-export function validSnapshot(x: unknown): x is LivingTrail {
-  if (!object(x) || Object.keys(x).some(k => !Object.hasOwn(FIELDS, k)) || !id(x.id) || !text(x.owner, LOGIN) || !text(x.repo, REPO)
-    || !timestamp(x.created) || !timestamp(x.pushed) || !timestamp(x.surveyed) || typeof x.restored !== 'boolean'
-    || !number(x.commits) || !number(x.merges) || typeof x.race !== 'boolean') return false;
-  const riders = x.contributors;
-  if (!Array.isArray(riders) || riders.length > GRID || new Set(riders).size !== riders.length) return false;
-  for (const name of riders) if (!text(name, RIDER)) return false;
-  if ('health' in x && !validHealth(x.health)) return false;
-  if ('edition' in x && (x.edition !== 'preview' || !x.health || x.commits || x.merges || riders.length)) return false;
-  if ('demo' in x && (x.demo !== true || x.owner !== 'demo' || x.edition !== 'preview')) return false;
-  if ('descent' in x && ((x.descent !== true && x.descent !== 'lines') || !x.prs)) return false;
-  if ('prs' in x) {
-    if (!Array.isArray(x.prs) || x.prs.length !== Math.min(x.merges, TABLES)) return false;
-    const seen = new Set<number>();
-    let last = 0;
-    for (const pr of x.prs) {
-      if (!object(pr) || Object.keys(pr).length !== 2 || !id(pr.number) || seen.has(pr.number)
-        || !timestamp(pr.merged) || pr.merged < last) return false;
-      seen.add(pr.number);
-      last = pr.merged;
-    }
-  }
-  const r = x.release;
-  return r === null ? !x.race : object(r) && Object.keys(r).length === 2 && id(r.id) && text(r.tag, TAG);
-}
-
 const STATE = { closed: 'Closed', race: 'Race day', building: 'Under construction', overgrown: 'Overgrown', open: 'Open' } as const;
 
 export function trailState(t: LivingTrail) {
@@ -296,9 +189,10 @@ async function readSurvey(owner: string, name: string, prior: LivingTrail | unde
     latestRelease: latest ? published ? { tag: latest.tag, at: published.at } : undefined : null,
     releaseCheckedAt: surveyed,
   }, surveyed);
+  const shipped = shippedSurvey(repo.owner, repo.repo);
   const snapshot = { ...repo, surveyed, restored, commits, ...search, contributors,
     release: latest, health: recordedHealth(observed), race: false,
-    ...(shippedSurvey(repo.owner, repo.repo)?.id === repo.id ? { descent: 'lines' as const } : {}) };
+    ...(shipped?.id === repo.id && shipped.descent ? { descent: shipped.descent } : {}) };
   if (!validSnapshot(snapshot)) throw badData();
   return snapshot;
 }

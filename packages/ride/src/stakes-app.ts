@@ -2,7 +2,6 @@ import './proto/proto.css';
 import * as THREE from 'three';
 import { STEP } from './bike.ts';
 import { Fx } from './fx.ts';
-import { mountGameMode } from './game-mode.ts';
 import { raceClock } from './mountain.ts';
 import type { View } from './render.ts';
 import { Scene3D } from './render3d.ts';
@@ -202,7 +201,6 @@ resume.addEventListener('click', () => {
 $('graphics-reload').addEventListener('click', () => location.reload());
 addEventListener('blur', clearInput);
 document.addEventListener('visibilitychange', () => { if (document.hidden) clearInput(); });
-mountGameMode(() => true);
 
 function restart(): void {
   if (graphics !== 'ready') return;
