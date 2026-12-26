@@ -618,15 +618,20 @@ test('public home First ride rolls all the way to Lift Plaza on a small phone', 
 
   const model = new Run(buildTrail(MEADOW_RUN), TUNING, 2, 12, true, options);
   await expectMeadowDrop(page, model.finishX, options.condition);
-  const result = page.locator('dialog[data-room=result]');
+  const plaza = page.locator('.meadow-plaza');
   expect(await rollMeadowTo(page, model.finishX - 32)).toBe(false);
-  await expect(result).toBeHidden();
+  await expect(plaza).toBeHidden();
   expect(await meadowPB(page)).toEqual([]);
   await page.screenshot({ path: info.outputPath('meadow-plaza-approach-320.png') });
 
   expect(await rollMeadowTo(page, model.finishX)).toBe(true);
-  await expect(result.getByRole('heading', { name: 'Meadow Run', exact: true })).toBeVisible();
-  await expect(result.getByText('Lift Plaza', { exact: true }).first()).toBeVisible();
+  await expect(page.getByRole('region', { name: 'Lift Plaza', exact: true })).toBeVisible();
+  await expect(plaza.getByRole('heading', { name: 'Meadow Run', exact: true })).toBeVisible();
+  await page.screenshot({ path: info.outputPath('meadow-plaza-finish-320.png') });
+  await runTicks(page, 360, 4);
+  const parked = await plaza.getAttribute('data-plaza-x');
+  await usePhoneAction(plaza, 'Lap details');
+  const result = page.locator('dialog[data-room=result]');
   const map = result.locator('[data-lift-map]');
   await expect(map).toHaveAttribute('data-lift-place', 'plaza');
   await expect(map).toHaveAttribute('data-lift-trail', 'meadow-run');
@@ -663,19 +668,26 @@ test('public home First ride rolls all the way to Lift Plaza on a small phone', 
   }) }]);
   expect(await page.evaluate(key => localStorage.getItem(key), rideSettingsKey)).toBe(savedSettings);
 
-  const lift = 'Take the lift to A-Line';
-  await expect(result.locator('.featured-actions .primary')).toHaveAccessibleName(lift);
-  await reachable(result.getByRole('button', { name: lift, exact: true }));
-  await reachable(result.getByRole('button', { name: 'Roll into the Village', exact: true }));
-  await reachable(result.getByRole('button', { name: 'Ride again', exact: true }));
-  await page.screenshot({ path: info.outputPath('meadow-plaza-finish-320.png') });
-  await usePhoneAction(result, 'Roll into the Village');
-  const range = page.locator('.range-ui');
-  await expect(range).toBeVisible();
-  await usePhoneAction(range, 'Back to Lift Plaza');
-  await expect(result.locator('time')).toHaveText(raceClock(model.bike.time));
+  await result.getByText('Film, analysis & more', { exact: true }).tap();
+  await result.getByRole('button', { name: 'Share challenge', exact: true }).tap();
+  await expect(page.getByRole('heading', { name: 'Challenge a friend' })).toBeVisible();
+  await page.getByRole('button', { name: 'Back to results', exact: true }).tap();
+  await result.getByText('Film, analysis & more', { exact: true }).tap();
+  await result.getByRole('button', { name: 'Film replay', exact: true }).tap();
+  await runTicks(page, 24, 4);
+  expect(await page.evaluate(() => !!window.__ride.playback)).toBe(true);
+  await page.keyboard.press('Escape');
+  await expect(result.getByRole('button', { name: 'Back to Lift Plaza', exact: true })).toBeVisible();
+  await usePhoneAction(result, 'Back to Lift Plaza');
+  await runTicks(page, 2);
+  expect(await page.evaluate(() => window.__ride.scene3d.course === window.__ride.run!.course)).toBe(true);
+  await expect(result).toBeHidden();
+  await expect(plaza).toHaveAttribute('data-plaza-x', parked!);
+  await expect(plaza.locator('[data-plaza-time]')).toHaveText(raceClock(model.bike.time));
+  await reachable(plaza.getByRole('button', { name: 'Ride again', exact: true }));
 
-  await usePhoneAction(result, lift);
+  await runTicks(page, 48);
+  await usePhoneAction(plaza, 'Take the lift to A-Line');
   const chair = page.getByRole('dialog', { name: 'Chair to Summit', exact: true });
   await expect(chair).toBeVisible();
   await runTicks(page, 48); // Leave the finish button's double-tap guard before using the chair controls.
@@ -685,6 +697,38 @@ test('public home First ride rolls all the way to Lift Plaza on a small phone', 
   await expect(drop.getByRole('heading', { name: 'A-Line', exact: true })).toBeVisible();
   await expect(drop).toContainText('Summit · From Lift Plaza');
   await expect(drop.getByRole('button', { name: 'Drop in', exact: true })).toBeVisible();
+  expect(await meadowPB(page)).toEqual(pb);
+});
+
+test('public home First ride leaves the reduced-motion rider stopped and the chair immediately usable', async ({ page }) => {
+  await page.setViewportSize(portrait);
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.route('https://api.github.com/**', route => route.abort());
+  await installClock(page);
+  await page.goto('/ride/');
+  await page.getByRole('button', { name: /First ride.*Meadow Run/i }).tap();
+  await sync(page);
+  const finish = new Run(buildTrail(MEADOW_RUN)).finishX;
+  expect(await rollMeadowTo(page, finish)).toBe(true);
+
+  const plaza = page.getByRole('region', { name: 'Lift Plaza', exact: true });
+  const state = await plaza.getAttribute('data-plaza-x');
+  expect(Number(state)).toBeGreaterThanOrEqual(finish);
+  await runTicks(page, 240, 4);
+  await expect(plaza).toHaveAttribute('data-plaza-x', state!);
+  await expect(plaza).toHaveAttribute('data-plaza-speed', '0');
+  await usePhoneAction(plaza, 'Take the lift to A-Line');
+  const chair = page.getByRole('dialog', { name: 'Chair to Summit', exact: true });
+  await expect(chair).toContainText('Motion off');
+  await runTicks(page, 48);
+  await usePhoneAction(chair, 'Back to Lift Plaza');
+  await expect(chair).toBeHidden();
+  await expect(plaza).toHaveAttribute('data-plaza-x', state!);
+  const pb = await meadowPB(page);
+  expect(pb).toHaveLength(1);
+  await page.keyboard.press('r');
+  await expect(plaza).toBeHidden();
+  expect(await page.evaluate(() => ({ x: window.__ride.run!.bike.x, ticks: window.__ride.ticks }))).toEqual({ x: 2, ticks: 0 });
   expect(await meadowPB(page)).toEqual(pb);
 });
 
@@ -732,9 +776,9 @@ for (const viewport of [portrait, landscape]) {
     await expectMeadowDrop(page, meadowFinish);
     expect(await rollMeadowTo(page, meadowFinish)).toBe(true);
     await page.evaluate(async () => { if (document.fullscreenElement) await document.exitFullscreen(); });
-    const meadow = page.locator('dialog[data-room=result]');
+    const meadow = page.locator('.meadow-plaza');
     await expect(meadow.getByRole('heading', { name: 'Meadow Run', exact: true })).toBeVisible();
-    await expect(meadow.locator('time')).toHaveText(/^\d+:\d\d\.\d\d$/);
+    await expect(meadow.locator('[data-plaza-time]')).toHaveText(/^\d+:\d\d\.\d\d$/);
     expect(await meadowPB(page)).toHaveLength(1);
 
     await usePhoneAction(meadow, 'Take the lift to A-Line');
@@ -874,13 +918,19 @@ test('a village lodge Meadow quick drop ranks the full lap but not section pract
   await expectMeadowDrop(page, finishX);
   expect(await rollMeadowTo(page, finishX)).toBe(true);
   await page.evaluate(async () => { if (document.fullscreenElement) await document.exitFullscreen(); });
-  const result = page.locator('dialog[data-room=result]');
-  await reachable(result.getByRole('button', { name: 'Take the lift to A-Line', exact: true }));
-  await reachable(result.getByRole('button', { name: 'Roll into the Village', exact: true }));
+  const plaza = page.locator('.meadow-plaza');
+  await reachable(plaza.getByRole('button', { name: 'Take the lift to A-Line', exact: true }));
   const pb = await meadowPB(page);
   expect(pb).toHaveLength(1);
   await page.screenshot({ path: info.outputPath('meadow-plaza-finish-landscape.png') });
 
+  await usePhoneAction(plaza, 'Ride again');
+  await expect(plaza).toBeHidden();
+  await expectMeadowDrop(page, finishX);
+  expect(await rollMeadowTo(page, finishX)).toBe(true);
+  expect(await meadowPB(page)).toEqual(pb);
+  await usePhoneAction(plaza, 'Lap details');
+  const result = page.locator('dialog[data-room=result]');
   await result.getByRole('button', { name: /^Retry section:/ }).tap();
   const section = await page.evaluate(() => {
     const { run } = window.__ride;
@@ -893,8 +943,8 @@ test('a village lodge Meadow quick drop ranks the full lap but not section pract
   const park = page.locator('.lodge[data-page=finish]');
   await expect(park.getByRole('heading', { name: 'Section complete', exact: true })).toBeVisible();
   await expect(park.locator('.result-time')).toContainText('Practice');
+  await expect(plaza).toBeHidden();
   await expect(page.getByRole('button', { name: 'Take the lift to A-Line', exact: true })).toBeHidden();
-  await expect(page.getByRole('button', { name: 'Roll into the Village', exact: true })).toBeHidden();
   expect(await meadowPB(page)).toEqual(pb);
 
   const at = finishX - 11;
@@ -905,8 +955,8 @@ test('a village lodge Meadow quick drop ranks the full lap but not section pract
   await sync(page);
   expect(await rollMeadowTo(page, finishX)).toBe(true);
   await expect(park.locator('.result-time')).toContainText('Unranked');
+  await expect(plaza).toBeHidden();
   await expect(page.getByRole('button', { name: 'Take the lift to A-Line', exact: true })).toBeHidden();
-  await expect(page.getByRole('button', { name: 'Roll into the Village', exact: true })).toBeHidden();
   expect(await meadowPB(page)).toEqual(pb);
 });
 

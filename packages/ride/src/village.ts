@@ -115,6 +115,13 @@ export class Village implements Desk {
     });
   }
 
+  meadowPlaza(mount: (host: HTMLElement) => () => void, unavailable: () => void): void {
+    this.#mountRange('meadow-plaza-host', false, mount, error => {
+      console.warn('Meadow Run ride-out unavailable', error);
+      unavailable();
+    });
+  }
+
   summitFork(visit: SummitForkVisit, unavailable: () => void): void {
     this.#mountRange('summit-fork-host', false, host => openSummitFork(host, visit), error => {
       console.warn('Summit fork unavailable', error);

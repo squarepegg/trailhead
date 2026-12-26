@@ -6,7 +6,7 @@ import type { Run } from '../src/run.ts';
 declare global {
   interface Window {
     __ride: {
-      readonly scene3d: { readonly canvas: HTMLCanvasElement; readonly camera: PerspectiveCamera };
+      readonly scene3d: { readonly canvas: HTMLCanvasElement; readonly camera: PerspectiveCamera; readonly course: Run['course'] | null };
       readonly run: Run | null;
       readonly playback: { done: boolean; tick: number; outcome(): Outcome } | null;
       readonly ticks: number;
