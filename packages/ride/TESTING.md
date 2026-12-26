@@ -32,7 +32,7 @@ soak runs nightly (see below).
 pnpm --filter @viz/ride dev        # http://localhost:5200
 ```
 
-- `/` opens **Your Mountain**: event-flow, trailhead and A-Line. Tap a card, then **Drop in**. A repo’s included or saved survey is
+- `/` opens **Your Mountain**: Meadow, A-Line, and the trailhead, event-flow and streaming-ops repo descents. Tap a card, then **Drop in**. A repo’s included or saved survey is
   playable while GitHub refreshes; the edition displayed when you drop in stays fixed for retries. The finish card offers **Ride
   again**, **Retry section** and the next ride, with film and analysis under **More**.
 - Finish `trailhead` or A-Line to arrive at **Lift Plaza**. **Take the lift** gives a ten-second view of both trails on the way
@@ -47,7 +47,13 @@ pnpm --filter @viz/ride dev        # http://localhost:5200
 - On **Ride what changed**, try the current and old sections from the same jump slot. Check that a mere merge/label change
   does not claim new terrain, and that the old button needs a ridden edition. On a quiet day, take Dirt roll and Broken timber
   from the same bridge run-in. Compare clean speed at the shared exit; a crash or uncleared timber does not produce a reading.
-- **Bike Park** opens the authored trail board. It has **Long rides**, **Mountain singletrack** and **Short laps**. Number keys pick
+- Finish `streaming-ops`, choose **Retry Sluice gate**, then return to Lift Plaza. Compare Bypass channel and Service catwalk
+  at the same exit; verify that the ranked result survives. Open **Trail map** at Plaza, Summit and Village and check that
+  closing it restores the same pose. On the joined site, block GitHub and check that the homepage and repo report open the
+  same broken-bridge notice as the Village board.
+- On a phone, choose **Display → Low power**, reload, and check that the setting sticks and signs and controls stay readable.
+  Try portrait and landscape; fullscreen should only start when requested.
+- **More trails** opens the authored trail board. It has **Long rides**, **Mountain singletrack** and **Short laps**. Number keys pick
   a trail in the group shown, Enter takes the lift and Space drops straight in. Conditions, assists and every control are under
   Ride setup. Section practice is unranked and Backspace rewinds three seconds.
 - Downhill: hold Shift, the right stick button (R3), or Sprint on touch. The amber meter covers about six seconds of
