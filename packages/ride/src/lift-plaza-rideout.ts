@@ -1,10 +1,12 @@
 import { bindHoldButtons } from './hold-buttons.ts';
-import { MEADOW_PLAZA, type MeadowPlazaPose } from './meadow-plaza-layout.ts';
-import './meadow-plaza.css';
+import { LIFT_PLAZA_LAYOUT, type LiftPlazaPose } from './lift-plaza-layout.ts';
+import './lift-plaza-rideout.css';
 
-export type { MeadowPlazaPose } from './meadow-plaza-layout.ts';
-export type MeadowPlazaVisit = {
-  pose: MeadowPlazaPose;
+export type LiftPlazaRideOutVisit = {
+  title: string;
+  chairTrail: string;
+  source?: string;
+  pose: LiftPlazaPose;
   finishX: number;
   time: string;
   personalBest: boolean;
@@ -12,7 +14,7 @@ export type MeadowPlazaVisit = {
   chair: (event: MouseEvent) => void;
   village: (event: MouseEvent) => void;
   again: (event: MouseEvent) => void;
-  details: (pose: MeadowPlazaPose, event?: MouseEvent) => void;
+  details: (pose: LiftPlazaPose, event?: MouseEvent) => void;
   guard?: (event: MouseEvent) => boolean;
   paused?: () => boolean;
 };
@@ -24,38 +26,38 @@ const bindings: Readonly<Record<string, Control | undefined>> = {
 };
 const DOCK_RADIUS = 3.6;
 const destinations = [
-  { id: 'village', name: 'Village board', action: 'Enter Main Street', ...MEADOW_PLAZA.village },
-  { id: 'chair', name: 'Chairlift', action: 'Board the chair', ...MEADOW_PLAZA.chair },
+  { id: 'village', name: 'Village board', action: 'Enter Main Street', ...LIFT_PLAZA_LAYOUT.village },
+  { id: 'chair', name: 'Chairlift', action: 'Board the chair', ...LIFT_PLAZA_LAYOUT.chair },
 ] as const;
 
-export function mountMeadowPlaza(host: HTMLElement, visit: MeadowPlazaVisit): {
-  dispose(): void; tick(dt: number): boolean; pose: MeadowPlazaPose;
+export function mountLiftPlazaRideOut(host: HTMLElement, visit: LiftPlazaRideOutVisit): {
+  dispose(): void; tick(dt: number): boolean; pose: LiftPlazaPose;
 } {
   const root = document.createElement('section');
-  root.className = 'meadow-plaza';
+  root.className = 'lift-plaza-rideout';
   root.setAttribute('aria-label', 'Lift Plaza');
-  root.innerHTML = `<header class="meadow-plaza-hud">
-    <div class="meadow-plaza-result">
-      <small>Lift Plaza · Untimed</small>
-      <h2 tabindex="-1">Meadow Run</h2>
+  root.innerHTML = `<header class="lift-plaza-rideout-hud">
+    <div class="lift-plaza-rideout-result">
+      <small></small>
+      <h2 tabindex="-1"></h2>
       <p>Lap time <time data-plaza-time></time>${visit.personalBest ? ' <b>Personal best!</b>' : ''}</p>
     </div>
-    <div class="meadow-plaza-shortcuts" role="group" aria-label="Lap actions">
+    <div class="lift-plaza-rideout-shortcuts" role="group" aria-label="Lap actions">
       <button type="button" data-plaza-again>Ride again</button>
-      <button type="button" data-plaza-lift>Take the lift to A-Line</button>
+      <button type="button" data-plaza-lift></button>
       <button type="button" data-plaza-details aria-keyshortcuts="Escape">Lap details</button>
     </div>
-    <div class="meadow-plaza-signs" role="group" aria-label="Plaza directions">
+    <div class="lift-plaza-rideout-signs" role="group" aria-label="Plaza directions">
       <p data-plaza-sign="village"><strong>Village board</strong><span>← Main Street</span></p>
-      <p data-plaza-sign="chair"><strong>Chairlift</strong><span>A-Line →</span></p>
+      <p data-plaza-sign="chair"><strong>Chairlift</strong><span></span></p>
     </div>
   </header>
-  <footer class="meadow-plaza-deck">
-    <div class="meadow-plaza-approach">
+  <footer class="lift-plaza-rideout-deck">
+    <div class="lift-plaza-rideout-approach">
       <p role="status" data-plaza-status></p>
       <button type="button" data-plaza-destination hidden></button>
     </div>
-    <div class="meadow-plaza-holds" role="group" aria-label="Hold to steer, brake or ride">
+    <div class="lift-plaza-rideout-holds" role="group" aria-label="Hold to steer, brake or ride">
       <button type="button" data-hold="left" aria-keyshortcuts="A ArrowLeft">Left <kbd aria-hidden="true">A</kbd></button>
       <button type="button" data-hold="right" aria-keyshortcuts="D ArrowRight">Right <kbd aria-hidden="true">D</kbd></button>
       <button type="button" data-hold="brake" aria-keyshortcuts="S ArrowDown">Brake <kbd aria-hidden="true">S</kbd></button>
@@ -66,14 +68,18 @@ export function mountMeadowPlaza(host: HTMLElement, visit: MeadowPlazaVisit): {
   const again = root.querySelector<HTMLButtonElement>('[data-plaza-again]')!;
   const status = root.querySelector('[data-plaza-status]')!;
   const destination = root.querySelector<HTMLButtonElement>('[data-plaza-destination]')!;
+  heading.textContent = visit.title;
+  root.querySelector('small')!.textContent = `${visit.source ?? 'Lift Plaza'} · Untimed`;
   root.querySelector('[data-plaza-time]')!.textContent = visit.time;
+  root.querySelector('[data-plaza-lift]')!.textContent = `Take the lift to ${visit.chairTrail}`;
+  root.querySelector('[data-plaza-sign="chair"] span')!.textContent = `${visit.chairTrail} →`;
 
   const pose = { ...visit.pose };
   const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
   const maxSpeed = reduced ? 3.2 : 5.6;
   if (visit.resume || reduced) pose.speed = 0;
   // Coast down the middle of the apron from the actual finish pose without touching the ranked bike.
-  const coastStart = pose.x, coastDistance = Math.max(1, visit.finishX + MEADOW_PLAZA.stop - coastStart);
+  const coastStart = pose.x, coastDistance = Math.max(1, visit.finishX + LIFT_PLAZA_LAYOUT.stop - coastStart);
   const coastBrake = pose.speed ** 2 / (2 * coastDistance);
   let coasting = pose.speed > 0, coastLine = coasting;
   let first = true;
@@ -132,10 +138,10 @@ export function mountMeadowPlaza(host: HTMLElement, visit: MeadowPlazaVisit): {
       pose.d = visit.pose.d * (1 - align);
       pose.yaw = visit.pose.yaw * (1 - align);
     } else if (distance) {
-      pose.d = Math.max(-MEADOW_PLAZA.width, Math.min(MEADOW_PLAZA.width, d + Math.sin(yaw + turn / 2) * distance));
+      pose.d = Math.max(-LIFT_PLAZA_LAYOUT.width, Math.min(LIFT_PLAZA_LAYOUT.width, d + Math.sin(yaw + turn / 2) * distance));
       // The lane extends farther down the middle than beside the signs, where the stop bays end.
       const bay = Math.max(0, Math.min(1, (Math.abs(pose.d) - 2) / 2));
-      const end = visit.finishX + MEADOW_PLAZA.end - 3 * bay;
+      const end = visit.finishX + LIFT_PLAZA_LAYOUT.end - 3 * bay;
       pose.x = Math.max(visit.finishX, Math.min(end, x + Math.cos(yaw + turn / 2) * distance));
       if (pose.x === x && pose.d === d) pose.speed = 0;
     }

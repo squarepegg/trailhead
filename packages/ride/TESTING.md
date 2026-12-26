@@ -91,10 +91,13 @@ against a late pivot, check legibility on a phone and ask about sound, rumble an
 finish, ask where they arrived and how to get to A-Line without pointing at the map. Record whether they find the lift and drop
 unaided. After both rides, ask what they recognized from the other trail. Don't name Big Table or Merge Flags before they answer.
 After `event-flow`, see whether they find the riverside return, recognize the orange chair, and voluntarily drop into a park trail.
+Check that the plaza still shows the canyon lap's time and receipt, not the connector's time.
 For the green route, start five riders at the public home without naming the trail. Pass if four find **First ride · Meadow Run**,
 finish it, and can choose the chair or Village from Lift Plaza without prompting. Watch whether they coast through the banner
 without losing their bearings, then steer and stop at either sign. Both shortcuts should work before the coast ends, and
-the lap clock, ghost and personal best must not change while riding in the plaza. Note voluntary retries separately.
+the lap clock, ghost and personal best must not change while riding in the plaza. Then take the chair, finish A-Line,
+and ask the rider to find Main Street without naming either landmark. Repeat from a `trailhead` drop; a repo edition and
+its report link must survive the arrival. Note voluntary retries separately.
 On the Village board, open the repo report and ask the rider to get back to the notice without replaying Main Street. Check
 that the next ride starts on the same survey and that opening the report between bridge attempts keeps the first exit speed.
 On a second visit in the same phone browser, check that **Back to the Village** opens the board without starting a run.

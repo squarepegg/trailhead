@@ -1,6 +1,7 @@
 import { LIFT_PLAZA } from '@viz/core';
 import * as THREE from 'three';
-import { hasCanyonOutpost, hasLiftPlaza, hasLiftSummit } from './lift-scenery.ts';
+import { hasPlazaRideOut } from './lift-plaza-layout.ts';
+import { hasCanyonOutpost, hasLiftSummit } from './lift-scenery.ts';
 import type { Course } from './course.ts';
 import { highCountry, type Site } from './high-country.ts';
 import { localName } from './locals.ts';
@@ -20,7 +21,7 @@ export function raceVillage(course: Course, at: (x: number, d: number) => Point,
   const { box, rail, bike, wheel, draw } = batch;
   const terrain = highCountry(world, course, at, sites, batch);
   const classic = course.trail?.id === A_LINE_RUSH.id;
-  const plaza = hasLiftPlaza(course);
+  const plaza = hasPlazaRideOut(course);
   const point = (x: number, d: number, up: number) => {
     const p = new THREE.Vector3(...at(x, d));
     p.y += up;

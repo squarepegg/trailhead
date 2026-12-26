@@ -183,7 +183,7 @@ for (const { viewport, arrival, plazaExit, drop } of [
     expect(finished).toMatchObject({ trail: 'meadow-run', over: true, dead: false, crashes: 0 });
     expect(finished.x).toBeGreaterThanOrEqual(meadowFinish);
     await page.evaluate(async () => { if (document.fullscreenElement) await document.exitFullscreen(); });
-    const plaza = page.locator('.meadow-plaza');
+    const plaza = page.locator('.lift-plaza-rideout');
     await expect(page.getByRole('region', { name: 'Lift Plaza', exact: true })).toBeVisible();
     await expect(page.locator('#thumbs')).toBeHidden();
     await expect(plaza.getByRole('heading', { name: 'Meadow Run', exact: true })).toBeVisible();
