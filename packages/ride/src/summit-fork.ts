@@ -4,6 +4,7 @@ import type { Course } from './course.ts';
 import { summitGateShot } from './gate-sign.ts';
 import { bindHoldButtons } from './hold-buttons.ts';
 import { FORK_BOUNDS, FORK_GATES, FORK_HUT, FORK_START, type ForkPose } from './summit-fork-layout.ts';
+import { bindTrailMap } from './trail-map-panel.ts';
 import './summit-fork.css';
 
 export type { ForkPose } from './summit-fork-layout.ts';
@@ -78,7 +79,10 @@ export function openSummitFork(host: HTMLElement, visit: SummitForkVisit): () =>
         ${FORK_GATES.map(({ id, landmark, name, color }) => `<p style="--sign-color:${color}">
           <strong>${landmark}</strong><span>${id === 'trailhead' ? `← ${name}` : `${name} →`}</span></p>`).join('')}
       </div>
-      <button type="button" data-fork-shortcuts aria-keyshortcuts="Escape">Trail shortcuts</button>
+      <div class="summit-fork-shortcuts">
+        <button type="button" data-fork-shortcuts aria-keyshortcuts="Escape">Trail shortcuts</button>
+        <button type="button" data-trail-map-trigger aria-haspopup="dialog">Trail map</button>
+      </div>
     </header>
     <footer class="summit-fork-deck">
       <div class="summit-fork-actions">
@@ -124,6 +128,12 @@ export function openSummitFork(host: HTMLElement, visit: SummitForkVisit): () =>
   let accept = visit.accept;
   let frame = 0, last = 0, closed = false, escapePressed = false;
   let nearby: Gate | undefined, stopped = false;
+  const trailMap = bindTrailMap(dialog, dialog.querySelector<HTMLButtonElement>('[data-trail-map-trigger]')!, 'summit', {
+    signal: events.signal,
+    pause: clearControls,
+    resume: () => { if (pose.speed || pose.roll) wake(); },
+    accept: event => accept(event),
+  });
 
   function publish(): void {
     const { dataset } = dialog;
@@ -152,6 +162,7 @@ export function openSummitFork(host: HTMLElement, visit: SummitForkVisit): () =>
 
   function tick(now: number): void {
     frame = 0;
+    if (closed || preview || trailMap.open) return;
     const dt = Math.max(0, Math.min(.05, (now - last) / 1000));
     last = now;
     const ride = held('ride'), brake = held('brake'), steer = Number(held('left')) - Number(held('right'));
@@ -163,7 +174,7 @@ export function openSummitFork(host: HTMLElement, visit: SummitForkVisit): () =>
   }
 
   function wake(): void {
-    if (frame || closed || preview || !vista || document.hidden) return;
+    if (frame || closed || preview || trailMap.open || !vista || document.hidden) return;
     last = performance.now();
     frame = requestAnimationFrame(tick);
   }
@@ -192,7 +203,7 @@ export function openSummitFork(host: HTMLElement, visit: SummitForkVisit): () =>
 
   function stop(): void {
     clearControls();
-    if (!pose.speed && !pose.roll) return;
+    if (trailMap.open || (!pose.speed && !pose.roll)) return;
     pose.speed = pose.roll = 0;
     vista?.render(pose);
     publish();
@@ -276,7 +287,7 @@ export function openSummitFork(host: HTMLElement, visit: SummitForkVisit): () =>
   dialog.addEventListener('cancel', event => { event.preventDefault(); back(); }, options);
   dialog.addEventListener('close', close, options);
   window.addEventListener('keydown', event => {
-    if (event.altKey || event.metaKey || event.ctrlKey) return;
+    if (trailMap.handleKey(event) || event.altKey || event.metaKey || event.ctrlKey) return;
     event.stopImmediatePropagation();
     if (event.key === 'Escape') {
       event.preventDefault();
@@ -295,6 +306,7 @@ export function openSummitFork(host: HTMLElement, visit: SummitForkVisit): () =>
     }
   }, capturing);
   window.addEventListener('keyup', event => {
+    if (trailMap.handleKey(event)) return;
     event.stopImmediatePropagation();
     if (event.key === 'Escape' && escapePressed) {
       event.preventDefault();

@@ -1,4 +1,4 @@
-import { appBase, CANYON_OUTPOST, Demo, durable, hasVillageVisit, isFeaturedRepo, keepRideReceipt, keptNote, liftDestination, LIFT_PLAZA, LIFT_SUMMIT, loadGithub, buildViews, repoReportQuery, sameRepos, type ProjectView, type RideReceipt, type StorageLike } from '@viz/core';
+import { appBase, CANYON_OUTPOST, Demo, durable, hasVillageVisit, isFeaturedRepo, isMountainNoticeRoute, keepRideReceipt, keptNote, liftDestination, LIFT_PLAZA, LIFT_SUMMIT, loadGithub, buildViews, mountainNoticeReportQuery, readMountainNotice, repoReportQuery, sameRepos, type MountainNotice, type ProjectView, type RideReceipt, type StorageLike } from '@viz/core';
 import { CANYON_RETURN_START, canyonReturnCourse } from './canyon-return.ts';
 import { rideCue } from './coach.ts';
 import { journeyName, rememberJourney } from './journey.ts';
@@ -7,8 +7,9 @@ import { acceptRace, archiveTrail, invite, join, markFinish, personalGhost, race
 import { FEATURED, featuredCard, featuredTitle, type FeaturedAction, type FeaturedId, type FeaturedReceiptId, type FeaturedRepo } from './featured-flow.ts';
 import { MEADOW_RUN } from './downhill.ts';
 import type { LivingTrail } from './living-data.ts';
-import { mountTodayBoard, type TodayBoardVisit } from './today-board.ts';
+import { mountTodayBoard, noticeRecommendation, type Recommendation, type TodayBoardVisit } from './today-board.ts';
 import { openBoardReport } from './board-report.ts';
+import { readBridgeMemory } from './bridge-memory.ts';
 import { BRIDGE_LINES, comparisonAttempts, comparisonReceipt, type BridgeLine, type ComparisonSession, type ComparisonSide } from './comparison-ride.ts';
 import { rememberComparisonRide } from './trail-comparison.ts';
 import { rideChair } from './ride-chair.ts';
@@ -16,7 +17,6 @@ import type { ForkPose, SummitForkVisit } from './summit-fork.ts';
 import { tableCue, tableReading, tableSample, tableTarget, type TableGoal, type TableTarget } from './table-practice.ts';
 import { tableCard } from './table-card.ts';
 import { BOARD_DIAMOND, boardLandmark, followBoardLandmark, type BoardLandmark } from './board-landmark.ts';
-import { mountGameMode } from './game-mode.ts';
 import { mountLiftPlazaRideOut } from './lift-plaza-rideout.ts';
 import type { LiftPlazaPose } from './lift-plaza-layout.ts';
 import { choiceRetryLabel, mountThumbs, touchWords } from './thumbs.ts';
@@ -151,6 +151,7 @@ let plazaRideOut: {
   cameraRest: number;
 } | undefined;
 const parkedPlaza = new WeakMap<Run, { arrival: PlazaArrival; pose: LiftPlazaPose; tap?: FeaturedTap }>();
+const retryReturns = new WeakMap<Run, () => void>();
 type TableVisit = {
   course: Course; target: TableTarget; back: (event?: MouseEvent) => void;
   last?: NonNullable<ReturnType<typeof tableReading>>;
@@ -240,16 +241,21 @@ function backToRepo(trail: Pick<LivingTrail, 'owner' | 'repo'>, r?: Run): void {
     try { store = sessionStorage; } catch { /* Navigation still works without storage. */ }
     keepRideReceipt(store, receipt);
   }
-  location.assign(mountain + repoReportQuery(trail, version));
+  const notice = readMountainNotice(new URLSearchParams(location.search));
+  const pinned = notice?.trail.owner === trail.owner && notice.trail.repo === trail.repo &&
+    (!version || version === trailVersion(notice.trail));
+  location.assign(mountain + (pinned ? mountainNoticeReportQuery(notice) : repoReportQuery(trail, version)));
 }
 
 function leaveRepoReport(): void {
   reportTrail = undefined;
-  if (params.get('from') !== 'report') return;
-  params.delete('from');
   const url = new URL(location.href);
-  url.searchParams.delete('from');
-  history.replaceState(null, '', url);
+  if (params.get('from') === 'report') {
+    params.delete('from');
+    url.searchParams.delete('from');
+  }
+  url.searchParams.delete('notice');
+  if (url.href !== location.href) history.replaceState(null, '', url);
 }
 
 function launch(a: Activity, speed = 12, section?: number) {
@@ -432,7 +438,8 @@ function finishActivity(r: Run, rec: Recording, a: Activity) {
       }
     }
   }
-  if (fullFeaturedFinish(r) && featuredRide(r) === 'trailhead') plazaArrival({ id: 'trailhead', origin: r });
+  const featured = featuredRide(r);
+  if (fullFeaturedFinish(r) && (featured === 'trailhead' || featured === 'streaming-ops')) plazaArrival({ id: featured, origin: r });
   else activityReceipt(a);
 }
 
@@ -445,7 +452,7 @@ function featuredRide(r: Run): FeaturedReceiptId | undefined {
   const t = r.activity?.living;
   if (t?.descent && !t.race && !lineMatch && t.owner.toLowerCase() === 'squarepegg') {
     const name = t.repo.toLowerCase();
-    if (name === 'event-flow' || name === 'trailhead') return name;
+    if (name === 'event-flow' || name === 'trailhead' || name === 'streaming-ops') return name;
   }
   if (r.activity || entry || friend || r.party || params.has('tune')) return;
   if (r.course.trail?.id === A_LINE_RUSH.id) return 'a-line-rush';
@@ -458,19 +465,14 @@ function featuredReceipt(id: FeaturedReceiptId) {
   const plazaBack = parked ? (event?: MouseEvent) => {
     if (!event || confirmFeaturedTap(parked.tap, event)) plazaArrival(parked.arrival, parked.pose, event && featuredTap(event));
   } : undefined;
-  const choice = choiceSection(r.course);
-  const landmark = boardLandmark(a);
-  const focus = a ? lap?.report(r, null).focus : park?.focus;
-  const section = r.section ?? landmark?.section ?? choice ?? focus ?? r.course.stretches[0]!.sections.findIndex(s => s.kind === 'send');
-  const target = r.course.stretches[0]!.sections[section];
+  const retryTarget = featuredRetry(r, park);
+  const { index: section, target, landmark } = retryTarget;
   const fullLap = fullFeaturedFinish(r);
   const meadow = id === 'meadow-run';
-  const lift = fullLap ? (meadow ? 'a-line-rush' : liftDestination(id)) : undefined;
+  const lift = fullLap ? plazaLift(id) : undefined;
   const outpost = fullLap && id === 'event-flow';
-  const retry = () => {
-    if (a) retrySection(a, section);
-    else practiceParkSection(section);
-  };
+  const resume = retryReturns.get(r);
+  const retry = () => startFeaturedRetry(r, section, resume);
   const again = () => {
     if (a) desk.ride(a);
     else {
@@ -482,11 +484,7 @@ function featuredReceipt(id: FeaturedReceiptId) {
       dropIn();
     }
   };
-  const sectionLabel = choice === section ? r.course.trail?.choice?.line.name : target?.label;
-  const sectionAction: FeaturedAction = [
-    landmark?.section === section ? `Retry ${landmark.name}` : sectionLabel ? choiceRetryLabel(sectionLabel) : 'Retry section',
-    retry,
-  ];
+  const sectionAction: FeaturedAction = [retryTarget.label, retry];
   const lapAction: FeaturedAction = [r.section !== undefined ? 'Full trail' : 'Ride again', again, r.section === undefined];
   const actions = r.section !== undefined ? [sectionAction, lapAction] : target ? [lapAction, sectionAction] : [lapAction];
   if (outpost) actions.unshift(['Ride to Lift Plaza', () => startCanyonReturn(r)]);
@@ -500,6 +498,7 @@ function featuredReceipt(id: FeaturedReceiptId) {
     actions.push([`Next trail: ${featuredTitle(next)}`, () => openFeatured(next)]);
   }
   if (plazaBack) actions.unshift(['Back to Lift Plaza', plazaBack]);
+  else if (resume) actions.push(['Back to Lift Plaza', resume]);
   const more: FeaturedAction[] = [];
   if (tape?.ticks) more.push(['Film replay', () => play(tape!, 'last lap')]);
   if (tape?.ticks && target && r.section === undefined) more.push(['Watch section', () => review(section)]);
@@ -519,6 +518,7 @@ function featuredReceipt(id: FeaturedReceiptId) {
     park!.coaching ? touchWords(park!.coaching) : '',
     park!.medal ? `${park!.medal[0]!.toUpperCase()}${park!.medal.slice(1)} medal${park!.mastered ? ' · Challenge complete' : ''}` : '',
   ];
+  if (target && retryTarget.note && !detail.includes(retryTarget.note)) detail.unshift(retryTarget.note);
   if (r.dead) detail.unshift(r.lastCrash ? CRASH_TEXT[r.lastCrash] : 'Try the approach again.');
   if (landmark && target && r.bike.x >= target.x1) detail.unshift(`${BOARD_DIAMOND} ${landmark.name} · Landmark passed`);
   if (outpost) detail.unshift('Lap complete. The riverside return is untimed.');
@@ -530,7 +530,7 @@ function featuredReceipt(id: FeaturedReceiptId) {
     time: r.dead ? undefined : park?.time ?? r.bike.time,
     timeLabel: r.section !== undefined ? 'Section time' : 'Lap time',
     detail,
-  }, actions, more, undefined, trail && (trail === reportTrail || outpost || (id === 'trailhead' && lift)) ?
+  }, actions, more, undefined, trail && (trail === reportTrail || outpost || lift) ?
     { action: [BACK_TO_REPORT, () => backToRepo(trail, r)], prominent: true } : undefined).root;
   const signal = desk.feature('result', card);
   if (plazaBack) card.closest('dialog')!.addEventListener('cancel', event => {
@@ -540,11 +540,50 @@ function featuredReceipt(id: FeaturedReceiptId) {
   }, { capture: true, signal });
 }
 
+function plazaLift(id: FeaturedReceiptId) {
+  return id === 'event-flow' ? undefined : liftDestination(id) ?? 'a-line-rush';
+}
+
+function featuredRetry(origin: Run, finish?: Finish) {
+  const landmark = boardLandmark(origin.activity);
+  const choice = origin.course.trail?.choice;
+  const fork = choiceSection(origin.course);
+  const coaching = finish ?? lap?.report(origin, null);
+  const sections = origin.course.stretches[0]!.sections;
+  const index = origin.section ?? landmark?.section ?? fork ?? coaching?.focus ?? sections.findIndex(s => s.kind === 'send');
+  const target = sections[index];
+  const onFork = choice && fork === index;
+  const name = landmark?.section === index ? landmark.name
+    : onFork && origin.activity?.living?.descent !== 'spillway' ? choice.line.name : target?.label;
+  const exit = coaching?.splits.find(split => split.index === index && !split.partial)?.speed;
+  const rush = origin.rush;
+  const passed = !!target && !origin.dead && !origin.crashes && origin.bike.x >= target.x1;
+  const measured = passed && exit !== undefined ? ` · ${Math.round(exit * 3.6)} km/h at the exit` : '';
+  const note = onFork
+    ? rush?.completedLine === choice.line.name && passed
+      ? `${choice.line.name} cleared${measured}. Try ${choice.safe} from the same start.`
+      : rush?.failedLine === choice.line.name
+        ? `${choice.line.name} not cleared. Try ${choice.safe} from the same start.`
+        : passed && !rush?.activeLine ? `${choice.safe}${measured}. Try ${choice.line.name} from the same start.`
+          : `Same start: choose ${choice.safe} or ${choice.line.name}.`
+    : coaching?.focus === index && coaching.coaching ? touchWords(coaching.coaching)
+      : landmark?.section === index ? 'Retry the marked approach without changing your saved lap.' : '';
+  const label = landmark?.section === index ? `Retry ${landmark.name}`
+    : name && origin.activity?.living?.descent === 'spillway' ? `Retry ${name}` : name ? choiceRetryLabel(name) : 'Retry section';
+  return { index, target, landmark, label, note };
+}
+
+function startFeaturedRetry(origin: Run, index: number, back?: () => void): void {
+  if (origin.activity) retrySection(origin.activity, index);
+  else practiceParkSection(index);
+  if (back && run && run !== origin) retryReturns.set(run, back);
+}
+
 function plazaArrival(arrival: PlazaArrival, saved?: LiftPlazaPose, tap?: FeaturedTap): void {
   const { origin, id } = arrival;
   if (run !== origin) return;
   const approach = arrival.id === 'event-flow' ? arrival.approach : origin;
-  const lift = liftDestination(id) ?? 'a-line-rush';
+  const lift = plazaLift(id) ?? 'a-line-rush';
   const time = origin.activity ? origin.bike.time : result!.time;
   const personalBest = origin.activity ? reportRecord === 'best' : result!.personalBest;
   keys.clear();
@@ -565,6 +604,7 @@ function plazaArrival(arrival: PlazaArrival, saved?: LiftPlazaPose, tap?: Featur
     visual.over = true;
     if (scene3d.course !== visual.course) scene3d.load(visual.course);
     const height = b.y - scene3d.plazaHeight(pose.x, pose.d) - bike.tuning.wheelRadius - bike.tuning.wheelDrop - .05;
+    const next = featuredRetry(origin, result);
     const controls = mountLiftPlazaRideOut(host, {
       pose,
       finishX: approach.finishX,
@@ -573,6 +613,13 @@ function plazaArrival(arrival: PlazaArrival, saved?: LiftPlazaPose, tap?: Featur
       source: id === 'event-flow' ? `From ${CANYON_OUTPOST}` : undefined,
       time: raceClock(time),
       personalBest,
+      retry: next.target && next.target.kind !== 'finish' && next.note ? {
+        label: next.label, note: next.note, action: () => {
+          const parked = { ...controls.pose, speed: 0 };
+          const restore = keepPlaza();
+          startFeaturedRetry(origin, next.index, () => { restore(); plazaArrival(arrival, parked); });
+        },
+      } : undefined,
       resume: saved ? true : undefined,
       paused: () => chairOpen,
       guard: event => confirmFeaturedTap(tap, event),
@@ -758,24 +805,24 @@ function bridgeStorage(): StorageLike | undefined {
   return params.has('tune') ? undefined : storage();
 }
 
-function enterVillage(back: () => void, returning = false): void {
-  const visit: TodayBoardVisit = {};
+function enterVillage(back: () => void, returning = false, current?: Recommendation): void {
+  const notice = readMountainNotice(new URLSearchParams(location.search));
+  current ??= notice && noticeRecommendation(notice, storage());
+  const visit: TodayBoardVisit = current ? { current, frozen: true } : {};
   const enter = (atBoard: boolean) => desk.explore('base', {
     back, atBoard,
     board: signal => mountTodayBoard(visit, signal, {
-      ride(repo, survey, landmark, event) {
+      ride({ repo, survey, landmark, notice }, event) {
         restoreCanyonResult();
-        openFeatured(repo, { via: 'board', survey, landmark, tap: featuredTap(event) });
+        openFeatured(repo, { via: 'board', survey, landmark, notice, tap: featuredTap(event) });
       },
-      report({ repo, survey, landmark, pr }) {
-        const { saved } = archiveTrail(storage(), survey.trail);
-        const url = new URL(mountain + repoReportQuery(survey.trail, saved ? trailVersion(survey.trail) : undefined), location.href);
+      report({ repo, survey, landmark, notice }) {
+        const url = new URL(mountain + mountainNoticeReportQuery(notice), location.href);
         url.searchParams.set('from', 'board');
         url.searchParams.set('embed', 'village');
-        if (pr !== undefined) url.searchParams.set('pr', String(pr));
         openBoardReport(url, signal, () => {
           restoreCanyonResult();
-          openFeatured(repo, { via: 'board', survey, landmark });
+          openFeatured(repo, { via: 'board', survey, landmark, notice });
         });
       },
       compare(offer, side, goal, exits) {
@@ -975,8 +1022,8 @@ type LiftArrival = {
   via: 'lift'; survey: FeaturedSurvey; courses: SummitForkVisit['courses'];
   pose?: ForkPose; unavailable?: true; tap?: FeaturedTap;
 };
-type FeaturedArrival = { via: 'report'; frozen?: FeaturedSurvey } |
-  { via: 'board'; survey: FeaturedSurvey; landmark: BoardLandmark; tap?: FeaturedTap } |
+type FeaturedArrival = { via: 'report'; frozen?: FeaturedSurvey; landmark?: BoardLandmark; notice?: MountainNotice } |
+  { via: 'board'; survey: FeaturedSurvey; landmark: BoardLandmark; notice?: MountainNotice; tap?: FeaturedTap } |
   LiftArrival | { via: 'summit'; tap?: FeaturedTap };
 
 function featuredTap(event: MouseEvent): FeaturedTap | undefined {
@@ -1056,16 +1103,20 @@ function dropFeaturedALine(): void {
   dropIn();
 }
 
-function dropFeaturedRepo(survey: LivingTrail, report?: Extract<FeaturedArrival, { via: 'report' }>, landmark?: BoardLandmark): void {
+function dropFeaturedRepo(survey: LivingTrail, report?: Extract<FeaturedArrival, { via: 'report' }>, landmark?: BoardLandmark, notice?: MountainNotice): void {
   const { saved } = archiveTrail(storage(), survey);
   const url = new URL(location.href);
   for (const key of ['trail', 'demo', 'at', 'replay', 'challenge']) url.searchParams.delete(key);
   if (!report?.frozen) url.searchParams.delete('edition');
   url.searchParams.set('user', survey.owner);
   url.searchParams.set('repo', survey.repo);
-  if (saved) url.searchParams.set('edition', trailVersion(survey));
+  if (notice) {
+    url.searchParams.delete('edition');
+    url.searchParams.delete('from');
+    url.searchParams.set('notice', notice.token);
+  } else if (saved) url.searchParams.set('edition', trailVersion(survey));
   history.replaceState(null, '', url);
-  reportTrail = report ? survey : undefined;
+  reportTrail = report || notice ? survey : undefined;
   const activity: Activity = { kind: 'living', trail: 'living', living: survey };
   if (landmark) followBoardLandmark(activity, landmark);
   desk.ride(activity);
@@ -1093,7 +1144,7 @@ function openFeatured(id: FeaturedId, arrival?: FeaturedArrival): void {
         if (confirmChoice(event)) openFeatured(otherRoute, fromLift
           ? { ...arrival, tap: featuredTap(event) } : { via: 'summit', tap: featuredTap(event) });
       }]);
-      if (fromLift && id !== 'event-flow' && !arrival.unavailable) actions.push(['Ride the Summit fork', event => {
+      if (fromLift && (id === 'a-line-rush' || id === 'trailhead') && !arrival.unavailable) actions.push(['Ride the Summit fork', event => {
         if (confirmChoice(event)) exploreSummit(id, { ...arrival, tap: featuredTap(event) });
       }]);
     }
@@ -1121,13 +1172,16 @@ function openFeatured(id: FeaturedId, arrival?: FeaturedArrival): void {
   }
   const store = storage();
   const surveyedOnBoard = arrival?.via === 'board' ? arrival.survey : undefined;
-  const landmark = arrival?.via === 'board' ? arrival.landmark : undefined;
+  const landmark = arrival?.via === 'board' || arrival?.via === 'report' ? arrival.landmark : undefined;
+  const pinnedNotice = arrival?.via === 'board' || arrival?.via === 'report' ? arrival.notice : undefined;
+  const recommendation = pinnedNotice && noticeRecommendation(pinnedNotice, store);
   let selected = surveyedOnBoard ?? (fromLift ? arrival.survey : undefined) ?? report?.frozen ?? featuredSurvey(id, store);
   const describe = (value: FeaturedSurvey, notice: string) => {
     const quiet = isQuiet(value.trail);
-    const goal = !quiet && value.trail.prs?.length ? 'Land every merge clean' : raceGoal(value.trail).label;
+    const spillway = value.trail.descent === 'spillway';
+    const goal = !spillway && !quiet && value.trail.prs?.length ? 'Land every merge clean' : raceGoal(value.trail).label;
     return {
-      id, heading: heading('GitHub descent'), place, state: quiet ? 'Abandoned backcountry' : 'Groomed jump line',
+      id, heading: heading('GitHub descent'), place, state: spillway ? 'Blue bench · spillway' : quiet ? 'Abandoned backcountry' : 'Groomed jump line',
       time: value.best, timeLabel: 'PB · this edition',
       waypoint: landmark ? `${BOARD_DIAMOND} ${landmark.name} · Look for the gold diamond on the approach.` : undefined,
       summitExits: fromLift,
@@ -1136,11 +1190,34 @@ function openFeatured(id: FeaturedId, arrival?: FeaturedArrival): void {
   };
   const source = () => selected.source === 'included' ? 'Included survey' : selected.source === 'saved' ? 'Saved survey' : 'Live survey';
   const notice = surveyedOnBoard ? `${source()} · Edition from the village board` :
-    fromLift ? 'Edition seen from the chair' : report?.frozen ? 'Frozen edition · Not live' : `${source()} · Checking GitHub…`;
-  const card = featuredCard(describe(selected, notice), summitActions(() => {
-    dropFeaturedRepo(selected.trail, report, landmark);
-  }), [['Surveys & past editions', () => { leaveRepoReport(); desk.show('living'); }]], 'Trail details',
-    report ? { action: [BACK_TO_REPORT, () => backToRepo(selected.trail)] } : undefined);
+    fromLift ? 'Edition seen from the chair' : report?.frozen ? landmark ? 'Edition from Today on the Mountain' : 'Frozen edition · Not live' : `${source()} · Checking GitHub…`;
+  const actions = summitActions(() => dropFeaturedRepo(selected.trail, report, landmark, pinnedNotice));
+  const extras: FeaturedAction[] = [['Surveys & past editions', () => { leaveRepoReport(); desk.show('living'); }]];
+  if (recommendation) {
+    const preview = () => openFeatured(id, arrival);
+    extras.push(['Village board', () => enterVillage(preview, true, recommendation)]);
+    if (recommendation.notice.kind === 'bridge') {
+      const memory = readBridgeMemory(bridgeStorage(), trailVersion(selected.trail));
+      if (memory) {
+        const other = memory.last === 'dirt' ? 'timber' : 'dirt';
+        if (memory.exits[other] === undefined) {
+          actions.push([`Try ${BRIDGE_LINES[other]}`, () => {
+            const session: ComparisonSession = {
+              offer: { kind: 'bridge', current: recommendation }, tried: new Set(), exits: { ...memory.exits },
+              backLabel: 'Back to the mountain notice', backToBoard: preview,
+            };
+            reportTrail = selected.trail;
+            rideComparison(session, 'current', other);
+          }]);
+        }
+      }
+    }
+  }
+  const card = featuredCard(describe(selected, notice), actions, extras, 'Trail details',
+    report || pinnedNotice ? { action: [BACK_TO_REPORT, () => {
+      if (pinnedNotice) location.assign(mountain + mountainNoticeReportQuery(pinnedNotice));
+      else backToRepo(selected.trail);
+    }] } : undefined);
   const signal = desk.feature('drop', card.root);
   if (surveyedOnBoard || fromLift || report?.frozen) return;
   void refreshFeaturedSurvey(selected.trail, store, AbortSignal.any([signal, AbortSignal.timeout(6000)])).then(latest => {
@@ -1221,7 +1298,7 @@ function resetEntry(): LodgeState {
 /** A park preview isn't a link back to whatever ride was open before it. Keep display settings. */
 function showMountainAddress(): void {
   const url = new URL(location.href);
-  for (const key of ['trail', 'repo', 'user', 'demo', 'edition', 'at', 'replay', 'challenge', 'first', 'return']) url.searchParams.delete(key);
+  for (const key of ['trail', 'repo', 'user', 'demo', 'edition', 'at', 'replay', 'challenge', 'first', 'return', 'notice']) url.searchParams.delete(key);
   if (url.href !== location.href) history.replaceState(null, '', url);
 }
 
@@ -1343,6 +1420,20 @@ function pickTrail(t: Trail): void {
 }
 
 async function load(): Promise<void> {
+  if (isMountainNoticeRoute(params)) {
+    const conflict = location.hash || ['challenge', 'race', 'replay', 'trail', 'at', 'tune', 'edition'].some(key => params.has(key));
+    const notice = conflict ? undefined : readMountainNotice(params);
+    if (notice) {
+      const pinned = noticeRecommendation(notice, storage());
+      openFeatured(pinned.repo, { via: 'report', frozen: pinned.survey, landmark: pinned.landmark, notice });
+    } else {
+      const owner = params.get('user') || 'squarepegg', repo = params.get('repo')!;
+      desk.message('Mountain notice unavailable', 'This link no longer identifies a rideable survey and landmark.', [
+        [BACK_TO_REPORT, () => location.assign(mountain + repoReportQuery({ owner, repo }))],
+      ]);
+    }
+    return;
+  }
   if (location.hash.startsWith('#line=')) {
     const hash = location.hash;
     history.replaceState(null, '', location.pathname);
@@ -1621,7 +1712,9 @@ function restart(): void {
     }
     built!.initialRuts = run!.rush!.handling.ruts.snapshot();
   }
+  const resume = phase === 'run' && !playback && run ? retryReturns.get(run) : undefined;
   start(true);
+  if (resume && run?.section !== undefined) retryReturns.set(run, resume);
 }
 
 /** Start a run; `force` (the R key) also abandons one in progress. In a playback, R plays it again from the start. */
@@ -2137,7 +2230,6 @@ const thumbs = mountThumbs(keys, restart, () => {
   const section = choiceSection(run.course);
   if (section !== undefined) retrySection(run.activity, section);
 });
-mountGameMode(() => riding() || desk.exploring);
 void load();
 requestAnimationFrame(frame);
 

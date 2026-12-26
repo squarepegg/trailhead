@@ -161,8 +161,7 @@ test('phone riders can pitch and perform tricks in the same jump', async ({ page
     await runTicks(page, 24);
   }
 
-  // Riding went full screen, and a full-screen window cannot be resized.
-  await page.evaluate(() => document.exitFullscreen());
+  await page.evaluate(async () => { if (document.fullscreenElement) await document.exitFullscreen(); });
   for (const [width, height] of [[320, 640], [640, 320]] as const) {
     await page.setViewportSize({ width, height });
     await runTicks(page, 2);

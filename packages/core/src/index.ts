@@ -8,5 +8,7 @@ export * from './links.ts';
 export * from './condition.ts';
 export * from './health.ts';
 export * from './logbook.ts';
+export * from './living-snapshot.ts';
+export * from './mountain-notice.ts';
 export * from './lift-loop.ts';
 export * from './village-visit.ts';

@@ -33,6 +33,8 @@ describe('links between the dashboard and the game', () => {
     }
     expect(isFeaturedRepo('SquarePegG', 'TRAILHEAD')).toBe(true);
     expect(isFeaturedRepo('SquarePegG', 'event-flow')).toBe(true);
+    expect(isFeaturedRepo('SquarePegG', 'STREAMING-OPS')).toBe(true);
+    expect(isFeaturedRepo('someone-else', 'streaming-ops')).toBe(false);
     expect(isFeaturedRepo('Other', 'trailhead')).toBe(false);
     expect(isFeaturedRepo('SquarePegG', 'trailhead-2')).toBe(false);
   });

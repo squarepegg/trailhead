@@ -44,6 +44,7 @@ export function raceGoal(t: LivingTrail) {
   const pr = t.prs?.at(-1);
   if (t.race) return { label: `${t.release!.tag} Cup · ${t.contributors.length ? 'Beat the contributor bots' : 'Clean sprint'}`,
     passed: (r: Run) => t.contributors.length ? r.rank === 1 : !r.crashes };
+  if (t.descent === 'spillway') return { label: 'Tailrace · Finish without a crash', passed: (r: Run) => !r.crashes };
   if (t.descent && isQuiet(t)) return { label: `Clear ${canyonName(t)} · finish without a crash`, passed: (r: Run) => !r.crashes };
   if (pr) return { label: `PR #${pr.number} · Land every merge clean`, passed: (r: Run) => t.prs!.every(p => r.cleanMerges?.has(p.number)) };
   if (t.restored) return { label: 'Reopening · Bring it home without a crash', passed: (r: Run) => !r.crashes };

@@ -1,6 +1,5 @@
 /** The steering prototype's page (`lines.html`): one berm and one rock section, ridden with `place` or `draw`. */
 import './proto.css';
-import { mountGameMode } from '../game-mode.ts';
 import { Sim, type Input, type Mode, type PathPoint } from './sim.ts';
 import { View } from './view.ts';
 import { JUMP, LAST_BANK, LENGTH } from './world.ts';
@@ -166,7 +165,6 @@ addEventListener('blur', () => {
   tapped = false;
 });
 addEventListener('contextmenu', e => e.preventDefault());
-mountGameMode(() => true);
 
 interface Result { score: number; time: number }
 

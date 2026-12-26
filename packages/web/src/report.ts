@@ -1,5 +1,6 @@
 import {
-  CONDITIONS, DAY_MS, DOWNHILL_PHYSICS, isFeaturedRepo, readEditions, readStamps, rideQuery, takeRideReceipt,
+  CONDITIONS, DAY_MS, DOWNHILL_PHYSICS, isFeaturedRepo, isMountainNoticeRoute, MOUNTAIN_NOTICE_KIND, mountainNoticeRideQuery,
+  mountainNoticeSource, readEditions, readMountainNotice, readStamps, repoReportQuery, rideQuery, takeRideReceipt,
   type ProjectView, type RideReceipt, type StorageLike, type TrailStamp,
 } from '@viz/core';
 import { decorationOf } from './condition.ts';
@@ -38,7 +39,7 @@ function reportRoute(params: URLSearchParams) {
   const repo = params.get('repo');
   if (!repo || !/^[a-z0-9_.-]+$/i.test(repo) || repo === '.' || repo === '..') return;
   const demo = params.has('demo');
-  const owner = demo ? undefined : githubUser(params.get('user') ?? '');
+  const owner = demo ? undefined : githubUser(params.get('user') || (isMountainNoticeRoute(params) ? 'squarepegg' : ''));
   if (!demo && !owner) return;
   const identity = demo ? `Demo · ${repo}` : `${owner}/${repo}`;
   const url = demo ? `/demo/${repo}` : GITHUB + identity;
@@ -155,6 +156,8 @@ export function mountReport(opts: { ride: string; inspect?: (v: ProjectView) => 
   let routeActive = standalone && params.get('report') === 'repo';
   const route = routeActive ? reportRoute(params) : undefined;
   const edition = params.get('edition');
+  const noticeRoute = !!route && isMountainNoticeRoute(params);
+  const notice = noticeRoute ? readMountainNotice(params) : undefined;
   const boardLink = params.get('from') === 'board';
   const village = route && boardLink && params.get('embed') === 'village' ? villageParentOrigin(ride) : undefined;
   if (village) {
@@ -313,10 +316,10 @@ export function mountReport(opts: { ride: string; inspect?: (v: ProjectView) => 
     return a;
   }
 
-  function destinations(links: { ride?: string; repo?: string }, featured = false) {
+  function destinations(links: { ride?: string; repo?: string }, featured = false, rideLabel = 'Ride this trail') {
     const row = node('div', '', 'mr-row mr-destinations');
     if (links.ride) {
-      const primary = rideLink('Ride this trail', featured ? `${links.ride}&from=report` : links.ride, 'mr-ride');
+      const primary = rideLink(rideLabel, featured ? `${links.ride}&from=report` : links.ride, 'mr-ride');
       if (village) primary.addEventListener('click', e => {
         if (e.defaultPrevented || e.button !== 0 || e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
         e.preventDefault();
@@ -332,15 +335,31 @@ export function mountReport(opts: { ride: string; inspect?: (v: ProjectView) => 
     const lead = node('div', '', 'mr-lead');
     lead.append(node(village ? 'h1' : 'h2', name));
     if (identity) lead.append(node('small', identity, 'mr-identity'));
-    const fromBoard = routeActive && route?.featured && boardLink;
-    const pinned = fromBoard && edition && route && readEditions(storage, route.url).some(e => e.version === edition);
-    const actions = destinations(pinned && links.ride
-      ? { ...links, ride: `${links.ride}&edition=${encodeURIComponent(edition)}` } : links, featured);
-    const pr = fromBoard && params.get('pr');
-    if (route && pr && /^[1-9][0-9]{0,14}$/.test(pr)) {
-      actions.append(link(`View PR #${pr}`, `${route.url}/pull/${pr}`));
+    if (routeActive && noticeRoute && route) {
+      const pinned = node('section', '', 'mr-mountain-notice');
+      pinned.append(node('h3', 'Today on the Mountain'));
+      if (notice) {
+        pinned.append(node('small', MOUNTAIN_NOTICE_KIND[notice.kind]), node('h4', notice.landmark),
+          node('p', notice.detail), node('small', mountainNoticeSource(notice)));
+        const actions = destinations({ repo: route.url, ride: ride + mountainNoticeRideQuery(notice) }, false, 'Ride this line');
+        if (notice.pr !== undefined) actions.append(link(`View PR #${notice.pr}`, `${route.url}/pull/${notice.pr}`));
+        pinned.append(actions);
+      } else {
+        pinned.append(node('p', 'This notice is unavailable. Its exact trail survey could not be opened.'),
+          link('Open repository report', repoReportQuery({ owner, repo: route.repo })));
+      }
+      lead.append(pinned);
+    } else {
+      const fromBoard = routeActive && route?.featured && boardLink;
+      const pinned = fromBoard && edition && route && readEditions(storage, route.url).some(e => e.version === edition);
+      const actions = destinations(pinned && links.ride
+        ? { ...links, ride: `${links.ride}&edition=${encodeURIComponent(edition)}` } : links, featured);
+      const pr = fromBoard && params.get('pr');
+      if (route && pr && /^[1-9][0-9]{0,14}$/.test(pr)) {
+        actions.append(link(`View PR #${pr}`, `${route.url}/pull/${pr}`));
+      }
+      lead.append(actions);
     }
-    lead.append(actions);
     if (routeActive && receipt) lead.append(rideResult(receipt, personal));
     return lead;
   }

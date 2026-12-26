@@ -1,4 +1,4 @@
-import { DAY_MS, readStamps, type StorageLike, type TrailStamp } from '@viz/core';
+import { BRIDGE_LANDMARK, DAY_MS, readStamps, type StorageLike, type TrailStamp } from '@viz/core';
 import { choiceSection, runIn } from './agenda.ts';
 import type { BoardLandmark } from './board-landmark.ts';
 import type { Course, Section } from './course.ts';
@@ -104,7 +104,7 @@ function measuredChange(current: Slot, previous: Slot): string | undefined {
   if (approachChanged) return 'Same jump shape, with a different run-in in the current section.';
 }
 
-function trailheadComparison(survey: FeaturedSurvey, store: StorageLike | undefined, now: number, built?: BuiltSurvey): TrailComparison | undefined {
+export function trailheadComparison(survey: FeaturedSurvey, store: StorageLike | undefined, now: number, built?: BuiltSurvey): TrailComparison | undefined {
   const trail = survey.trail, merge = trail.prs?.at(-1);
   if (!featuredDescent(trail, 'trailhead') || isQuiet(trail) || !merge || merge.merged > trail.surveyed || merge.merged > now) return;
   const recent = now - merge.merged <= RECENT;
@@ -134,15 +134,12 @@ function trailheadComparison(survey: FeaturedSurvey, store: StorageLike | undefi
   if (recent) return { kind: 'edition', current, detail: 'Practice the recent merge jump. No matching earlier ranked section is available.' };
 }
 
-export function trailComparison(trailhead: FeaturedSurvey, eventFlow: FeaturedSurvey, store: StorageLike | undefined,
-    now: number, built?: BuiltSurvey): TrailComparison | undefined {
-  const park = trailheadComparison(trailhead, store, now, built);
-  if (park) return park;
+export function bridgeComparison(eventFlow: FeaturedSurvey, built?: BuiltSurvey): TrailComparison | undefined {
   const trail = eventFlow.trail;
   if (!featuredDescent(trail, 'event-flow') || !isQuiet(trail)) return;
   const course = courseFor(trail, built);
   const choice = course.trail?.choice;
   if (choice?.safe !== 'Dirt roll' || choice.line.name !== 'Broken timber' || !choice.line.wood) return;
   const section = choiceSection(course);
-  if (section !== undefined) return { kind: 'bridge', current: { survey: eventFlow, landmark: { section, name: 'The broken bridge' } } };
+  if (section !== undefined) return { kind: 'bridge', current: { survey: eventFlow, landmark: { section, name: BRIDGE_LANDMARK } } };
 }

@@ -2,6 +2,7 @@ import { liftMap } from '@viz/core';
 import { CONDITIONS, DEFAULT_RIDE, DIFFICULTIES, raceClock, SKY, type Condition, type Difficulty, type Finish, type Gear, type LodgeActions, type LodgeState, type RideOptions, type TrailCard } from './mountain.ts';
 import { KITS } from './rider-kit.ts';
 import { needsHomeScreen } from './game-mode.ts';
+import { rideQuality, setRideQuality } from './ride-quality.ts';
 import { markRoute, panorama } from './lodge-art.ts';
 import './lodge.css';
 import { garageMarkup, choosePart } from './garage.ts';
@@ -12,7 +13,8 @@ import { localName } from './locals.ts';
 import { featuredTitle, type FeaturedId } from './featured-flow.ts';
 
 type HomePage = 'mountain' | 'trails';
-type Page = HomePage | 'conditions' | 'setup' | 'kit' | 'garage' | 'today' | 'goals' | 'lift' | 'summit' | 'finish';
+type Page = HomePage | 'conditions' | 'setup' | 'kit' | 'garage' | 'today' | 'goals' | 'lift' | 'summit' | 'finish' | 'display';
+const qualityChoices = { auto: 'Automatic', low: 'Low power', high: 'Full detail' } as const;
 const grades = { green: 'Green', blue: 'Blue', black: 'Black diamond', 'double-black': 'Double black', pro: 'Pro line' };
 const weather: Record<Condition, string> = {
   bluebird: 'Bright sun · fast hardpack', golden: 'Low sun · long shadows', overcast: 'Low cloud · grippy dirt',
@@ -82,7 +84,7 @@ function controls(trail: TrailCard, o: RideOptions) {
       <dt>S / ↓</dt><dd>Use both brakes early for the slow line. Ease off to steer.${trail.range === 'mountain' ? ' Aim for about 23 km/h before the tightest hairpins.' : ''}</dd>
       ${brakeTurns ? '<dt>Brake turn</dt><dd>Hold B (rear brake) and steer with A / D at turn-in to flick the rear out. Release B and steer through. Countersteer with a tap the other way to catch a slide.</dd>' : ''}
       <dt>← / →</dt><dd>Pitch nose up / down</dd><dt>Space</dt><dd>${trail.id === 'rock-lab' ? 'Hold to load up. Let go to pop. You ride low without it.' : 'Hold to crouch and cut drag. Release in a dip to pump, up a ramp to jump, or on flat dirt to hop. Hold over the crest to scrub.'}</dd>
-      <dt>Phone</dt><dd>Drag the left stick sideways to steer. A small drag makes a small turn. Drag up or down to raise or lower the nose. In the air, Sprint and Brake turn into tricks: tap Barspin, push the stick left or right to make it a Whip, or hold Table and release before landing. POV switches to first person. On Android, rides go full screen and sideways; swipe back to leave.</dd>
+      <dt>Phone</dt><dd>Drag the left stick sideways to steer. A small drag makes a small turn. Drag up or down to raise or lower the nose. In the air, Sprint and Brake turn into tricks: tap Barspin, push left or right to make it a Whip, or hold Table and release before landing. POV switches to first person. Rotate your phone if you prefer a wider view.</dd>
       <dt>W / ↑</dt><dd>Same as Space on dirt</dd>
       <dt>U / N</dt><dd>Shift weight forward / back. H and J move left / right without steering.</dd>
       <dt>G</dt><dd>Power stroke. Watch for pedal strikes on rough ground.</dd>
@@ -101,14 +103,18 @@ function controls(trail: TrailCard, o: RideOptions) {
     </dl>`;
 }
 const meadow = `<button class="dispatch learn" data-meadow><span><small>First ride · green trail</small><strong>Quick drop · Meadow Run</strong>Steer gently. Hold Shift or Sprint to pedal harder. Crouch, then release downhill to pump.</span>${icon('drop')}</button>`;
-const homeScreenNote = needsHomeScreen ? '<p class="note"><b>Play full screen</b> · Tap Share, then Add to Home Screen. Open Trailhead from there and turn your phone sideways.</p>' : '';
+const routeOrder: readonly FeaturedId[] = ['a-line-rush', 'streaming-ops', 'trailhead', 'event-flow'];
 function mountainBoard(cards: LodgeState['mountain']) {
-  return `<div class="mountain-title"><h1>Your Mountain</h1><p>Pick a ride to preview the drop.</p></div>
+  return `<div class="mountain-title"><h1>Your Mountain</h1><p>Start green, learn the park benchmark, or pick a GitHub descent.</p></div>
+    <div class="mountain-lanes">${meadow}</div>
     <div class="mountain-rides" role="group" aria-label="Featured rides">
-      ${cards.map(({ id, best, quiet }, i) => {
-        const [kicker, description] = id === 'a-line-rush' ? ['Timed benchmark', 'Pop over doubles and take the high lines.'] :
-          quiet ? ['GitHub descent · backcountry', 'Broken timber and a canyon carved by time.'] :
-            ['GitHub descent · jump line', 'Ride the latest merges, then send the finish.'];
+      ${routeOrder.map(id => {
+        const i = cards.findIndex(card => card.id === id);
+        const { best, quiet } = cards[i]!;
+        const [kicker, description] = id === 'a-line-rush' ? ['Park benchmark', 'Same line every lap. Learn the tables and chase your time.'] :
+          id === 'streaming-ops' ? ['Blue bench · GitHub descent', 'Roll the Bypass channel or commit to the Service catwalk.'] :
+          id === 'event-flow' ? ['Canyon · GitHub descent', quiet ? 'Choose a bridge line and ride out to Canyon Outpost.' : 'Ride the groomed descent down to Canyon Outpost.'] :
+          ['Jump line · GitHub descent', quiet ? 'A weathered descent with a dirt line around the timber.' : 'Ride the merge jumps, then choose a line into the finish.'];
         return `<button class="mountain-ride" ${id === 'a-line-rush' ? 'data-featured' : 'data-repo'}="${id}" aria-keyshortcuts="${i + 1}">
           <span><small class="mountain-kicker">${kicker}</small><strong>${featuredTitle(id)}</strong></span>${icon('drop')}
           <span class="mountain-description">${description}</span>
@@ -117,20 +123,17 @@ function mountainBoard(cards: LodgeState['mountain']) {
       }).join('')}
     </div>
     <div class="mountain-lanes">
-      ${meadow}
       <div class="mountain-links">
-        <button data-page="trails">${icon('flag')} Bike Park</button>
+        <button data-page="trails">${icon('flag')} More trails</button>
         <button data-desk="hub">${icon('lift')} Village</button>
       </div>
     </div>
-    ${liftMap()}
-    ${homeScreenNote}`;
+    ${liftMap()}`;
 }
 function trailBoard(s: LodgeState, selected: TrailCard, rows: TrailCard[]) {
   return `<div class="board-title"><h2>Trail board</h2>
       <button data-page="goals" aria-label="Medals and goals" title="Medals and goals">${icon('goals')} Goals ${s.trails.filter(t => t.medal).length}/${s.trails.length}</button></div>
     ${meadow}
-    ${homeScreenNote}
     <button class="bulletin" data-desk="hub">${icon('lift')} Mountain village <small>Explore · Race · Play online</small>${icon('drop')}</button>
     <button class="bulletin" data-page="mountain">${icon('home')} Your Mountain ${icon('drop')}</button>
     <button class="bulletin" data-page="today">${icon('flag')} Today at the park <small>${Number(s.dailyDone) + Number(s.eventDone)}/2</small>${icon('drop')}</button>
@@ -146,8 +149,11 @@ function trailBoard(s: LodgeState, selected: TrailCard, rows: TrailCard[]) {
     <div class="settings"><button data-page="conditions">${icon('conditions')}<span><small>Conditions</small>${SKY[s.options.condition]}</span></button>
       <button data-page="setup">${icon('setup')}<span><small>Ride setup</small>${setupName(s.options)}</span></button></div>`;
 }
-function settings(page: 'conditions' | 'setup' | 'goals' | 'kit' | 'garage' | 'today', s: LodgeState, trail: TrailCard) {
+function settings(page: 'conditions' | 'setup' | 'goals' | 'kit' | 'garage' | 'today' | 'display', s: LodgeState, trail: TrailCard) {
   switch (page) {
+    case 'display': return `<h2>Display</h2><p>Low power reduces scenery detail and effects. Routes, signs and timing stay the same.</p>
+      ${needsHomeScreen ? '<p class="note">For full-screen play, use Share → Add to Home Screen, then open Trailhead from there.</p>' : ''}
+      ${Object.entries(qualityChoices).map(([id, label]) => `<button class="choice" data-quality="${id}" aria-pressed="${rideQuality() === id}"><span>${label}</span>${icon('check')}</button>`).join('')}`;
     case 'garage': return garageMarkup();
     case 'today': return `<h2>Today at the park</h2><p>${new Date(s.date).toISOString().slice(0, 10)} · Resets at midnight UTC</p>
       ${(['daily', 'event'] as const).map(kind => {
@@ -219,6 +225,7 @@ export class Lodge {
   readonly #actions: LodgeActions;
   readonly #root = document.createElement('dialog');
   readonly #board: HTMLElement;
+  readonly #masthead: HTMLElement;
   readonly #caption: HTMLElement;
   readonly #nav: HTMLElement;
   #page: Page = 'mountain';
@@ -232,17 +239,19 @@ export class Lodge {
     const root = this.#root;
     root.className = 'lodge';
     root.setAttribute('aria-label', 'Trailhead Bike Park');
-    root.innerHTML = `<header><div class="wordmark">${crest}<span>Trailhead<small>Bike Park</small></span></div><nav></nav></header>
+    root.innerHTML = `<header><div class="wordmark" tabindex="-1" autofocus>${crest}<span>Trailhead<small>Bike Park</small></span></div><nav></nav></header>
       <div class="scene"><div class="terrain"><div class="map">${panorama}<div class="markers" aria-hidden="true"></div></div></div>
         <section class="caption" aria-live="polite"></section></div>
-      <section class="pass" tabindex="-1" autofocus></section>`;
+      <section class="pass" tabindex="-1"></section>`;
     this.#board = root.querySelector('.pass')!;
+    this.#masthead = root.querySelector('.wordmark')!;
     this.#caption = root.querySelector('.caption')!;
     this.#nav = root.querySelector('nav')!;
     root.addEventListener('keydown', e => this.#key(e));
     root.addEventListener('cancel', e => {
       e.preventDefault();
-      if (this.#page !== 'trails' && this.#page !== 'mountain') this.#open('trails');
+      if (this.#page === 'display') this.#open('mountain');
+      else if (this.#page !== 'trails' && this.#page !== 'mountain') this.#open('trails');
     });
     root.addEventListener('click', e => {
       const button = (e.target as Element).closest('button');
@@ -264,6 +273,10 @@ export class Lodge {
         return this.#leave('start');
       }
       if (button.dataset.special) return this.#actions.special(button.dataset.special as 'daily' | 'event');
+      if (button.dataset.quality) {
+        setRideQuality(button.dataset.quality as keyof typeof qualityChoices);
+        return this.#draw(button, e.detail === 0);
+      }
       if (button.dataset.part !== undefined) {
         choosePart(button as HTMLButtonElement);
         this.#actions.paint();
@@ -347,7 +360,7 @@ export class Lodge {
     }
     if (e.code === 'Escape') {
       e.preventDefault();
-      if (!e.repeat && page !== 'trails') this.#open('trails');
+      if (!e.repeat && page !== 'trails') this.#open(page === 'display' ? 'mountain' : 'trails');
     } else if (page === 'finish' && (activate || e.code === 'KeyR')) {
       e.preventDefault();
       if (!e.repeat) this.#leave('retry');
@@ -376,13 +389,13 @@ export class Lodge {
     const page = this.#page;
     this.#root.dataset.sky = s.options.condition;
     if (page === 'mountain') {
-      this.#nav.replaceChildren();
+      this.#nav.innerHTML = `<button data-page="display">${icon('setup')} Display</button>`;
       this.#caption.replaceChildren();
       this.#board.innerHTML = mountainBoard(s.mountain);
       this.#board.querySelectorAll<HTMLElement>('.mountain-status').forEach((status, i) => {
-        status.textContent = s.mountain[i]!.note;
+        status.textContent = s.mountain.find(card => card.id === routeOrder[i])!.note;
       });
-      this.#board.focus({ preventScroll: true });
+      this.#masthead.focus({ preventScroll: true });
       return;
     }
     const t = s.trails.find(t => t.id === s.selected)!;
@@ -428,7 +441,7 @@ export class Lodge {
         break;
       default:
         body = settings(page, s, t);
-        footer = `<button class="primary" data-page="trails">${icon('check')} Done <kbd>Esc</kbd></button>`;
+        footer = `<button class="primary" data-page="${page === 'display' ? 'mountain' : 'trails'}">${icon('check')} Done <kbd>Esc</kbd></button>`;
     }
     const scroll = changed ? this.#board.firstElementChild!.scrollTop : 0;
     this.#board.innerHTML = `<div class="sheet">${body}</div><footer>${footer}</footer>`;

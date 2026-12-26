@@ -1,7 +1,7 @@
 #thumbs { position: fixed; inset: 0; pointer-events: none; z-index: 3; color: #fffbed; }
 /* The link back to the dashboard sits under Sprint: one slip would leave the game. */
 body:has(#thumbs:not([hidden])) #home { display: none; }
-#thumbs { --pad: clamp(88px, 24vw, 104px); --low: max(46px, env(safe-area-inset-bottom)); }
+#thumbs { --pad: clamp(88px, 24vw, 104px); --low: max(46px, calc(env(safe-area-inset-bottom) + 14px)); }
 #thumbs > div { position: absolute; bottom: var(--low); }
 #thumbs .thumb-pad {
   left: max(8px, env(safe-area-inset-left)); width: var(--pad); aspect-ratio: 1;
@@ -30,12 +30,14 @@ body:has(#thumbs:not([hidden])) #home { display: none; }
 }
 #thumbs button.thumb-trick { border-color: #ffbc85; background: #573a30b8; }
 #thumbs button[data-hold="Space"] { background: #295a60db; }
-#thumbs nav button { width: 46px; height: 36px; aspect-ratio: auto; border-radius: 10px; }
+#thumbs nav button { box-sizing: border-box; width: 46px; height: 44px; aspect-ratio: auto; border-radius: 10px; }
+#thumbs nav [data-fullscreen] { width: 68px; }
 #thumbs nav [data-section-retry] {
-  width: auto; max-width: min(156px, calc(100vw - 174px)); min-height: 44px; height: auto;
+  width: max-content; max-width: 156px; min-height: 44px; height: auto;
   padding: 4px 8px; border-color: #ffbc85; background: #573a30e8;
 }
 #thumbs button:is(.held, [aria-pressed="true"]) { background: #ff893c; color: #152e33; }
-@media (max-width: 400px) {
-  #thumbs nav [data-section-retry] { position: absolute; left: 0; bottom: 42px; width: max-content; }
+#thumbs button:focus-visible { outline: 2px solid #ffbc85; outline-offset: 2px; }
+@media (max-width: 440px) {
+  #thumbs nav [data-section-retry] { position: absolute; left: 0; bottom: 50px; }
 }

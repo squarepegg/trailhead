@@ -19,6 +19,6 @@ export function hasPlazaRideOut(course: Course): boolean {
   const id = course.trail?.id;
   if (id === MEADOW_RUN.id || id === A_LINE_RUSH.id || id === CANYON_RETURN.id) return true;
   const survey = course.activity?.kind === 'living' ? course.activity.living : undefined;
-  return !!(survey?.descent && !survey.race &&
-    survey.owner.toLowerCase() === 'squarepegg' && survey.repo.toLowerCase() === 'trailhead');
+  return !!(survey?.descent && !survey.race && survey.owner.toLowerCase() === 'squarepegg' &&
+    (survey.repo.toLowerCase() === 'trailhead' || survey.repo.toLowerCase() === 'streaming-ops'));
 }

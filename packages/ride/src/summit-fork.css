@@ -37,7 +37,8 @@
   -webkit-touch-callout: none; user-select: none;
 }
 .summit-fork button:focus-visible { outline: 2px solid #fff4d7; outline-offset: 2px; }
-.summit-fork [data-fork-shortcuts] { grid-area: shortcuts; justify-self: end; }
+.summit-fork-shortcuts { grid-area: shortcuts; justify-self: end; display: flex; gap: 5px; }
+.summit-fork-shortcuts button { font-size: 12px; }
 .summit-fork-deck {
   bottom: max(8px, env(safe-area-inset-bottom));
   width: auto; max-width: 490px; margin-inline: auto;

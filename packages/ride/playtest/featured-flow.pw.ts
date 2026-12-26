@@ -437,7 +437,7 @@ test.describe('Your Mountain on a phone', () => {
     await page.goto('/');
     await expect(page.getByRole('heading', { name: 'Your Mountain' })).toBeInViewport();
     await expect(page.locator('[data-featured="a-line-rush"]')).toBeInViewport();
-    await page.getByRole('button', { name: 'Bike Park', exact: true }).tap();
+    await page.getByRole('button', { name: 'More trails', exact: true }).tap();
     await expect(page.getByRole('group', { name: 'Trail group' })).toBeVisible();
     await page.getByRole('button', { name: 'Short laps', exact: true }).tap();
     await expect(page.locator('[data-trail="a-line-rush"]')).toBeVisible();

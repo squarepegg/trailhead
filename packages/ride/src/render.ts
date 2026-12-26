@@ -9,7 +9,7 @@ import { localName } from './locals.ts';
 import { isContest } from './activity.ts';
 import { raceClock } from './mountain.ts';
 import { isHairpin } from './plan.ts';
-import { touchWords } from './thumbs.ts';
+import { hasRideTouch, touchWords } from './thumbs.ts';
 import type { RacePressure } from './race-pressure.ts';
 
 export interface View {
@@ -153,7 +153,7 @@ function racePanel(ctx: CanvasRenderingContext2D, left: number, right: number, s
 }
 
 /** Read the survey at the current position, including after rewinding or starting a section. */
-function drawHairpin({ ctx, W, run, boardCue }: View, banner: boolean): void {
+function drawHairpin({ ctx, W, run, boardCue }: View, banner: boolean): number | undefined {
   const { turns } = run.course.plan;
   const x = run.bike.x;
   let lo = 0, hi = turns.length;
@@ -185,7 +185,7 @@ function drawHairpin({ ctx, W, run, boardCue }: View, banner: boolean): void {
     ctx.fillText(`${right ? 'RIGHT' : 'LEFT'} HAIRPIN · ${Math.ceil(distance)} m`, W / 2 - 20, top + 26, width - 132);
     ctx.fillStyle = '#151c30';
     ctx.font = '900 14px system-ui';
-    ctx.fillText('S BRAKE', left + width - 40, top + 25);
+    ctx.fillText(touchWords('S BRAKE'), left + width - 40, top + 25);
     // Mirror the same hairpin sign for either hand.
     ctx.translate(left + 20, top + 20);
     ctx.scale(right ? 1 : -1, 1);
@@ -202,7 +202,7 @@ function drawHairpin({ ctx, W, run, boardCue }: View, banner: boolean): void {
     ctx.lineTo(-6, 12);
     ctx.fill();
     ctx.restore();
-    return;
+    return top + 40;
   }
 }
 
@@ -296,16 +296,17 @@ function drawRush(v: View): void {
   const banner = section && !run.course.trail?.choice && !v.boardCue && !(v.comparing && v.objective)
     ? `${b.x < section.x0 ? 'Run-in' : 'Practice'} · ${section.label} · ${distance}`
     : v.objective;
+  const bannerTop = v.boardCue ? 115 : 89;
   if (banner) {
-    const top = v.boardCue ? 115 : 89;
     ctx.textAlign = 'center';
     const width = Math.min(W - 30, ctx.measureText(banner).width + 24);
     ctx.fillStyle = ink;
-    ctx.fillRect((W - width) / 2, top, width, 24);
+    ctx.fillRect((W - width) / 2, bannerTop, width, 24);
     ctx.fillStyle = '#fffdf4';
-    ctx.fillText(banner, W / 2, top + 16, width - 12);
+    ctx.fillText(banner, W / 2, bannerTop + 16, width - 12);
   }
-  if (phase === 'run' && run.course.trail?.track?.natural && !rush.wipeout && !run.dead) drawHairpin(v, !!banner);
+  const hairpin = phase === 'run' && run.course.trail?.track?.natural && !rush.wipeout && !run.dead
+    ? drawHairpin(v, !!banner) : undefined;
   const scale = (W - 48) / run.course.ground.length;
   ctx.fillStyle = ink;
   ctx.fillRect(24, H - 40, W - 48, 6);
@@ -362,9 +363,13 @@ function drawRush(v: View): void {
   const x = W / 2;
   ctx.textAlign = 'center';
   if (phase === 'run') {
-    // Keep the centre of the trail clear on a phone; leave room for the hairpin sign on narrow natural rides.
     const landing = rush.wipeout ? undefined : v.toasts.findLast(t => t.landing && t.age < 1.1);
-    const landingTop = run.course.trail?.track?.natural && W < 688 ? 166 : banner ? 119 : 89;
+    const landingTop = Math.max(bannerTop + (banner ? 30 : 0), (hairpin ?? 0) + 6);
+    const touchControls = !v.replay && hasRideTouch();
+    const compact = touchControls && W < 540;
+    // Stack cues above the riding area on narrow screens; on wider touch
+    // screens the bottom cue fits between the two control clusters.
+    const cueTop = compact ? landingTop + (landing ? 34 : 0) : H - 86;
     if (landing) {
       ctx.font = 'italic 900 16px system-ui';
       const width = Math.min(W - 24, ctx.measureText(landing.text).width + 24);
@@ -383,9 +388,10 @@ function drawRush(v: View): void {
     if (b.manualing || rush.handling.balance) {
       const balance = rush.handling.balance;
       ctx.fillStyle = ink;
-      ctx.fillRect(x - 58, H - 106, 116, 8);
+      const balanceTop = cueTop + (compact ? 40 : -20);
+      ctx.fillRect(x - 58, balanceTop, 116, 8);
       ctx.fillStyle = Math.abs(balance) > .8 ? '#ff754c' : '#4af7ff';
-      ctx.fillRect(x + 54 * balance - 3, H - 109, 6, 14);
+      ctx.fillRect(x + 54 * balance - 3, balanceTop - 3, 6, 14);
     }
     if (!text && Math.abs(rush.drive) > 0.35) text = rush.drive < 0 ? 'BUCKED' : 'PUMP';
     if (!text && b.manualing && rush.weight < -0.5) text = 'MANUAL';
@@ -401,13 +407,10 @@ function drawRush(v: View): void {
     if (text) {
       text = touchWords(text);
       ctx.font = 'italic 900 16px system-ui';
-      const width = Math.min(W - 32, ctx.measureText(text).width + 24);
+      const width = Math.min(W - (touchControls && !compact ? 328 : 32), ctx.measureText(text).width + 24);
       const warning = sliding || rush.wipeout > 0 || text === 'BUCKED';
       const success = action ? action !== 'ROLL' : toast?.color === '#2a7a3b';
-      const left = x - width / 2, right = x + width / 2;
-      // On narrow phones, keep the accompanying control cue with the
-      // landing result instead of leaving it behind the thumbs.
-      const top = landing && W <= 420 ? landingTop + 34 : H - 86;
+      const left = x - width / 2, right = x + width / 2, top = cueTop;
       ctx.fillStyle = ink;
       ctx.fillRect(left - 3, top + 4, width + 6, 29);
       ctx.fillStyle = brakeTurn ? '#4af7ff' : warning ? '#b73126' : success ? orange : ink;

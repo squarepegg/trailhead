@@ -5,6 +5,7 @@ import type { Course } from './course.ts';
 import { gateSign, summitGateShot } from './gate-sign.ts';
 import { bigTable, bigTableAnchor, liftPlaza, mergeFlags, mergeFlagsAnchor, plazaGrip, summitHut, type LiftAnchor } from './lift-scenery.ts';
 import { props, steel, timber, white } from './park-life.ts';
+import { rideQuality } from './ride-quality.ts';
 import { FORK_BOUNDS, FORK_GATES, FORK_HUT, FORK_START, type ForkPose } from './summit-fork-layout.ts';
 
 export interface ChairVista {
@@ -361,8 +362,9 @@ function mountVista<T>(
   host: HTMLElement, park: Park, initial: T, wideFov: number, narrowFov: number,
   build: (scene: THREE.Scene, camera: THREE.PerspectiveCamera, slope: VistaSlope) => (value: T, narrow: number) => void,
 ) {
-  const coarse = matchMedia('(pointer: coarse)').matches;
-  const renderer = new THREE.WebGLRenderer({ antialias: !coarse, powerPreference: 'low-power' });
+  const quality = rideQuality();
+  const low = quality === 'low' || (quality === 'auto' && matchMedia('(pointer: coarse)').matches);
+  const renderer = new THREE.WebGLRenderer({ antialias: !low, powerPreference: 'low-power' });
   const scene = new THREE.Scene();
   let observer: ResizeObserver | undefined;
   let disposed = false;
@@ -396,7 +398,7 @@ function mountVista<T>(
       narrow = 1 - smoothstep(camera.aspect, .5, 1.25);
       camera.fov = lerp(wideFov, narrowFov, narrow);
       camera.updateProjectionMatrix();
-      renderer.setPixelRatio(Math.min(devicePixelRatio, coarse ? 1 : 1.5));
+      renderer.setPixelRatio(Math.min(devicePixelRatio, low ? 1 : 1.5));
       renderer.setSize(width, height, false);
       render(current);
     }

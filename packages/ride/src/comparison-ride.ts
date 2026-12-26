@@ -14,6 +14,7 @@ export interface ComparisonSession {
   tried: Set<ComparisonSide>;
   exits: Partial<Record<BridgeLine, number>>;
   backToBoard: () => void;
+  backLabel?: string;
 }
 export interface ComparisonAttempt {
   session: ComparisonSession;
@@ -99,7 +100,7 @@ export function comparisonReceipt(run: Run, attempt: ComparisonAttempt,
     action('Try this section', () => retry('current'));
     if (side === 'previous') action('Ride the old section', () => retry('previous'));
   }
-  action('Back to the Village board', session.backToBoard);
+  action(session.backLabel ?? 'Back to the Village board', session.backToBoard);
   root.append(actions);
   return root;
 }
