@@ -17,6 +17,8 @@ import { tableCue, tableReading, tableSample, tableTarget, type TableGoal, type 
 import { tableCard } from './table-card.ts';
 import { BOARD_DIAMOND, boardLandmark, followBoardLandmark, type BoardLandmark } from './board-landmark.ts';
 import { mountGameMode } from './game-mode.ts';
+import { mountMeadowPlaza } from './meadow-plaza.ts';
+import type { MeadowPlazaPose } from './meadow-plaza-layout.ts';
 import { choiceRetryLabel, mountThumbs, touchWords } from './thumbs.ts';
 import { Sound } from './audio.ts';
 import { STEP, TUNING, type Controls } from './bike.ts';
@@ -137,6 +139,15 @@ let pending: Built | null = null;
 let status = '';
 let run: Run | null = null;
 let canyonReturn: { origin: Run; course: Course; ticks: number } | undefined;
+let meadowPlaza: {
+  controls: ReturnType<typeof mountMeadowPlaza>;
+  visual: Run;
+  fx: Fx;
+  settle: number;
+  height: number;
+  cameraRest: number;
+} | undefined;
+const parkedMeadow = new WeakMap<Run, { pose: MeadowPlazaPose; tap?: FeaturedTap }>();
 type TableVisit = {
   course: Course; target: TableTarget; back: (event?: MouseEvent) => void;
   last?: NonNullable<ReturnType<typeof tableReading>>;
@@ -435,6 +446,10 @@ function featuredRide(r: Run): FeaturedReceiptId | undefined {
 
 function featuredReceipt(id: FeaturedReceiptId) {
   const r = run!, a = r.activity, park = a ? undefined : result;
+  const parked = id === 'meadow-run' ? parkedMeadow.get(r) : undefined;
+  const plazaBack = parked ? (event?: MouseEvent) => {
+    if (!event || confirmFeaturedTap(parked.tap, event)) meadowArrival(r, parked.pose, event && featuredTap(event));
+  } : undefined;
   const choice = choiceSection(r.course);
   const landmark = boardLandmark(a);
   const focus = a ? lap?.report(r, null).focus : park?.focus;
@@ -476,6 +491,7 @@ function featuredReceipt(id: FeaturedReceiptId) {
     const next = FEATURED[(FEATURED.indexOf(id) + 1) % FEATURED.length]!;
     actions.push([`Next trail: ${featuredTitle(next)}`, () => openFeatured(next)]);
   }
+  if (plazaBack) actions.unshift(['Back to Lift Plaza', plazaBack]);
   const more: FeaturedAction[] = [];
   if (tape?.ticks) more.push(['Film replay', () => play(tape!, 'last lap')]);
   if (tape?.ticks && target && r.section === undefined) more.push(['Watch section', () => review(section)]);
@@ -499,7 +515,7 @@ function featuredReceipt(id: FeaturedReceiptId) {
   if (landmark && target && r.bike.x >= target.x1) detail.unshift(`${BOARD_DIAMOND} ${landmark.name} · Landmark passed`);
   if (outpost) detail.unshift('Lap complete. The riverside return is untimed.');
   const trail = a?.living;
-  desk.feature('result', featuredCard({ id, heading: outpost ? CANYON_OUTPOST : lift ? LIFT_PLAZA : 'Finish corral',
+  const card = featuredCard({ id, heading: outpost ? CANYON_OUTPOST : lift ? LIFT_PLAZA : 'Finish corral',
     place: outpost ? 'outpost' : lift ? 'plaza' : undefined,
     state: r.dead ? 'Did not finish' : r.practice ? 'Section complete · Unranked' :
       park?.personalBest ? 'Personal best!' : park?.exhibition || repoDetail[0]?.startsWith('Modified physics') ? 'Unranked lap' : 'Trail complete',
@@ -507,7 +523,100 @@ function featuredReceipt(id: FeaturedReceiptId) {
     timeLabel: r.section !== undefined ? 'Section time' : 'Lap time',
     detail,
   }, actions, more, undefined, trail && (trail === reportTrail || outpost || (id === 'trailhead' && lift)) ?
-    { action: [BACK_TO_REPORT, () => backToRepo(trail, r)], prominent: true } : undefined).root);
+    { action: [BACK_TO_REPORT, () => backToRepo(trail, r)], prominent: true } : undefined).root;
+  const signal = desk.feature('result', card);
+  if (plazaBack) card.closest('dialog')!.addEventListener('cancel', event => {
+    event.preventDefault();
+    event.stopImmediatePropagation();
+    plazaBack();
+  }, { capture: true, signal });
+}
+
+function meadowArrival(origin: Run, saved?: MeadowPlazaPose, tap?: FeaturedTap): void {
+  const finish = result;
+  if (run !== origin || !finish) return;
+  keys.clear();
+  thumbs.show(false, false, helmet, false, undefined, false);
+  parkedMeadow.delete(origin);
+  const b = origin.bike;
+  const pose = saved ?? { x: b.x, d: origin.rush!.offset, yaw: origin.rush!.heading, speed: b.speed };
+  desk.meadowPlaza(host => {
+    // Never install this display bike as the active Run or give it a recorder.
+    const visual = new Run(origin.course, TUNING, pose.x, pose.speed, false, {
+      condition: origin.condition, setup: origin.setup,
+    });
+    const bike = visual.bike;
+    bike.time = b.time;
+    bike.spinFront = b.spinFront;
+    bike.spinRear = b.spinRear;
+    bike.frontOn = bike.rearOn = true;
+    visual.over = true;
+    if (scene3d.course !== visual.course) scene3d.load(visual.course);
+    const height = b.y - scene3d.plazaHeight(pose.x, pose.d) - bike.tuning.wheelRadius - bike.tuning.wheelDrop - .05;
+    const controls = mountMeadowPlaza(host, {
+      pose,
+      finishX: origin.finishX,
+      time: raceClock(finish.time),
+      personalBest: finish.personalBest,
+      resume: saved ? true : undefined,
+      paused: () => chairOpen,
+      guard: event => confirmFeaturedTap(tap, event),
+      chair: event => takeChair('a-line-rush', origin, event),
+      village: () => {
+        const parked = { ...controls.pose, speed: 0 };
+        enterVillage(() => meadowArrival(origin, parked));
+      },
+      again: () => { desk.hide(); dropIn(); },
+      details: (parked, event) => {
+        parkedMeadow.set(origin, { pose: { ...parked, speed: 0 }, tap: event && featuredTap(event) });
+        featuredReceipt('meadow-run');
+      },
+    });
+    const inMotion = !saved && controls.pose.speed > 0;
+    if (inMotion) bike.angle = b.angle;
+    meadowPlaza = { controls, visual, fx: new Fx(bike, visual.rush), settle: inMotion ? 0 : 1, height, cameraRest: 0 };
+    scene3d.plazaView(origin, visual);
+    return () => {
+      controls.dispose();
+      meadowPlaza = undefined;
+    };
+  }, () => featuredReceipt('meadow-run'));
+}
+
+function drawMeadowPlaza(dt: number): void {
+  const plaza = meadowPlaza!;
+  if (chairOpen || document.hidden) return;
+  const changed = plaza.controls.tick(dt);
+  const resizing = view.W !== innerWidth || view.H !== innerHeight;
+  if (changed || resizing) plaza.cameraRest = .27;
+  else if (plaza.cameraRest <= 0) return;
+  else plaza.cameraRest -= dt;
+  const { pose } = plaza.controls, { visual } = plaza;
+  const { bike, rush } = visual;
+  plaza.settle = Math.min(1, plaza.settle + 3 * dt);
+  const carry = (1 - plaza.settle) ** 2;
+  const ground = visual.course.ground;
+  const grade = Math.atan(ground.slope(pose.x));
+  bike.x = pose.x;
+  bike.y = scene3d.plazaHeight(pose.x, pose.d) + bike.tuning.wheelRadius + bike.tuning.wheelDrop + .05 + plaza.height * carry;
+  bike.angle += (grade - bike.angle) * Math.min(1, 8 * dt);
+  bike.vx = pose.speed * Math.cos(grade);
+  bike.vy = pose.speed * Math.sin(grade);
+  bike.spinFront += pose.speed * dt / bike.tuning.wheelRadius;
+  bike.spinRear += pose.speed * dt / bike.tuning.wheelRadius;
+  rush!.offset = pose.d;
+  rush!.heading = pose.yaw;
+  view.W = innerWidth;
+  view.H = innerHeight;
+  view.time += dt;
+  view.shakeX = view.shakeY = 0;
+  view.ghost = undefined;
+  view.run = visual;
+  const fx = view.fx;
+  view.fx = plaza.fx;
+  scene3d.render(view);
+  view.fx = fx;
+  view.run = run!;
 }
 
 function startCanyonReturn(origin: Run): void {
@@ -1743,6 +1852,11 @@ function frame(now: number): void {
     run!.bike.x >= choice.approach - 20 && run!.bike.x <= choice.line.x1 + 12)) ? choice.line.name : undefined;
   thumbs.show(active, !!run && !run.bike.grounded && run.bike.airTime >= TRICK.minAir, helmet,
     !!run?.course.trail?.track?.natural?.relief, retryChoice, practisingChoice);
+  if (meadowPlaza) {
+    drawMeadowPlaza(dt);
+    requestAnimationFrame(frame);
+    return;
+  }
   if (run && !inPhoto && !lodge.visible && !desk.visible) {
     const { bike: b, rush } = run;
     const liveRoom = !playback && run.activity?.kind === 'room' && phase === 'run';
@@ -1943,7 +2057,8 @@ function frame(now: number): void {
       else {
         result!.press = hasPress();
         const featured = featuredRide(run);
-        if (featured) featuredReceipt(featured);
+        if (featured === 'meadow-run' && !run.dead) meadowArrival(run);
+        else if (featured) featuredReceipt(featured);
         else lodge.show(lodgeState());
       }
       requestAnimationFrame(frame);

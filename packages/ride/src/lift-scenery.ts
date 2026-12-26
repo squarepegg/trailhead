@@ -1,9 +1,10 @@
-import { CANYON_OUTPOST, LIFT_LANDMARKS, LIFT_ORANGE, LIFT_PLAZA, LIFT_SUMMIT, LIFT_TRAIL_NAMES } from '@viz/core';
+import { CANYON_OUTPOST, LIFT_LANDMARKS, LIFT_ORANGE, LIFT_PLAZA, LIFT_SUMMIT, LIFT_TRAIL_NAMES, MOUNTAIN_VILLAGE } from '@viz/core';
 import * as THREE from 'three';
 import { CANYON_CREEK, CANYON_OUTPOST_X, CANYON_RETURN } from './canyon-return.ts';
 import type { Course } from './course.ts';
 import { riverRibbon } from './descent-scenery.ts';
 import { MEADOW_RUN } from './downhill.ts';
+import { MEADOW_PLAZA } from './meadow-plaza-layout.ts';
 import { gateSign, summitGateShot } from './gate-sign.ts';
 import { cedar, gold, props, steel, timber, white } from './park-life.ts';
 import { A_LINE_RUSH } from './rush.ts';
@@ -270,6 +271,61 @@ export function liftPlaza(terminal: THREE.Group, board: Board, parked = true) {
   draw(terminal).userData.inkNoHull = true;
 }
 
+function villageBoard(group: THREE.Group, board: Board) {
+  const { box, draw } = props();
+  box(point(0, 1.7), .19, 1.1, 3.28, cedar);
+  for (const z of [-1.43, 1.43]) box(point(0, .96, z), .18, 2.23, .18, timber);
+  draw(group).userData.inkNoHull = true;
+  mountBoard(group, board(3.13, .98, (ctx, w, h) => {
+    const accent = LIFT_LANDMARKS.trailhead.color;
+    ctx.fillStyle = signInk;
+    ctx.fillRect(0, 0, w, h);
+    ctx.fillStyle = accent;
+    ctx.fillRect(0, 0, w, h * .09);
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.font = `900 ${h * .44}px system-ui`;
+    ctx.fillText(`←  ${MOUNTAIN_VILLAGE.toUpperCase()}`, w * .5, h * .39, w * .91);
+    ctx.fillStyle = '#fffbed';
+    ctx.font = `800 ${h * .24}px system-ui`;
+    ctx.fillText('MAIN STREET', w * .5, h * .76, w * .91);
+  }), -.1, 1.7);
+}
+
+/** The two packed lines peel off the straight run-out, after the timing gate. */
+function meadowTracks(world: THREE.Group, at: Surface, finish: number) {
+  const pos: number[] = [], colors: number[] = [], indices: number[] = [];
+  const center = new THREE.Color('#d59d6d'), edge = new THREE.Color('#946341');
+  const color = new THREE.Color();
+  const steps = 30;
+  const start = MEADOW_PLAZA.stop - 2;
+  for (const target of [MEADOW_PLAZA.village, MEADOW_PLAZA.chair]) {
+    const sign = Math.sign(target.d);
+    for (let row = 0; row <= steps; row++) {
+      const t = row / steps;
+      const x = THREE.MathUtils.lerp(start, target.x, t);
+      const d = THREE.MathUtils.lerp(sign * .78, target.d, THREE.MathUtils.smoothstep(t, 0, 1));
+      const half = .75 + .07 * Math.sin(row * 1.48) * Math.min(1, t * 5);
+      const i = pos.length / 3;
+      for (const lateral of [-1, -.72, .72, 1]) {
+        const [px, y, pz] = at(finish + x, d + half * lateral);
+        pos.push(px, y + .025, pz);
+        color.copy(Math.abs(lateral) === 1 ? edge : center).multiplyScalar(.96 + .04 * Math.sin(i * 2.1 + lateral));
+        colors.push(color.r, color.g, color.b);
+      }
+      if (row) for (let j = i; j < i + 3; j++) indices.push(j - 4, j - 3, j, j - 3, j + 1, j);
+    }
+  }
+  const geometry = new THREE.BufferGeometry();
+  geometry.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  geometry.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
+  geometry.setIndex(indices);
+  geometry.computeVertexNormals();
+  const tracks = new THREE.Mesh(geometry, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1 }));
+  tracks.receiveShadow = tracks.userData.inkNoHull = true;
+  world.add(tracks);
+}
+
 /** One terminal design in each run's local frame. Nothing is added to the survey or to the racing line. */
 export function liftScenery(course: Course, at: Surface, board: Board, world: THREE.Group): void {
   const transfer = course.trail?.id === CANYON_RETURN.id;
@@ -299,11 +355,15 @@ export function liftScenery(course: Course, at: Surface, board: Board, world: TH
   });
   if (!transfer && !meadow && !summit) return;
 
-  // Keep the terminal on the shoulder and in the chase view before the timing gate.
-  // Meadow approaches along a wide straight; tuck the station closer to the trail there.
-  liftPlaza(frame(LIFT_PLAZA, {
-    x: course.ground.length - (meadow ? 16 : transfer ? 11 : 18), d: meadow ? 5.3 : 5.8, yaw: .25,
-  }), board);
+  if (meadow) {
+    const finish = course.ground.length - 5;
+    const { chair, village } = MEADOW_PLAZA;
+    meadowTracks(world, at, finish);
+    liftPlaza(frame(LIFT_PLAZA, { x: finish + chair.x, d: chair.d, yaw: .25 }), board);
+    villageBoard(frame(MOUNTAIN_VILLAGE, { x: finish + village.x, d: village.d, yaw: -.25 }), board);
+  } else {
+    liftPlaza(frame(LIFT_PLAZA, { x: course.ground.length - (transfer ? 11 : 18), d: 5.8, yaw: .25 }), board);
+  }
   if (!summit) return;
 
   const aLineGate = course.trail?.id === A_LINE_RUSH.id;

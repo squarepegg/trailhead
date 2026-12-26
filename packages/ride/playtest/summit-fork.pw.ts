@@ -90,6 +90,36 @@ async function face(pointer: Pointer, fork: Locator, yaw: number) {
   if (Math.abs(turn) >= .04) await holdUntil(pointer, fork, turn > 0 ? 'Left' : 'Right', { yaw });
 }
 
+const plazaPose = (plaza: Locator) => plaza.evaluate(el => ({
+  x: Number(el.getAttribute('data-plaza-x')),
+  d: Number(el.getAttribute('data-plaza-d')),
+  yaw: Number(el.getAttribute('data-plaza-yaw')),
+  speed: Number(el.getAttribute('data-plaza-speed')),
+}));
+
+async function holdPlaza(pointer: Pointer, plaza: Locator, name: string,
+  goal: { yaw: number } | { x: number; d: number } | 'rest') {
+  await pointer.down(await touchTarget(button(plaza, name)));
+  try {
+    const reached = await plaza.evaluate((el, target) => {
+      const frame = 2;
+      for (let ticks = 0; ticks < 600; ticks += frame) {
+        window.__clock.run(frame, frame);
+        if (target === 'rest') {
+          if (Number(el.getAttribute('data-plaza-speed')) === 0) return true;
+        } else if ('yaw' in target) {
+          if (Math.abs(Number(el.getAttribute('data-plaza-yaw')) - target.yaw) < .04) return true;
+        } else if (Math.hypot(Number(el.getAttribute('data-plaza-x')) - target.x,
+          Number(el.getAttribute('data-plaza-d')) - target.d) < 2.5) return true;
+      }
+      return false;
+    }, goal);
+    expect(reached, `${name} should reach ${JSON.stringify(goal)} in Lift Plaza`).toBe(true);
+  } finally {
+    await pointer.up();
+  }
+}
+
 async function watchMeadow(page: Page) {
   return page.evaluateHandle(() => {
     const ranked = /^trailhead\.(?:stamps\.v1|editions\.v1|comparison-ride\.v1|ride2\.best|downhill\.v1|workshop\.v1)(?:\.|$)/;
@@ -110,13 +140,13 @@ async function watchMeadow(page: Page) {
       return clear.call(this);
     };
     const { run, ticks, recording } = window.__ride;
-    return { run, ticks, time: run!.bike.time, recording: JSON.stringify(recording()), ranked: JSON.stringify(readRanked()), readRanked, writes };
+    return { run, ticks, time: run!.bike.time, x: run!.bike.x, recording: JSON.stringify(recording()), ranked: JSON.stringify(readRanked()), readRanked, writes };
   });
 }
 
-for (const { viewport, arrival, drop } of [
-  { viewport: { width: 320, height: 568 }, arrival: 'natural', drop: aLine },
-  { viewport: { width: 844, height: 390 }, arrival: 'skip', drop: trailhead },
+for (const { viewport, arrival, plazaExit, drop } of [
+  { viewport: { width: 320, height: 568 }, arrival: 'natural', plazaExit: 'village', drop: aLine },
+  { viewport: { width: 844, height: 390 }, arrival: 'skip', plazaExit: 'chair', drop: trailhead },
 ] as const) {
   test(`Summit fork: scout both gates and drop into ${drop.name} by touch after ${arrival} arrival (${viewport.width}×${viewport.height})`, async ({ context, page }, info) => {
     await page.setViewportSize(viewport);
@@ -126,30 +156,110 @@ for (const { viewport, arrival, drop } of [
     await page.getByRole('button', { name: /First ride.*Meadow Run/i }).tap();
     await expect(page).toHaveURL('/ride/?trail=meadow-run');
     await sync(page);
+    const approach = await page.evaluate(() => {
+      const { run } = window.__ride;
+      for (let frame = 0; frame < 660 && run!.bike.x < run!.finishX - 32 && !run!.over; frame++) window.__clock.run(11);
+      return { x: run!.bike.x, over: run!.over };
+    });
+    expect(approach.over).toBe(false);
+    expect(approach.x).toBeGreaterThanOrEqual(meadowFinish - 32);
+    const capture = (state: string) => page.screenshot({ path: info.outputPath(`${state}-${viewport.width}x${viewport.height}.png`) });
+    const gameCanvas = page.locator('canvas#c');
+    const game = await page.evaluateHandle(() => [...document.querySelectorAll('body > canvas')]);
+    const expectCanvas = async () => {
+      await expect(gameCanvas).toBeInViewport();
+      expect(await page.evaluate(before => {
+        const current = [...document.querySelectorAll('body > canvas')];
+        return current.length === before.length && current.every((canvas, index) => canvas === before[index]);
+      }, game), 'the same visible ride canvases stay mounted').toBe(true);
+    };
+    await capture('plaza-before-finish');
     const finished = await page.evaluate(() => {
       const { run } = window.__ride;
-      for (let frame = 0; frame < 660 && !run!.over; frame++) window.__clock.run(11);
-      return { trail: run!.course.trail?.id, over: run!.over, dead: run!.dead, crashes: run!.crashes, x: run!.bike.x };
+      for (let frame = 0; frame < 600 && !run!.over; frame++) window.__clock.run(1);
+      return { trail: run!.course.trail?.id, over: run!.over, dead: run!.dead, crashes: run!.crashes,
+        x: run!.bike.x, d: run!.rush!.offset, yaw: run!.rush!.heading };
     });
     expect(finished).toMatchObject({ trail: 'meadow-run', over: true, dead: false, crashes: 0 });
     expect(finished.x).toBeGreaterThanOrEqual(meadowFinish);
     await page.evaluate(async () => { if (document.fullscreenElement) await document.exitFullscreen(); });
-    const result = page.locator('dialog[data-room=result]');
-    await expect(result.getByRole('heading', { name: 'Meadow Run', exact: true })).toBeVisible();
-    await expect(result.locator('time')).toHaveText(/^\d+:\d\d\.\d\d$/);
+    const plaza = page.locator('.meadow-plaza');
+    await expect(page.getByRole('region', { name: 'Lift Plaza', exact: true })).toBeVisible();
+    await expect(page.locator('#thumbs')).toBeHidden();
+    await expect(plaza.getByRole('heading', { name: 'Meadow Run', exact: true })).toBeVisible();
+    const time = plaza.locator('[data-plaza-time]');
+    await expect(time).toHaveText(/^\d+:\d\d\.\d\d$/);
+    const finishTime = await time.innerText();
+    await expectCanvas();
+    const crossing = await plazaPose(plaza);
+    expect(crossing.x, 'no camera-position reset at the finish').toBeCloseTo(finished.x);
+    expect(crossing.d, 'carry the actual rider line into the ride-out').toBeCloseTo(finished.d);
+    expect(crossing.yaw, 'carry the actual heading into the ride-out').toBeCloseTo(finished.yaw);
+    await capture('plaza-finish');
     const original = await watchMeadow(page);
     expect(await original.evaluate(before => before.readRanked().filter(([key]) => /^trailhead\.downhill\.v1\.physics\d+\.meadow-run\./.test(key)))).toHaveLength(1);
     const expectOriginal = async () => {
       expect(await original.evaluate(before => ({
         sameRun: window.__ride.run === before.run,
-        sameTicksAndTime: window.__ride.ticks === before.ticks && window.__ride.run?.bike.time === before.time,
+        sameFinish: window.__ride.ticks === before.ticks && window.__ride.run?.bike.time === before.time
+          && window.__ride.run?.bike.x === before.x,
         sameRecording: JSON.stringify(window.__ride.recording()) === before.recording,
         sameRankedData: JSON.stringify(before.readRanked()) === before.ranked,
         writes: before.writes,
-      }))).toEqual({ sameRun: true, sameTicksAndTime: true, sameRecording: true, sameRankedData: true, writes: [] });
+      }))).toEqual({ sameRun: true, sameFinish: true, sameRecording: true, sameRankedData: true, writes: [] });
     };
 
-    const capture = (state: string) => page.screenshot({ path: info.outputPath(`${state}-${viewport.width}x${viewport.height}.png`) });
+    const cdp = context.browser()?.browserType().name() === 'chromium' ? await context.newCDPSession(page) : undefined;
+    const pointer: Pointer = cdp ? {
+      down: point => cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ ...point, id: 1 }] }),
+      up: () => cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] }),
+    } : {
+      async down({ x, y }) { await page.mouse.move(x, y); await page.mouse.down(); },
+      up: () => page.mouse.up(),
+    };
+
+    const chairAction = 'Board the chair';
+    const villageAction = 'Enter Main Street';
+    const noDock = async () => {
+      await expect(button(plaza, chairAction)).toBeHidden();
+      await expect(button(plaza, villageAction)).toBeHidden();
+    };
+    await noDock();
+    await runTicks(page, 36, 4);
+    const coasting = await plazaPose(plaza);
+    expect(coasting.x).toBeGreaterThan(crossing.x);
+    expect(coasting.x).toBeLessThan(meadowFinish + 10);
+    await expectOriginal();
+    await runTicks(page, 324, 4);
+    const arrived = await plazaPose(plaza);
+    expect(arrived.x).toBeCloseTo(meadowFinish + 10, 1);
+    expect(arrived).toMatchObject({ d: 0, yaw: 0, speed: 0 });
+    await expect(time).toHaveText(finishTime);
+    await expectOriginal();
+    await expectCanvas();
+    await noDock();
+    await capture('plaza-arrival');
+
+    const village = plazaExit === 'village';
+    const destination = { x: meadowFinish + 22, d: village ? -5.8 : 5.8 };
+    await holdPlaza(pointer, plaza, village ? 'Left' : 'Right',
+      { yaw: Math.atan2(destination.d - arrived.d, destination.x - arrived.x) });
+    await holdPlaza(pointer, plaza, 'Ride', destination);
+    const moving = await plazaPose(plaza);
+    expect(moving.speed).toBeGreaterThan(1);
+    expect(Math.hypot(moving.x - destination.x, moving.d - destination.d)).toBeLessThan(2.5);
+    await noDock();
+    await expectOriginal();
+    await expectCanvas();
+    await capture('plaza-dock-approach');
+    await holdPlaza(pointer, plaza, 'Brake', 'rest');
+    const docked = await plazaPose(plaza);
+    expect(docked.speed).toBe(0);
+    await expect(button(plaza, village ? chairAction : villageAction)).toBeHidden();
+    await expect(time).toHaveText(finishTime);
+    await expectOriginal();
+    await capture('plaza-docked');
+
     const chair = page.getByRole('dialog', { name: 'Chair to Summit', exact: true });
     const ordinary = page.locator('dialog[data-room=drop]');
     const fork = page.locator(forkPose);
@@ -169,7 +279,20 @@ for (const { viewport, arrival, drop } of [
       await expectOriginal();
     };
 
-    await tap(result, 'Take the lift to A-Line');
+    if (village) {
+      await tap(plaza, villageAction);
+      const street = page.locator('.range-ui');
+      await expect(street).toBeVisible();
+      await expect(plaza).toBeHidden();
+      await tap(street, 'Back to Lift Plaza');
+      expect(await plazaPose(plaza)).toEqual(docked);
+      await expectOriginal();
+      await expectCanvas();
+      await tap(plaza, 'Take the lift to A-Line');
+    } else {
+      await tap(plaza, chairAction);
+    }
+    await game.dispose();
     await expect(chair).toBeVisible();
     if (arrival === 'natural') {
       await runTicks(page, 1194);
@@ -228,15 +351,6 @@ for (const { viewport, arrival, drop } of [
     await tap(ordinary, 'Ride the Summit fork');
     await expect(fork).toBeVisible();
     expect(await pose(fork)).toEqual(spawn);
-    const cdp = context.browser()?.browserType().name() === 'chromium' ? await context.newCDPSession(page) : undefined;
-    const pointer: Pointer = cdp ? {
-      down: point => cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ ...point, id: 1 }] }),
-      up: () => cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] }),
-    } : {
-      async down({ x, y }) { await page.mouse.move(x, y); await page.mouse.down(); },
-      up: () => page.mouse.up(),
-    };
-
     const rideToGate = async (gate: Gate) => {
       const from = await pose(fork);
       await face(pointer, fork, Math.atan2(gate.x - from.x, gate.z - from.z));

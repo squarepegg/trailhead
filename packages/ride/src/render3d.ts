@@ -17,6 +17,8 @@ import type { Condition } from './mountain.ts';
 import { localName } from './locals.ts';
 import { raceVillage } from './landmarks.ts';
 import { hasLiftSummit, liftScenery } from './lift-scenery.ts';
+import { MEADOW_RUN } from './downhill.ts';
+import { MEADOW_PLAZA } from './meadow-plaza-layout.ts';
 import { summitGateShot } from './gate-sign.ts';
 import { CANYON_BLUFF, CANYON_CREEK, CANYON_OUTPOST_X, CANYON_RETURN } from './canyon-return.ts';
 import { mountCustomScenery } from './blueprint-scenery.ts';
@@ -1098,6 +1100,7 @@ export class Scene3D {
   #course: Course | null = null;
   #run: View['run'] | null = null;
   #gateOpening?: { run: View['run']; station: number };
+  #plazaRun?: View['run'];
   readonly #chaseEye = new THREE.Vector3();
   readonly #chaseAim = new THREE.Quaternion();
   readonly #quality = new URLSearchParams(location.search).get('q');
@@ -1343,6 +1346,18 @@ export class Scene3D {
     }
   }
 
+  /** Contact height for the display bike, whose model adds track bank rise itself. */
+  plazaHeight(x: number, d: number): number {
+    const { plan, trail } = this.#course!;
+    return this.trailPoint(tmp, x, d).y - bankRise(x, plan.turn(x), d, trail);
+  }
+
+  /** Adopt the visual run without cutting the camera at Meadow's timing line. */
+  plazaView(origin: View['run'], show: View['run']): void {
+    this.#plazaRun = show;
+    if (this.#run === origin) this.#run = show;
+  }
+
   /** Build the world for a course (and drop the previous one). */
   load(course: Course): void {
     this.#film?.close();
@@ -1457,6 +1472,9 @@ export class Scene3D {
     this.#camera.aspect = v.W / v.H;
     const run = v.run;
     const b = run.bike;
+    const plaza = this.#plazaRun === run;
+    if (!plaza) this.#plazaRun = undefined;
+    const apron = plaza ? THREE.MathUtils.smoothstep(b.x - run.finishX, .5, 9) : 0;
     const g = course.ground;
     const plan = course.plan;
     const here = plan.at(b.x);
@@ -1606,7 +1624,7 @@ export class Scene3D {
       // Look along their bearing rather than panning back to the marked line.
       const wild = course.trail?.wild;
       const aimD = natural ? clamp(.49 * offset + yaw * .86, -.58, .58)
-        : wild ? offset + yaw * lead * .75 : offset * 0.45 + yaw * 1.5 + (helmet ? 0 : open * 0.8);
+        : wild ? offset + yaw * lead * .75 : offset * (.45 + .35 * apron) + yaw * 1.5 + (helmet ? 0 : open * 0.8);
       const aheadY = wild && course === run.course && !g.pits.length ? this.#ground!.heightAt(b.x + lead, aimD) :
         g.line(b.x + lead) + bankRise(b.x + lead, plan.turn(b.x + lead), aimD, course.trail);
       let aimX = ahead.x - Math.sin(ahead.h) * aimD;
@@ -1658,8 +1676,9 @@ export class Scene3D {
       // rattle at the spatial frequency of the braking bumps.
       const shake = fallen ? (v.fx.freeze && !film ? 0 : .006) : .018 * impact;
       const line = offset + this.#swing + v.shakeX * shake;
-      const safe = natural ? .83 * ridingWidth(k, line, rx, course.trail)
+      const trailSide = natural ? .83 * ridingWidth(k, line, rx, course.trail)
         : ridingWidth(k, line, rx, course.trail) + (wild ? 1 : .32) * shoulderWidth(rx, line, course.trail);
+      const safe = THREE.MathUtils.lerp(trailSide, MEADOW_PLAZA.width, apron);
       const rearD = clamp(line, -safe, safe) + 2.5 * cliff * downhill;
       const rearY = natural && cliff ? g.line(rx) : wild && course === run.course ? this.#ground!.heightAt(rx, rearD) : g.line(rx) + bankRise(rx, k, rearD, course.trail);
       const slope = (aheadY - rearY) / (back + lead);
@@ -1722,6 +1741,19 @@ export class Scene3D {
       cam.quaternion.slerp(this.#chaseAim, 1 - gateShot);
       cam.fov = THREE.MathUtils.lerp(cam.fov, fov(cam.aspect), gateShot);
       cam.updateProjectionMatrix();
+    }
+    if (plaza && !helmet && !this.#customCamera) {
+      const { smoothstep, lerp } = THREE.MathUtils;
+      const narrow = 1 - smoothstep(cam.aspect, .58, 1.15);
+      cam.fov = lerp(cam.fov, Math.max(cam.fov, 89), apron * narrow);
+      cam.updateProjectionMatrix();
+      const heading = run.rush!.heading;
+      const turn = -heading * smoothstep(Math.abs(heading), .7, 1.85);
+      if (turn && !reducedMotion()) {
+        const center = this.#bike.root.position;
+        cam.position.sub(center).applyAxisAngle(UP, turn).add(center);
+        cam.rotateOnWorldAxis(UP, turn);
+      }
     }
     this.#draw(v, here, dt);
   }
@@ -1984,6 +2016,7 @@ class Group3D {
   readonly creekX?: number;
   readonly #barren: boolean;
   readonly #canyonReturn: boolean;
+  readonly #meadowFinish: number;
   #night?: LightRace;
 
   lights(light: Condition, time: number, eye: THREE.Vector3): void {
@@ -1994,6 +2027,7 @@ class Group3D {
   constructor(course: Course, air?: MountainAir) {
     this.#course = course;
     this.#canyonReturn = course.trail?.id === CANYON_RETURN.id;
+    this.#meadowFinish = course.trail?.id === MEADOW_RUN.id ? course.ground.length - 5 : Infinity;
     const wild = course.trail?.wild;
     this.#cambers = wild?.obstacles.filter((o): o is WildSpan => o.kind === 'camber') ?? [];
     const material = new THREE.MeshStandardMaterial({
@@ -2034,7 +2068,10 @@ class Group3D {
     const lines = racing ? linesFor(trail, course.plan, course.event) : [];
     this.#sites = this.#barren || this.#canyonReturn ? [] : survey(course, this.#crowds, lines);
     this.creekX = this.#sites.find(s => s.kind === 'creek')?.x;
-    const terrain = new THREE.Mesh(this.#terrain(lines), material);
+    // The plan and height already continue beyond the profile; extend only
+    // the drawn ground, with enough run-out for the chase camera's look-ahead.
+    const terrainEnd = this.#meadowFinish === Infinity ? course.ground.length : this.#meadowFinish + MEADOW_PLAZA.end + 28;
+    const terrain = new THREE.Mesh(this.#terrain(lines, course.ground.xs[0]!, terrainEnd), material);
     terrain.receiveShadow = true;
     terrain.userData.inkNoHull = true;
     this.group.add(terrain);
@@ -2143,6 +2180,11 @@ class Group3D {
     return ad <= lim ? d : Math.sign(d) * (lim + (ad - lim) * 0.03);
   }
 
+  #plazaFlat(x: number, d: number): number {
+    const { smoothstep } = THREE.MathUtils;
+    return smoothstep(x - this.#meadowFinish, 0, 7) * (1 - smoothstep(Math.abs(d), MEADOW_PLAZA.width + 2, MEADOW_PLAZA.width + 9));
+  }
+
   /** The ground height beside the route. Row quantities are passed in because the terrain builder has them already. */
   #side(x: number, d: number, pose: Pose, y0: number, yb: number, k: number): number {
     const ad = Math.abs(d);
@@ -2208,6 +2250,7 @@ class Group3D {
         hillside = lerp(hillside, yb + CANYON_CREEK.height - .22, creek * bank);
         hillside += canyonBluff(x, d) * (10.2 + .65 * fracture);
       }
+      if (x > this.#meadowFinish) return THREE.MathUtils.lerp(hillside, y0, this.#plazaFlat(x, d));
       return road && ad < 24 ? THREE.MathUtils.lerp(y0, hillside, (ad - 12) / 12) : hillside;
     }
     if (ad > edge) {
@@ -2341,7 +2384,7 @@ class Group3D {
     // spans so the dirt follows the bike around bends instead of cutting across.
     const spanRows = (x0: number, x1: number) =>
       Math.ceil((x1 - x0) * (relief?.some(f => f.kind === 'rock' && x0 < f.x1 && x1 > f.x0) ? 5 : rush ? 2 : 1));
-    const first = g.seg(start), last = g.seg(end) + 1;
+    const first = g.seg(start), last = g.seg(end) + (end > g.length ? 2 : 1);
     const station = (i: number) => i === first ? start : i === last ? end : g.xs[i]!;
     let rows = 1;
     for (let i = first + 1; i <= last; i++) rows += spanRows(station(i - 1), station(i));
@@ -2401,6 +2444,8 @@ class Group3D {
       const alpine = mountain ? alpineCover(c, x) : 0;
       const cover = rush ? this.#cover(x) * (1 - open) * (1 - alpine) : 0;
       const bend = rush ? Math.min(1, Math.abs(k) / R3.bankTurn) : 0;
+      const plaza = x - this.#meadowFinish;
+      const fadeRunout = plaza > MEADOW_PLAZA.stop ? THREE.MathUtils.smoothstep(plaza, MEADOW_PLAZA.stop, MEADOW_PLAZA.stop + 8) : 0;
       cols.forEach((d, j) => {
         const o = (i * cols.length + j) * 3;
         const ad = Math.abs(d);
@@ -2444,7 +2489,8 @@ class Group3D {
           } else if (tread === 'blown') y += 0.12 * rand(i * 37 + j) - 0.08;
           else if (groove) y += bend * (bottom ? -0.045 : 0.014) * (0.7 + 0.6 * rand(i + j));
           if (rush && !inPit && ad > edge && ad < looseEdge) {
-            y -= 0.11 * rand(i * 17 + j) * shoulderWidth(x, d, c.trail) / RUSH.shoulder;
+            y -= 0.11 * rand(i * 17 + j) * shoulderWidth(x, d, c.trail) / RUSH.shoulder *
+              (plaza > 0 ? 1 - this.#plazaFlat(x, e) : 1);
           }
         }
         if (uv && lateral) {
@@ -2569,6 +2615,8 @@ class Group3D {
             if (dx >= 0 && dx <= 18 && (dx < .7 || e < .83 || (dx + e) % 4 < .74)) tmpc.setHex(0x35f4dc);
           }
         }
+        // End the racing stripe where the two packed plaza paths split.
+        if (fadeRunout && ad <= looseEdge) tmpc.lerp(forest, fadeRunout);
         // Painted after the tread so a boulder never passes for a line.
         if (reliefRock && onBoulder(relief, x, d)) tmpc.copy(chalk).lerp(shale, .25 * rand(i * 13 + j));
         if (rush && !(onTrail && (stripe || reliefRock))) {
