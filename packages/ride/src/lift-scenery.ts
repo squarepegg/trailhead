@@ -3,9 +3,8 @@ import * as THREE from 'three';
 import { CANYON_CREEK, CANYON_OUTPOST_X, CANYON_RETURN } from './canyon-return.ts';
 import type { Course } from './course.ts';
 import { riverRibbon } from './descent-scenery.ts';
-import { MEADOW_RUN } from './downhill.ts';
-import { MEADOW_PLAZA } from './meadow-plaza-layout.ts';
 import { gateSign, summitGateShot } from './gate-sign.ts';
+import { LIFT_PLAZA_LAYOUT } from './lift-plaza-layout.ts';
 import { cedar, gold, props, steel, timber, white } from './park-life.ts';
 import { A_LINE_RUSH } from './rush.ts';
 
@@ -192,10 +191,6 @@ export function hasLiftSummit(course: Course): boolean {
     survey.owner.toLowerCase() === 'squarepegg' && survey.repo.toLowerCase() === 'trailhead');
 }
 
-export function hasLiftPlaza(course: Course): boolean {
-  return course.trail?.id === MEADOW_RUN.id || hasLiftSummit(course);
-}
-
 export function hasCanyonOutpost(course: Course): boolean {
   const survey = course.activity?.living;
   return !!(survey?.descent && survey.owner.toLowerCase() === 'squarepegg' && survey.repo.toLowerCase() === 'event-flow');
@@ -293,13 +288,13 @@ function villageBoard(group: THREE.Group, board: Board) {
 }
 
 /** The two packed lines peel off the straight run-out, after the timing gate. */
-function meadowTracks(world: THREE.Group, at: Surface, finish: number) {
+function plazaTracks(world: THREE.Group, at: Surface, finish: number) {
   const pos: number[] = [], colors: number[] = [], indices: number[] = [];
   const center = new THREE.Color('#d59d6d'), edge = new THREE.Color('#946341');
   const color = new THREE.Color();
   const steps = 30;
-  const start = MEADOW_PLAZA.stop - 2;
-  for (const target of [MEADOW_PLAZA.village, MEADOW_PLAZA.chair]) {
+  const start = LIFT_PLAZA_LAYOUT.stop - 2;
+  for (const target of [LIFT_PLAZA_LAYOUT.village, LIFT_PLAZA_LAYOUT.chair]) {
     const sign = Math.sign(target.d);
     for (let row = 0; row <= steps; row++) {
       const t = row / steps;
@@ -327,12 +322,12 @@ function meadowTracks(world: THREE.Group, at: Surface, finish: number) {
 }
 
 /** One terminal design in each run's local frame. Nothing is added to the survey or to the racing line. */
-export function liftScenery(course: Course, at: Surface, board: Board, world: THREE.Group): void {
+export function liftScenery(course: Course, at: Surface, board: Board, world: THREE.Group, plazaFinish: number): void {
   const transfer = course.trail?.id === CANYON_RETURN.id;
   const outpost = hasCanyonOutpost(course);
-  const meadow = course.trail?.id === MEADOW_RUN.id;
   const summit = hasLiftSummit(course);
-  if (!transfer && !outpost && !meadow && !summit) return;
+  const plaza = Number.isFinite(plazaFinish);
+  if (!transfer && !outpost && !plaza && !summit) return;
 
   function frame(name: string, { x, d, yaw, up = 0 }: LiftAnchor) {
     const group = new THREE.Group();
@@ -353,16 +348,11 @@ export function liftScenery(course: Course, at: Surface, board: Board, world: TH
     const d = 6.75 + .32 * Math.sin(x * .39) + (u - .5) * width;
     return point(...at(x, d)).setY(course.ground.height(x) + CANYON_CREEK.height + .035 * noise);
   });
-  if (!transfer && !meadow && !summit) return;
-
-  if (meadow) {
-    const finish = course.ground.length - 5;
-    const { chair, village } = MEADOW_PLAZA;
-    meadowTracks(world, at, finish);
-    liftPlaza(frame(LIFT_PLAZA, { x: finish + chair.x, d: chair.d, yaw: .25 }), board);
-    villageBoard(frame(MOUNTAIN_VILLAGE, { x: finish + village.x, d: village.d, yaw: -.25 }), board);
-  } else {
-    liftPlaza(frame(LIFT_PLAZA, { x: course.ground.length - (transfer ? 11 : 18), d: 5.8, yaw: .25 }), board);
+  if (plaza) {
+    const { chair, village } = LIFT_PLAZA_LAYOUT;
+    plazaTracks(world, at, plazaFinish);
+    liftPlaza(frame(LIFT_PLAZA, { x: plazaFinish + chair.x, d: chair.d, yaw: .25 }), board);
+    villageBoard(frame(MOUNTAIN_VILLAGE, { x: plazaFinish + village.x, d: village.d, yaw: -.25 }), board);
   }
   if (!summit) return;
 

@@ -115,9 +115,9 @@ export class Village implements Desk {
     });
   }
 
-  meadowPlaza(mount: (host: HTMLElement) => () => void, unavailable: () => void): void {
-    this.#mountRange('meadow-plaza-host', false, mount, error => {
-      console.warn('Meadow Run ride-out unavailable', error);
+  plazaRideOut(mount: (host: HTMLElement) => () => void, unavailable: () => void): void {
+    this.#mountRange('lift-plaza-rideout-host', false, mount, error => {
+      console.warn('Lift Plaza ride-out unavailable', error);
       unavailable();
     });
   }

@@ -17,8 +17,8 @@ import { tableCue, tableReading, tableSample, tableTarget, type TableGoal, type 
 import { tableCard } from './table-card.ts';
 import { BOARD_DIAMOND, boardLandmark, followBoardLandmark, type BoardLandmark } from './board-landmark.ts';
 import { mountGameMode } from './game-mode.ts';
-import { mountMeadowPlaza } from './meadow-plaza.ts';
-import type { MeadowPlazaPose } from './meadow-plaza-layout.ts';
+import { mountLiftPlazaRideOut } from './lift-plaza-rideout.ts';
+import type { LiftPlazaPose } from './lift-plaza-layout.ts';
 import { choiceRetryLabel, mountThumbs, touchWords } from './thumbs.ts';
 import { Sound } from './audio.ts';
 import { STEP, TUNING, type Controls } from './bike.ts';
@@ -139,15 +139,18 @@ let pending: Built | null = null;
 let status = '';
 let run: Run | null = null;
 let canyonReturn: { origin: Run; course: Course; ticks: number } | undefined;
-let meadowPlaza: {
-  controls: ReturnType<typeof mountMeadowPlaza>;
+type PlazaArrival = { origin: Run } & (
+  { id: Exclude<FeaturedReceiptId, 'event-flow'> } | { id: 'event-flow'; approach: Run }
+);
+let plazaRideOut: {
+  controls: ReturnType<typeof mountLiftPlazaRideOut>;
   visual: Run;
   fx: Fx;
   settle: number;
   height: number;
   cameraRest: number;
 } | undefined;
-const parkedMeadow = new WeakMap<Run, { pose: MeadowPlazaPose; tap?: FeaturedTap }>();
+const parkedPlaza = new WeakMap<Run, { arrival: PlazaArrival; pose: LiftPlazaPose; tap?: FeaturedTap }>();
 type TableVisit = {
   course: Course; target: TableTarget; back: (event?: MouseEvent) => void;
   last?: NonNullable<ReturnType<typeof tableReading>>;
@@ -429,7 +432,12 @@ function finishActivity(r: Run, rec: Recording, a: Activity) {
       }
     }
   }
-  activityReceipt(a);
+  if (fullFeaturedFinish(r) && featuredRide(r) === 'trailhead') plazaArrival({ id: 'trailhead', origin: r });
+  else activityReceipt(a);
+}
+
+function fullFeaturedFinish(r: Run): boolean {
+  return r.over && !r.dead && !r.practice && tape?.run.at === 2;
 }
 
 /** The guided routes share mountain receipts; challenge links, Cups and events keep their own results. */
@@ -446,16 +454,16 @@ function featuredRide(r: Run): FeaturedReceiptId | undefined {
 
 function featuredReceipt(id: FeaturedReceiptId) {
   const r = run!, a = r.activity, park = a ? undefined : result;
-  const parked = id === 'meadow-run' ? parkedMeadow.get(r) : undefined;
+  const parked = parkedPlaza.get(r);
   const plazaBack = parked ? (event?: MouseEvent) => {
-    if (!event || confirmFeaturedTap(parked.tap, event)) meadowArrival(r, parked.pose, event && featuredTap(event));
+    if (!event || confirmFeaturedTap(parked.tap, event)) plazaArrival(parked.arrival, parked.pose, event && featuredTap(event));
   } : undefined;
   const choice = choiceSection(r.course);
   const landmark = boardLandmark(a);
   const focus = a ? lap?.report(r, null).focus : park?.focus;
   const section = r.section ?? landmark?.section ?? choice ?? focus ?? r.course.stretches[0]!.sections.findIndex(s => s.kind === 'send');
   const target = r.course.stretches[0]!.sections[section];
-  const fullLap = r.over && !r.dead && !r.practice && tape?.run.at === 2;
+  const fullLap = fullFeaturedFinish(r);
   const meadow = id === 'meadow-run';
   const lift = fullLap ? (meadow ? 'a-line-rush' : liftDestination(id)) : undefined;
   const outpost = fullLap && id === 'event-flow';
@@ -479,7 +487,7 @@ function featuredReceipt(id: FeaturedReceiptId) {
     landmark?.section === section ? `Retry ${landmark.name}` : sectionLabel ? choiceRetryLabel(sectionLabel) : 'Retry section',
     retry,
   ];
-  const lapAction: FeaturedAction = [r.section !== undefined ? 'Full trail' : 'Ride again', again, outpost || meadow];
+  const lapAction: FeaturedAction = [r.section !== undefined ? 'Full trail' : 'Ride again', again, r.section === undefined];
   const actions = r.section !== undefined ? [sectionAction, lapAction] : target ? [lapAction, sectionAction] : [lapAction];
   if (outpost) actions.unshift(['Ride to Lift Plaza', () => startCanyonReturn(r)]);
   else if (lift) {
@@ -532,18 +540,22 @@ function featuredReceipt(id: FeaturedReceiptId) {
   }, { capture: true, signal });
 }
 
-function meadowArrival(origin: Run, saved?: MeadowPlazaPose, tap?: FeaturedTap): void {
-  const finish = result;
-  if (run !== origin || !finish) return;
+function plazaArrival(arrival: PlazaArrival, saved?: LiftPlazaPose, tap?: FeaturedTap): void {
+  const { origin, id } = arrival;
+  if (run !== origin) return;
+  const approach = arrival.id === 'event-flow' ? arrival.approach : origin;
+  const lift = liftDestination(id) ?? 'a-line-rush';
+  const time = origin.activity ? origin.bike.time : result!.time;
+  const personalBest = origin.activity ? reportRecord === 'best' : result!.personalBest;
   keys.clear();
   thumbs.show(false, false, helmet, false, undefined, false);
-  parkedMeadow.delete(origin);
-  const b = origin.bike;
-  const pose = saved ?? { x: b.x, d: origin.rush!.offset, yaw: origin.rush!.heading, speed: b.speed };
-  desk.meadowPlaza(host => {
-    // Never install this display bike as the active Run or give it a recorder.
-    const visual = new Run(origin.course, TUNING, pose.x, pose.speed, false, {
-      condition: origin.condition, setup: origin.setup,
+  parkedPlaza.delete(origin);
+  const { bike: b, rush } = approach;
+  const pose = saved ?? { x: b.x, d: rush!.offset, yaw: rush!.heading, speed: b.speed };
+  desk.plazaRideOut(host => {
+    // The active run is the ranked receipt, even when the arrival came through the untimed canyon connector.
+    const visual = new Run(approach.course, TUNING, pose.x, pose.speed, false, {
+      condition: approach.condition, setup: approach.setup,
     });
     const bike = visual.bike;
     bike.time = b.time;
@@ -553,38 +565,44 @@ function meadowArrival(origin: Run, saved?: MeadowPlazaPose, tap?: FeaturedTap):
     visual.over = true;
     if (scene3d.course !== visual.course) scene3d.load(visual.course);
     const height = b.y - scene3d.plazaHeight(pose.x, pose.d) - bike.tuning.wheelRadius - bike.tuning.wheelDrop - .05;
-    const controls = mountMeadowPlaza(host, {
+    const controls = mountLiftPlazaRideOut(host, {
       pose,
-      finishX: origin.finishX,
-      time: raceClock(finish.time),
-      personalBest: finish.personalBest,
+      finishX: approach.finishX,
+      title: featuredTitle(id),
+      chairTrail: featuredTitle(lift),
+      source: id === 'event-flow' ? `From ${CANYON_OUTPOST}` : undefined,
+      time: raceClock(time),
+      personalBest,
       resume: saved ? true : undefined,
       paused: () => chairOpen,
       guard: event => confirmFeaturedTap(tap, event),
-      chair: event => takeChair('a-line-rush', origin, event),
+      chair: event => takeChair(lift, origin, event),
       village: () => {
         const parked = { ...controls.pose, speed: 0 };
-        enterVillage(() => meadowArrival(origin, parked));
+        enterVillage(() => plazaArrival(arrival, parked));
       },
-      again: () => { desk.hide(); dropIn(); },
+      again: () => {
+        if (origin.activity) desk.ride(origin.activity);
+        else { desk.hide(); dropIn(); }
+      },
       details: (parked, event) => {
-        parkedMeadow.set(origin, { pose: { ...parked, speed: 0 }, tap: event && featuredTap(event) });
-        featuredReceipt('meadow-run');
+        parkedPlaza.set(origin, { arrival, pose: { ...parked, speed: 0 }, tap: event && featuredTap(event) });
+        featuredReceipt(id);
       },
     });
     const inMotion = !saved && controls.pose.speed > 0;
     if (inMotion) bike.angle = b.angle;
-    meadowPlaza = { controls, visual, fx: new Fx(bike, visual.rush), settle: inMotion ? 0 : 1, height, cameraRest: 0 };
-    scene3d.plazaView(origin, visual);
+    plazaRideOut = { controls, visual, fx: new Fx(bike, visual.rush), settle: inMotion ? 0 : 1, height, cameraRest: 0 };
+    scene3d.plazaView(approach, visual);
     return () => {
       controls.dispose();
-      meadowPlaza = undefined;
+      plazaRideOut = undefined;
     };
-  }, () => featuredReceipt('meadow-run'));
+  }, () => featuredReceipt(id));
 }
 
-function drawMeadowPlaza(dt: number): void {
-  const plaza = meadowPlaza!;
+function drawPlazaRideOut(dt: number): void {
+  const plaza = plazaRideOut!;
   if (chairOpen || document.hidden) return;
   const changed = plaza.controls.tick(dt);
   const resizing = view.W !== innerWidth || view.H !== innerHeight;
@@ -646,21 +664,10 @@ function restoreCanyonResult(): Run | undefined {
   return origin;
 }
 
-function canyonArrival(): void {
-  keys.clear();
-  sound.update(null, 0, false);
-  const trail = canyonReturn!.origin.activity!.living!;
-  desk.feature('result', featuredCard({
-    id: 'event-flow', title: LIFT_PLAZA, heading: 'Backcountry return',
-    place: 'plaza', state: `Arrived from ${CANYON_OUTPOST}`,
-    detail: ['The chair is running. Your canyon lap is unchanged.'],
-  }, [
-    ['Take the lift to A-Line', event => takeChair('a-line-rush', run!, event)],
-    ['Canyon results', () => { restoreCanyonResult(); featuredReceipt('event-flow'); }],
-    villageRoll(canyonArrival),
-  ], [], undefined, {
-    action: [BACK_TO_REPORT, () => backToRepo(trail, restoreCanyonResult())],
-  }).root);
+function canyonArrival(approach: Run): void {
+  const origin = restoreCanyonResult()!;
+  if (approach.dead) featuredReceipt('event-flow');
+  else plazaArrival({ id: 'event-flow', origin, approach });
 }
 
 function rideComparison(session: ComparisonSession, side: ComparisonSide, goal?: BridgeLine): void {
@@ -1852,8 +1859,8 @@ function frame(now: number): void {
     run!.bike.x >= choice.approach - 20 && run!.bike.x <= choice.line.x1 + 12)) ? choice.line.name : undefined;
   thumbs.show(active, !!run && !run.bike.grounded && run.bike.airTime >= TRICK.minAir, helmet,
     !!run?.course.trail?.track?.natural?.relief, retryChoice, practisingChoice);
-  if (meadowPlaza) {
-    drawMeadowPlaza(dt);
+  if (plazaRideOut) {
+    drawPlazaRideOut(dt);
     requestAnimationFrame(frame);
     return;
   }
@@ -1862,6 +1869,7 @@ function frame(now: number): void {
     const liveRoom = !playback && run.activity?.kind === 'room' && phase === 'run';
     const spectator = liveRoom && roomSpectating(run);
     let finishCard = false;
+    let finishReturn = false;
     const slowWhip = view.film === 'auto' && rush && !b.grounded && (Math.abs(rush.whip) > 0.32 || b.jumpTricks.pose);
     const pace = stopped ? 0 : liveRoom ? 1 : view.film ? (slow || slowWhip ? 0.35 : 1) : phase === 'run' ? view.fx.pace(dt) : 1;
     const elapsed = dt * pace;
@@ -1952,12 +1960,8 @@ function frame(now: number): void {
         // A finish dialog can skip drawOverlay, leaving the prior frame's HUD behind it.
         if (rush) ctx.clearRect(0, 0, innerWidth, innerHeight);
         overAt = performance.now();
-        if (canyonReturn) {
-          canyonArrival();
-          requestAnimationFrame(frame);
-          return;
-        }
-        if (!playback && rush) {
+        if (canyonReturn) finishReturn = true;
+        else if (!playback && rush) {
           if (liveRoom) {
             roomFinish(run);
             leaveHeat();
@@ -2050,6 +2054,11 @@ function frame(now: number): void {
     view.assisted = !playback && !run?.activity?.living?.descent && (options.line || options.brake || options.landing);
     if (scene3d.course !== run.course) scene3d.load(run.course);
     scene3d.render(view);
+    if (finishReturn) {
+      canyonArrival(run);
+      requestAnimationFrame(frame);
+      return;
+    }
     if (finishCard) {
       capturePress(scene3d, view);
       pressFinish(run, !!result?.personalBest);
@@ -2057,8 +2066,9 @@ function frame(now: number): void {
       else {
         result!.press = hasPress();
         const featured = featuredRide(run);
-        if (featured === 'meadow-run' && !run.dead) meadowArrival(run);
-        else if (featured) featuredReceipt(featured);
+        if ((featured === 'meadow-run' || featured === 'a-line-rush') && fullFeaturedFinish(run)) {
+          plazaArrival({ id: featured, origin: run });
+        } else if (featured) featuredReceipt(featured);
         else lodge.show(lodgeState());
       }
       requestAnimationFrame(frame);

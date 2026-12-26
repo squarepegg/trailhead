@@ -7,9 +7,10 @@ the shared drop preview and back to the same repo after the ride. The **Mountain
 prerequisite for reading a report. Report history opens frozen editions and ghosts; public repo health stays separate from ride
 results. A release Cup is the first observed survey, not a build of the release tag. Contributor riders are simulated opponents.
 
-**First ride · Meadow Run** is a green quick drop from the front door. The lap stops at the banner and the bike coasts untimed
-into Lift Plaza. Follow the orange chair on the right or the Village sign on the left, and stop to enter. **Ride again** and
-**Take the lift** are immediate shortcuts. **Lap details** keeps the full result and map. No tutorial gate or required race time.
+**First ride · Meadow Run** is a green quick drop from the front door, with no tutorial gate or required race time.
+Meadow Run, A-Line and `trailhead` stop the lap clock at the banner and coast into the same untimed Lift Plaza. Follow the
+orange chair on the right or the Village sign on the left, and stop to enter. **Ride again** and **Take the lift** are immediate
+shortcuts. **Lap details** keeps the full result and map.
 
 `trailhead` and A-Line share a Summit hut and Lift Plaza. Choose either exit from Summit and look across the valley for the
 other line’s landmark: Big Table or Merge Flags. From Lift Plaza, the chair rides above both courses before offering the Summit
@@ -17,8 +18,8 @@ exits. A full chair ride stops outside the hut at the untimed Summit fork. Follo
 turn around before either start gate. Open a gate to see the drop panel over the terrace, with **Try Upper table** available at
 A-Line. **Drop in** keeps the same sign beside the trail as the timed run begins. **Skip to Summit** and **Trail shortcuts**
 keep the menu route. Repo updates can change the jumps but not the fork or the named places.
-The `event-flow` descent finishes at Canyon Outpost; an optional untimed
-riverside trail brings riders to the same Lift Plaza without changing their canyon result.
+The `event-flow` descent finishes at Canyon Outpost. Take the optional untimed riverside trail to roll into the same plaza;
+the time in the plaza and the full receipt are from the canyon lap, not the riverside ride.
 From Lift Plaza, take the chair or roll down Main Street to the **Today on the Mountain** trail board. The board shows a jump tied
 to a recent merge, or a landmark worth riding when the repos are quiet. Both actions open the edition shown on the board.
 On a drop from the board, a gold diamond links the notice to a sign on the approach. Retry the named feature from the finish
