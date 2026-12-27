@@ -72,11 +72,15 @@ import { buildTrail, HIGH_ROAD, RIDES, trailById, TRAILS, type Trail } from './p
 import { A_LINE_RUSH, RUSH } from './rush.ts';
 import { keyPlan } from './keyplan.ts';
 import { changed, set, TUNABLES, type Overrides } from './tunables.ts';
+import { StartupTrace, type TrailClass } from './startup-trace.ts';
 
-
+const initialParams = new URLSearchParams(location.search);
+const trace = initialParams.get('traceStart') === '1' ? new StartupTrace(__BUILD__) : undefined;
+const initAt = trace?.mark();
 // An invitation never launches a URL-supplied replay, repo fetch or tuning session.
-if (location.hash.startsWith('#room=')) history.replaceState(null, '', location.pathname + location.hash);
-const params = new URLSearchParams(location.search);
+const invited = location.hash.startsWith('#room=');
+if (invited) history.replaceState(null, '', location.pathname + location.hash);
+const params = invited ? new URLSearchParams() : initialParams;
 // The link back to the dashboard, showing the same repos (the game is served under it at `ride/`).
 const home = document.querySelector<HTMLAnchorElement>('#home')!;
 const mountain = appBase('web', import.meta.env.DEV && import.meta.env.VITE_JOINED !== '1', location);
@@ -200,8 +204,10 @@ if (params.has('tune')) {
 
 /** The game is drawn in the 2.5D hand-drawn ink view (three.js) with the HUD on the 2D canvas over it. */
 function startScene(): Scene3D {
+  const measure = trace?.mark();
   try {
     const s = new Scene3D(document.body);
+    trace?.surfaces(s.canvas, canvas);
     s.setInk(true);
     return s;
   } catch (e) {
@@ -211,9 +217,38 @@ function startScene(): Scene3D {
     msg.style.cssText = 'position:fixed;inset:0;display:flex;align-items:center;justify-content:center;padding:24px;text-align:center;font:600 18px system-ui,sans-serif;color:#222;background:#dbe6ea';
     document.body.append(msg);
     throw e;
+  } finally {
+    trace?.stage('scene.init', measure);
   }
 }
 const scene3d = startScene();
+
+function trailClass(course: Course): TrailClass {
+  const kind = course.activity?.kind;
+  if (kind === 'living') return 'repo';
+  if (kind === 'custom' || kind === 'room') return kind;
+  if (kind) return 'activity';
+  return course.trail ? course.trail.downhill ? 'park' : 'classic' : 'repo';
+}
+
+function loadScene(course: Course): void {
+  trace?.ensureSceneWindow(trailClass(course));
+  const measure = trace?.mark();
+  try {
+    scene3d.load(course);
+  } finally {
+    trace?.stage('scene.load', measure);
+  }
+}
+
+function renderScene(): void {
+  const measure = trace?.mark();
+  try {
+    scene3d.render(view);
+  } finally {
+    trace?.stage('scene.render', measure);
+  }
+}
 function latestRide() {
   const live = recording?.recorder.ticks ? recording : recorded;
   return live?.recorder.recording(live.run);
@@ -259,6 +294,8 @@ function leaveRepoReport(): void {
 }
 
 function launch(a: Activity, speed = 12, section?: number) {
+  trace?.begin('ride', a.kind === 'living' ? 'repo' : a.kind === 'custom' || a.kind === 'room' ? a.kind : 'activity');
+  const prepAt = trace?.mark();
   sound.unlock();
   lodge.hide();
   entry = friend = undefined;
@@ -279,11 +316,15 @@ function launch(a: Activity, speed = 12, section?: number) {
     set();
   }
   // Retrying a frozen repo edition needs a new run, not a new mountain.
-  const course = t && built?.course.activity === a ? built.course : activityCourse(a);
+  const saved = t && built?.course.activity === a ? built.course : undefined;
+  const buildAt = saved ? undefined : trace?.mark();
+  const course = saved ?? activityCourse(a);
+  trace?.stage('course.build', buildAt);
   pending = rebuild = null;
   built = { course, at: a.kind === 'custom' ? customStart(course) : 2, speed, views: [], now: DEMO_NOW, tune: changed(),
     trail: course.trail!.id, why: course.trail!.name };
   status = built.why;
+  trace?.stage('ride.prepare', prepAt);
   start(true);
 }
 
@@ -602,7 +643,7 @@ function plazaArrival(arrival: PlazaArrival, saved?: LiftPlazaPose, tap?: Featur
     bike.spinRear = b.spinRear;
     bike.frontOn = bike.rearOn = true;
     visual.over = true;
-    if (scene3d.course !== visual.course) scene3d.load(visual.course);
+    if (scene3d.course !== visual.course) loadScene(visual.course);
     const height = b.y - scene3d.plazaHeight(pose.x, pose.d) - bike.tuning.wheelRadius - bike.tuning.wheelDrop - .05;
     const next = featuredRetry(origin, result);
     const controls = mountLiftPlazaRideOut(host, {
@@ -679,7 +720,7 @@ function drawPlazaRideOut(dt: number): void {
   view.run = visual;
   const fx = view.fx;
   view.fx = plaza.fx;
-  scene3d.render(view);
+  renderScene();
   view.fx = fx;
   view.run = run!;
 }
@@ -997,11 +1038,14 @@ function lodgeState(): LodgeState {
 }
 
 function dropIn(spaceHeld = false): void {
+  trace?.begin('ride');
+  const prepAt = trace?.mark();
   sound.unlock();
   if (!friend && !entry) options = { ...options, setup: readSetup() };
   lodge.hide();
   // The lodge consumed the keydown. Carry the hold, not a tap, into the run.
   if (spaceHeld) keys.down('Space');
+  trace?.stage('ride.prepare', prepAt);
   start(true);
 }
 
@@ -1104,6 +1148,8 @@ function dropFeaturedALine(): void {
 }
 
 function dropFeaturedRepo(survey: LivingTrail, report?: Extract<FeaturedArrival, { via: 'report' }>, landmark?: BoardLandmark, notice?: MountainNotice): void {
+  trace?.begin('ride', 'repo');
+  const prepAt = trace?.mark();
   const { saved } = archiveTrail(storage(), survey);
   const url = new URL(location.href);
   for (const key of ['trail', 'demo', 'at', 'replay', 'challenge']) url.searchParams.delete(key);
@@ -1119,6 +1165,7 @@ function dropFeaturedRepo(survey: LivingTrail, report?: Extract<FeaturedArrival,
   reportTrail = report || notice ? survey : undefined;
   const activity: Activity = { kind: 'living', trail: 'living', living: survey };
   if (landmark) followBoardLandmark(activity, landmark);
+  trace?.stage('ride.prepare', prepAt);
   desk.ride(activity);
 }
 
@@ -1276,6 +1323,7 @@ const lodge = new Lodge({
     pickTrail(trailById('a-line')!);
   },
 });
+trace?.mountMenus();
 
 function needsDifficultyChange(): boolean {
   const wild = built?.course.trail?.wild;
@@ -1346,6 +1394,7 @@ function startAt(b: Built): number {
 
 /** A fresh run: camera, effects, event counters and its recorder start from it. */
 function newRun(b: Built): Run {
+  const measure = trace?.mark();
   const at = startAt(b);
   stopped = false;
   pin = undefined;
@@ -1361,6 +1410,7 @@ function newRun(b: Built): Run {
   clock.reset();
   keys.forget();
   watch(r);
+  trace?.stage('run.create', measure);
   return r;
 }
 
@@ -1392,13 +1442,25 @@ function apply(b: Built): void {
 
 /** Build a course from repo views at one clock reading, noting what it was built from. */
 function make(views: ProjectView[], now: number, why: string): Built {
-  return { course: buildCourse(views, now), views, now, tune: changed(), why };
+  trace?.begin('course', 'repo');
+  const measure = trace?.mark();
+  try {
+    return { course: buildCourse(views, now), views, now, tune: changed(), why };
+  } finally {
+    trace?.stage('course.build', measure);
+  }
 }
 
 
 /** A bike park trail, built from its recipe (and the tunables changed now). */
 function makeTrail(t: Trail): Built {
-  return { course: buildTrail(t, options.event, options.difficulty), views: [], now: DEMO_NOW, tune: changed(), why: `bike park · ${t.name} · ?trail=${t.id}`, trail: t.id };
+  trace?.begin('course', t.downhill ? 'park' : 'classic');
+  const measure = trace?.mark();
+  try {
+    return { course: buildTrail(t, options.event, options.difficulty), views: [], now: DEMO_NOW, tune: changed(), why: `bike park · ${t.name} · ?trail=${t.id}`, trail: t.id };
+  } finally {
+    trace?.stage('course.build', measure);
+  }
 }
 
 /** Ride a park trail: what the number keys do on the start and end cards. Keeps the page's address in step so a reload rides it again. */
@@ -1568,6 +1630,7 @@ function review(index: number) {
 /** Watch a recording: its course, its tunables, its controls. Esc goes back to riding. */
 function play(json: unknown, name: string, returnTo?: string): void {
   if (canyonReturn || inPhoto || (!playback && phase === 'run' && run?.activity?.kind === 'room')) return;
+  trace?.begin('playback');
   // Replacing or restarting a film must not change where Esc or the final frame takes us.
   const origin = playback?.origin;
   returnTo ??= playback?.returnTo;
@@ -1575,6 +1638,7 @@ function play(json: unknown, name: string, returnTo?: string): void {
   playback?.p.close();
   desk.hide();
   let p: Playback;
+  const measure = trace?.mark();
   try {
     p = new Playback(check(json));
   } catch (e) {
@@ -1585,6 +1649,8 @@ function play(json: unknown, name: string, returnTo?: string): void {
       desk.message('Recording unavailable', status, [['Go back', () => desk.show(page)]]);
     }
     return;
+  } finally {
+    trace?.stage('run.create', measure);
   }
   stopped = false;
   reviewEnd = undefined;
@@ -1732,6 +1798,8 @@ function start(force = false): void {
     pending = null;
   }
   if (!built) return;
+  trace?.begin('ride', trailClass(built.course));
+  const measure = trace?.mark();
   if (force && params.has('tune') && rebuild) {
     // A slider can set values no course can be built from (a line the reference rider cannot ride): keep the old course and say so.
     try {
@@ -1743,6 +1811,7 @@ function start(force = false): void {
   }
   run = newRun(built);
   phase = 'run';
+  trace?.stage('ride.start', measure);
 }
 
 const GAME_KEYS = ['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space', 'KeyW', 'KeyA', 'KeyS', 'KeyD', 'KeyR', 'KeyM', 'Enter', 'KeyZ', 'KeyX', 'KeyC', 'KeyE', 'KeyB', 'KeyQ', 'KeyT', 'KeyY', 'KeyU', 'KeyH', 'KeyN', 'KeyJ', 'KeyG'];
@@ -1927,6 +1996,7 @@ function riding(): boolean {
 
 let last = performance.now();
 function frame(now: number): void {
+  trace?.frame();
   // A queued frame can predate initialization or the return from photo mode.
   const dt = Math.max(0, Math.min(0.1, (now - last) / 1000));
   last = now;
@@ -2145,8 +2215,8 @@ function frame(now: number): void {
     view.racePressure = racePressure;
     view.untimed = !!canyonReturn;
     view.assisted = !playback && !run?.activity?.living?.descent && (options.line || options.brake || options.landing);
-    if (scene3d.course !== run.course) scene3d.load(run.course);
-    scene3d.render(view);
+    if (scene3d.course !== run.course) loadScene(run.course);
+    renderScene();
     if (finishReturn) {
       canyonArrival(run);
       requestAnimationFrame(frame);
@@ -2230,7 +2300,10 @@ const thumbs = mountThumbs(keys, restart, () => {
   const section = choiceSection(run.course);
   if (section !== undefined) retrySection(run.activity, section);
 });
+trace?.stage('app.init', initAt);
+const initialLoadAt = trace?.mark();
 void load();
+trace?.stage('app.load.sync', initialLoadAt);
 requestAnimationFrame(frame);
 
 /** `localStorage` where the browser allows it: GitHub's call count and the trail conditions' cache, shared with the dashboard. */

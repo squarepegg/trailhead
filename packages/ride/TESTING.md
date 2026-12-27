@@ -81,6 +81,15 @@ pnpm --filter @viz/ride dev        # http://localhost:5200
 
 There is one view: the 2.5D ink scene (`render3d.ts`, `ink.ts`). It needs WebGL and says so if it can't start.
 
+### Capture a hitch at the start
+
+Open the game with `?traceStart=1` (or append `&traceStart=1` to an existing ride link). Drop into the trail that hitches,
+keep the tab in front, then use **Download startup trace**. If retrying is smooth, retry once before saving so the file can
+show both starts. Include the browser and whether the hitch was at page entry or **Drop in** when you share the JSON.
+The trace stays in your browser until you download it. It records stage durations and gaps between visible frames,
+not an exact GPU frame time. If the tab never responds again, record the start with the browser's Performance profiler
+instead; the in-game button needs a responsive tab.
+
 ### One mountain
 
 Run `pnpm build` and then `pnpm --filter @viz/ride playtest:joined`. The public journey starts at **Your Mountain**, opens a repo
@@ -100,7 +109,8 @@ After `event-flow`, see whether they find the riverside return, recognize the or
 Check that the plaza still shows the canyon lap's time and receipt, not the connector's time.
 For the green route, start five riders at the public home without naming the trail. Pass if four find **First ride · Meadow Run**,
 finish it, and can choose the chair or Village from Lift Plaza without prompting. Watch whether they coast through the banner
-without losing their bearings, then steer and stop at either sign. Both shortcuts should work before the coast ends, and
+without losing their bearings, then follow the mint trail marks left to Main Street or the orange ones right to the chair.
+Stop at either bay. Both shortcuts should work before the coast ends, and
 the lap clock, ghost and personal best must not change while riding in the plaza. Then take the chair, finish A-Line,
 and ask the rider to find Main Street without naming either landmark. Repeat from a `trailhead` drop; a repo edition and
 its report link must survive the arrival. Note voluntary retries separately.

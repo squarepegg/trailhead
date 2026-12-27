@@ -1,11 +1,13 @@
 import { CANYON_OUTPOST, LIFT_LANDMARKS, LIFT_ORANGE, LIFT_PLAZA, LIFT_SUMMIT, LIFT_TRAIL_NAMES, MOUNTAIN_VILLAGE } from '@viz/core';
 import * as THREE from 'three';
 import { CANYON_CREEK, CANYON_OUTPOST_X, CANYON_RETURN } from './canyon-return.ts';
+import { chairCarrier } from './chair-model.ts';
 import type { Course } from './course.ts';
 import { riverRibbon } from './descent-scenery.ts';
 import { gateSign, summitGateShot } from './gate-sign.ts';
 import { LIFT_PLAZA_LAYOUT } from './lift-plaza-layout.ts';
 import { cedar, gold, props, steel, timber, white } from './park-life.ts';
+import { plazaGround, villagePaint } from './plaza-ground.ts';
 import { A_LINE_RUSH } from './rush.ts';
 
 type Surface = (x: number, d: number) => [number, number, number];
@@ -27,7 +29,8 @@ export function bigTableAnchor(course: Course): LiftAnchor | undefined {
 }
 
 /** Uphill strand meets the terminal's loading bay here, in model coordinates. */
-export const plazaGrip = { x: .66, y: 3.49, z: .33 } as const;
+export const plazaGrip = { x: .66, y: 3.49, z: -1.45 } as const;
+export const plazaBullwheelX = 2.72;
 
 const hex = (color: string) => Number.parseInt(color.slice(1), 16);
 const orange = hex(LIFT_ORANGE);
@@ -223,46 +226,149 @@ function canyonOutpost(group: THREE.Group, board: Board) {
   }), -2.034, 2.76);
 }
 
-/** The overview runs a real queue through the loading bay; the race has a static chair and cable stub. */
+/** The vista animates the queue; the race uses the same bay with a parked carrier. */
 export function liftPlaza(terminal: THREE.Group, board: Board, parked = true) {
   terminal.name = LIFT_PLAZA;
   const { box, rail, draw } = props();
-  box(point(1.35, -.67), 5.85, 1.56, 3.94, 0x675e50);
-  box(point(1.36, .16), 5.9, .16, 3.97, steel);
-  box(point(-1.06, .25), .13, .04, 3.82, orange);
-  for (const z of [-1.62, 1.62]) for (const x of [.92, 3.73]) box(point(x, 2.2, z), .29, 4.1, .29, steel);
-  box(point(3.67, 1.91), .22, 3.36, 3.15, 0x35616a);
-  box(point(2.29, 4.28), 3.55, .46, 4.42, orange);
-  box(point(2.35, 4.59), 3.12, .2, 3.99, orange);
-  box(point(.54, 4.03), .18, .69, 4.08, steel);
-  const fascia = board(3.54, .62, (ctx, width, height) => {
-    ctx.fillStyle = signInk;
-    ctx.fillRect(0, 0, width, height);
+  const surfaces = facets(terminal);
+  const { x: entry, y: ropeY, z: uphill } = plazaGrip;
+  const radius = -uphill, axle = plazaBullwheelX;
+  const graphite = 0x2d363b, zinc = 0x839497, enamel = 0xbd5127, safety = 0xffbc54;
+  const deckY = .085;
+
+  // A flush loading apron, rather than a wall or gate across either bay.
+  box(point(1.63, -.72), 5.05, 1.4, 5.77, 0x716b5e);
+  const apron = [
+    [-1.57, .013, 2.42], [-.61, deckY, 2.91], [3.87, deckY, 2.91], [4.23, .018, 2.68],
+  ] as const;
+  for (let i = 1; i < apron.length; i++) {
+    const [x0, y0, z0] = apron[i - 1]!, [x1, y1, z1] = apron[i]!;
+    surfaces.face(0x4f5b5c, [x0, y0, -z0], [x0, y0, z0], [x1, y1, z1], [x1, y1, -z1]);
+    for (const side of [-1, 1]) {
+      surfaces.face(0x3b4243, [x0, y0, side * z0], [x1, y1, side * z1],
+        [x1, -.22, side * z1], [x0, -.22, side * z0]);
+    }
+  }
+  box(point(-.46, deckY + .005), .115, .008, 5.54, safety);
+  for (const z of [uphill, radius]) {
+    const chevronX = -.17, y = deckY + .005;
+    surfaces.face(0xffe4a4, [chevronX + .12, y, z], [chevronX - .12, y, z + .24],
+      [chevronX - .12, y, z + .14], [chevronX + .035, y, z]);
+    surfaces.face(0xffe4a4, [chevronX + .12, y, z], [chevronX + .035, y, z],
+      [chevronX - .12, y, z - .14], [chevronX - .12, y, z - .24]);
+  }
+
+  // The pylons carry the crosshead outside the sweep of the two chairs.
+  for (const side of [-1, 1]) {
+    const z = side * 2.85;
+    box(point(2.64, .14, z), .66, .14, .37, 0x696b64);
+    rail(point(2.68, .17, z), point(1.96, 3.78, z), .31, graphite);
+    rail(point(2.34, 1.86, z), point(3.14, 3.75, z), .13, graphite);
+    rail(point(2.49, .37, z), point(2.35, 1.05, z), .105, safety);
+    box(point(2.59, .23, z), .48, .09, .32, zinc);
+  }
+  box(point(2.03, 3.74), .47, .22, 5.94, graphite);
+
+  // A capsule in plan, with a hem, shoulders and flattened crown.
+  const shoulder = [[.40, -1.84], [.55, -2.26], [.95, -2.68], [1.37, -2.88],
+    [3.07, -2.88], [3.69, -2.64], [4.15, -2.13], [4.34, -1.23]] as const;
+  const outline = [...shoulder, ...shoulder.slice().reverse().map(([x, z]) => [x, -z] as const)];
+  const profile = [
+    [3.69, .952, graphite], [3.77, 1, graphite], [3.89, 1, 0x6f3526],
+    [3.95, 1.014, 0xa14426], [4.30, 1, enamel], [4.61, .916, 0xd26c37],
+    [4.77, .753, 0xdc8248],
+  ] as const;
+  const rings = profile.map(([y, scale]) => outline.map(([x, z]): Vertex => [2.37 + (x - 2.37) * scale, y, z * scale]));
+  const top = rings[rings.length - 1]!, bottom = rings[0]!;
+  for (let j = 0; j < outline.length; j++) {
+    const k = (j + 1) % outline.length;
+    for (let i = 1; i < rings.length; i++) {
+      const lower = rings[i - 1]!, upper = rings[i]!;
+      surfaces.face(profile[i]![2], lower[j]!, upper[j]!, upper[k]!, lower[k]!);
+    }
+    surfaces.face(0xe18b50, [2.37, 4.77, 0], top[k]!, top[j]!);
+    surfaces.face(graphite, [2.37, 3.69, 0], bottom[j]!, bottom[k]!);
+  }
+  const rib = 0xb85a32;
+  for (const x of [1.76, 2.13, 2.50, 2.87]) {
+    const crown = 2.88 * .753, shoulderZ = 2.88 * .916;
+    rail(point(x, 4.781, -crown), point(x, 4.781, crown), .037, rib);
+    for (const side of [-1, 1]) {
+      const seam = point(x, 4.621, side * shoulderZ);
+      rail(point(x, 4.781, side * crown), seam, .037, rib);
+      rail(seam, point(x, 4.31, side * 2.89), .037, rib);
+    }
+  }
+  for (const side of [-1, 1]) {
+    box(point(2.78, 4.15, side * 2.91), .46, .23, .036, 0x7f3d29);
+    for (const y of [4.10, 4.15, 4.20]) box(point(2.78, y, side * 2.935), .35, .017, .024, graphite);
+  }
+
+  // Open-bottom guide cheeks leave the hanger clear and give both ropes the same entry.
+  for (const z of [uphill, radius]) {
+    for (const side of [-1, 1]) {
+      box(point(entry + .08, ropeY + .12, z + .17 * side), .69, .26, .085, graphite);
+      box(point(entry - .27, ropeY + .068, z + .17 * side), .045, .12, .075, zinc);
+    }
+    box(point(entry + .08, ropeY + .24, z), .69, .085, .44, graphite);
+  }
+  const rim = (a: number, r: number, y: number): Vertex => [axle + r * Math.sin(a), y, r * Math.cos(a)];
+  for (let i = 0; i < 24; i++) {
+    const a = i * Math.PI / 12, b = (i + 1) * Math.PI / 12;
+    const low = ropeY - .105, high = ropeY + .09, outer = radius - .025, inner = radius - .17;
+    surfaces.face(graphite, rim(a, outer, low), rim(b, outer, low), rim(b, outer, high), rim(a, outer, high));
+    surfaces.face(zinc, rim(a, outer, low), rim(a, inner, low), rim(b, inner, low), rim(b, outer, low));
+  }
+  box(point(axle, ropeY, 0), .43, .42, .43, graphite, Math.PI / 4);
+  for (let i = 0; i < 6; i++) {
+    rail(point(axle, ropeY - .054), point(...rim(i * Math.PI / 3, radius - .14, ropeY - .054)), .085, graphite);
+  }
+
+  box(point(.44, 4.115), .16, .57, 3.7, graphite);
+  const fascia = board(3.57, .49, (ctx, w, h) => {
+    ctx.fillStyle = '#243137';
+    ctx.fillRect(0, 0, w, h);
     ctx.fillStyle = LIFT_ORANGE;
-    ctx.fillRect(0, 0, width, height * .11);
-    ctx.fillStyle = '#fffbed';
+    ctx.fillRect(0, 0, w, h * .09);
+    ctx.fillRect(w * .038, h * .24, h * .59, h * .59);
+    ctx.fillStyle = '#243137';
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ctx.font = `900 ${height * .65}px system-ui`;
-    ctx.fillText(LIFT_PLAZA.toUpperCase(), width / 2, height * .56, width * .91);
+    ctx.font = `900 ${h * .36}px system-ui`;
+    ctx.fillText('01', w * .038 + h * .295, h * .55);
+    ctx.fillStyle = '#fffbed';
+    ctx.textAlign = 'left';
+    ctx.font = `900 ${h * .51}px system-ui`;
+    ctx.fillText(LIFT_PLAZA.toUpperCase(), w * .15, h * .43, w * .81);
+    ctx.fillStyle = '#d9dcd6';
+    ctx.font = `750 ${h * .21}px system-ui`;
+    ctx.fillText('DETACHABLE TRIPLE  /  SUMMIT', w * .153, h * .81, w * .81);
   });
-  mountBoard(terminal, fascia, .44, 4.03, -.19);
+  mountBoard(terminal, fascia, .358, 4.115);
+
   if (parked) {
-    // Keep the tower and the return strand on the outside of the station.
-    const grip = point(plazaGrip.x, plazaGrip.y, plazaGrip.z), tower = point(-5.7, 5.57, 3.25);
-    rail(grip, tower, .055, steel);
-    rail(point(1.5, 3.57, 1.45), point(-5.7, 5.57, 3.95), .055, steel);
-    rail(point(-5.7, -1.68, 3.78), point(-5.7, 5.57, 3.78), .28, steel);
-    box(point(-5.7, 5.48, 3.59), .36, .2, 1.31, orange);
-    rail(grip, point(.66, 2.9, .33), .11, steel);
-    for (const z of [-.53, 1.19]) {
-      rail(point(.66, 2.9, .33), point(.69, 2.65, z), .079, steel);
-      rail(point(.69, 2.65, z), point(.68, 1.63, z), .079, steel);
+    // Both race-only stubs terminate in an outboard cantilever's sheave housings.
+    const leadX = -5.16, leadY = 4.72, mastZ = 3.19;
+    box(point(leadX, -.23, mastZ), .74, .66, .78, 0x716b5e);
+    rail(point(leadX + .25, -.11, mastZ), point(leadX, leadY + .23, mastZ), .3, graphite);
+    box(point(leadX, leadY + .23, (mastZ - radius) / 2), .31, .18, mastZ + radius + .34, graphite);
+    rail(point(leadX, leadY - .75, mastZ), point(leadX, leadY + .23, radius), .118, graphite);
+    for (const z of [uphill, radius]) {
+      rail(point(leadX, leadY, z), point(entry, ropeY, z), .06, steel);
+      rail(point(entry, ropeY, z), point(axle, ropeY, z), .06, steel);
+      box(point(leadX, leadY, z), .51, .23, .34, graphite);
+      box(point(leadX, leadY + .113, z), .47, .044, .36, enamel);
     }
-    box(point(.38, 1.65, .33), .78, .16, 1.8, orange);
-    box(point(.72, 2.06, .33), .12, .72, 1.8, orange);
-    box(point(.65, 2.36, .33), .05, .085, 1.63, white);
+    for (let i = 0; i < 12; i++) {
+      rail(point(...rim(i * Math.PI / 12, radius, ropeY)), point(...rim((i + 1) * Math.PI / 12, radius, ropeY)), .06, steel);
+    }
+    const chair = chairCarrier();
+    chair.position.set(entry, ropeY, uphill);
+    chair.rotation.y = Math.PI / 2;
+    chair.userData.inkNoHull = true;
+    terminal.add(chair);
   }
+  surfaces.draw();
   draw(terminal).userData.inkNoHull = true;
 }
 
@@ -287,38 +393,34 @@ function villageBoard(group: THREE.Group, board: Board) {
   }), -.1, 1.7);
 }
 
-/** The two packed lines peel off the straight run-out, after the timing gate. */
+/** One loose apron surrounds the two packed lines, so the split has no cut-out edges. */
 function plazaTracks(world: THREE.Group, at: Surface, finish: number) {
-  const pos: number[] = [], colors: number[] = [], indices: number[] = [];
-  const center = new THREE.Color('#d59d6d'), edge = new THREE.Color('#946341');
-  const color = new THREE.Color();
-  const steps = 30;
-  const start = LIFT_PLAZA_LAYOUT.stop - 2;
-  for (const target of [LIFT_PLAZA_LAYOUT.village, LIFT_PLAZA_LAYOUT.chair]) {
-    const sign = Math.sign(target.d);
-    for (let row = 0; row <= steps; row++) {
-      const t = row / steps;
-      const x = THREE.MathUtils.lerp(start, target.x, t);
-      const d = THREE.MathUtils.lerp(sign * .78, target.d, THREE.MathUtils.smoothstep(t, 0, 1));
-      const half = .75 + .07 * Math.sin(row * 1.48) * Math.min(1, t * 5);
-      const i = pos.length / 3;
-      for (const lateral of [-1, -.72, .72, 1]) {
-        const [px, y, pz] = at(finish + x, d + half * lateral);
-        pos.push(px, y + .025, pz);
-        color.copy(Math.abs(lateral) === 1 ? edge : center).multiplyScalar(.96 + .04 * Math.sin(i * 2.1 + lateral));
-        colors.push(color.r, color.g, color.b);
-      }
-      if (row) for (let j = i; j < i + 3; j++) indices.push(j - 4, j - 3, j, j - 3, j + 1, j);
-    }
+  const { chair, village, stop, end, width } = LIFT_PLAZA_LAYOUT;
+  const { lerp, smoothstep } = THREE.MathUtils;
+  const start = stop - 2, entry = start - 3;
+  const ground = plazaGround((s, d) => at(finish + s, d));
+  function line(s: number, target: typeof chair | typeof village) {
+    const split = smoothstep(s, start, target.x);
+    return lerp(Math.sign(target.d) * .78 * smoothstep(s, entry, start), target.d, split);
   }
-  const geometry = new THREE.BufferGeometry();
-  geometry.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
-  geometry.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
-  geometry.setIndex(indices);
-  geometry.computeVertexNormals();
-  const tracks = new THREE.Mesh(geometry, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1 }));
-  tracks.receiveShadow = tracks.userData.inkNoHull = true;
-  world.add(tracks);
+  ground.surface(entry, end, -width - 2, width + 2, (s, d, sample) => {
+    const flare = lerp(3, width + 1.3, smoothstep(s, start, stop + 7));
+    const verge = Math.abs(d) + .25 * Math.sin(s * 2.3 + d) + .14 * Math.sin(s * 5.2 - d * 3);
+    sample.alpha = (1 - smoothstep(verge, flare - 1.7, flare)) *
+      smoothstep(s, entry, start + 1) * (1 - smoothstep(s, end - 3, end));
+    const dock = smoothstep(s, chair.x - 4, chair.x - 1);
+    const edge = 1.45 + .8 * dock + .12 * Math.sin(s * 2.6 + d * 4);
+    const distance = Math.min(Math.abs(d - line(s, village)), Math.abs(d - line(s, chair)));
+    sample.pack = (1 - smoothstep(distance, .47 + dock, edge)) * (1 - smoothstep(s, chair.x + 1, end - 1));
+  });
+  for (const [target, paint] of [[village, villagePaint], [chair, orange]] as const) {
+    for (const s of [stop + 3.4, stop + 6.9]) {
+      ground.arrow(s, line(s, target), (line(s + .2, target) - line(s - .2, target)) / .4, paint);
+    }
+    // The platform and board are already at the portals; leave the bar on the open apron in front.
+    ground.stopBar(target.x - 2.25, target.d, 1.18, paint);
+  }
+  ground.draw(world, 'Lift Plaza gravel and wayfinding');
 }
 
 /** One terminal design in each run's local frame. Nothing is added to the survey or to the racing line. */
