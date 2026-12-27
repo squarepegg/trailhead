@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { baseHeight, bowls, dirt, ledges, lips, practice, practiceLip, pumpGates, pumpOffset, railEnd, rails, railStart } from './base-terrain.ts';
 import { challenges, pumpRun, street, type BaseSessions } from './base-sessions.ts';
 import { cedar, gold, props, red, steel, timber, white } from './park-life.ts';
+import { plazaGround, villagePaint } from './plaza-ground.ts';
 import type { Recording } from './replay.ts';
 
 const V = THREE.Vector3;
@@ -103,6 +104,35 @@ function lettering() {
   return { sign, draw };
 }
 
+/** +z down Main Street, with the board pull-in beside the approaching rider. */
+function mainStreet(world: THREE.Group) {
+  const ground = plazaGround((s, d) => [-d, -.01, s]);
+  const { lerp, smoothstep } = THREE.MathUtils;
+  const boardD = -todayBoard.x, boardS = todayBoard.z;
+  function pullIn(s: number) {
+    return lerp(5.8, boardD, smoothstep(s, 4.5, boardS - 2));
+  }
+  // End underneath the cross-street apron rather than leaving a grass seam at the join.
+  ground.surface(0, 41, -9, boardD + 3.5, (s, d, sample) => {
+    const edge = Math.abs(d) + .23 * Math.sin(s * 1.7 + d);
+    const street = 1 - smoothstep(edge, 6.4, 8.65);
+    const turn = Math.abs(d - pullIn(s));
+    const pull = (1 - smoothstep(turn, 1.25, 3.3)) * (1 - smoothstep(s, boardS - .4, boardS + 2.2));
+    sample.alpha = Math.max(street, pull) * smoothstep(s, 0, 2.8) * (1 - smoothstep(s, 40, 41));
+    const sideWear = (1 - smoothstep(turn, .6, 1.8)) *
+      smoothstep(s, 3, 6) * (1 - smoothstep(s, boardS - .5, boardS + 1.4));
+    sample.pack = Math.max(.65 * (1 - smoothstep(edge, 3.3, 5.7)), sideWear);
+  });
+  for (const side of [-1, 1]) for (let s = side < 0 ? 5 : 17; s < 39; s += 4) {
+    ground.stroke(s, side * 5.75, s + 1.75, side * 5.75, .1, white, .6);
+  }
+  for (const s of [6.9, 9.35]) {
+    ground.arrow(s, pullIn(s), (pullIn(s + .2) - pullIn(s - .2)) / .4, villagePaint);
+  }
+  ground.stopBar(boardS - 1.3, boardD, 1.55, villagePaint);
+  ground.draw(world, 'Main Street gravel and Village board pull-in');
+}
+
 export function villageScenery(scene: THREE.Scene, rec: Recording | undefined, sessions: BaseSessions, plaza = false) {
   const world = new THREE.Group();
   scene.add(world);
@@ -121,22 +151,20 @@ export function villageScenery(scene: THREE.Scene, rec: Recording | undefined, s
     }
   }
   // A gravel high street and timber shop bays you can ride into from either end.
-  box(new V(0, -.035, plaza ? 20 : 24), 16, .1, plaza ? 40 : 32, 0xb8a380);
   if (plaza) {
+    mainStreet(world);
     const { x, z } = todayBoard;
-    box(new V(x, -.015, z - 1.55), 4.8, .045, 3.8, 0xc29868);
     for (const side of [-1, 1]) box(new V(x + side * 1.95, 1.51, z), .22, 3.02, .24, cedar);
     box(new V(x, 1.9, z), 4.35, 2.15, .21, timber);
-    box(new V(x, 3.02, z), 4.65, .15, .68, gold);
-    sign(x, 2.52, z - .12, 4.1, 'TODAY ON THE MOUNTAIN', gold);
+    box(new V(x, 3.02, z), 4.65, .15, .68, villagePaint);
+    sign(x, 2.52, z - .12, 4.1, 'TODAY ON THE MOUNTAIN', villagePaint);
     box(new V(x, 1.54, z - .12), 3.97, .82, .035, 0xffe2ac);
     for (const side of [-1, 1]) {
       box(new V(x + side * .95, 1.69, z - .15), 1.48, .08, .035, teal);
       box(new V(x + side * .95, 1.45, z - .15), 1.48, .08, .035, cedar);
     }
-    for (let i = 0; i < 5; i++) {
-      box(new V(-6.18 - i * .23, .025, 7.3 + i * .98), .23, .018, .53, gold);
-    }
+  } else {
+    box(new V(0, -.035, 24), 16, .1, 32, 0xb8a380);
   }
   box(new V(0, -.025, 43), 184, .1, 6, 0xc29868);
   for (const [x, z, label, trim] of [
